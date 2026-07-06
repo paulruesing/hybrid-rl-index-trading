@@ -290,7 +290,7 @@ class StockPriceDataManager:
         return read_price_csv(
             filemgmt.most_recent_file(self.interpolated_files_dir,
                                       suffix_to_consider=".csv",
-                                      file_title_keywords=[self.ticker_symbol, self.env_sampling_rate_str, self.price_column]),
+                                      file_title_keywords=[self.ticker_symbol, self.b_sampling_rate_str, self.price_column]),
             date_column='date', price_column=self.price_column)
 
     @property
