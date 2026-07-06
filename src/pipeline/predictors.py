@@ -3,6 +3,8 @@ import numpy as np
 from typing import Literal, Union, Tuple
 import re
 import copy
+import time
+import json
 from pathlib import Path
 
 from sympy import print_python
@@ -684,6 +686,8 @@ class NNPredictor:
                  n_train_epochs: int = None,  # if set to some number, trains upon initialisation
                  lr_scheduler: Literal['step', 'plateau'] = 'plateau',
                  initial_lr: float = 0.001,
+                 lambda_dir: float = 0.0,     # directional-agreement penalty weight (training objective only)
+                 weight_decay: float = 0.0,   # Adam L2 weight decay
                  step_scheduler_step_size: int = 40,
                  plateau_scheduler_factor: float = 0.5,
                  early_stopping_patience: int = 30,  # if 0 doesn't utilise early stopping
@@ -733,6 +737,8 @@ class NNPredictor:
         self._n_train_epochs = n_train_epochs
         self._lr_scheduler = lr_scheduler
         self._initial_lr = initial_lr
+        self._lambda_dir = lambda_dir
+        self._weight_decay = weight_decay
         self._step_scheduler_step_size = step_scheduler_step_size
         self._plateau_scheduler_factor = plateau_scheduler_factor
         self._early_stopping_patience = early_stopping_patience
@@ -751,8 +757,10 @@ class NNPredictor:
         self._predictions_val = None
 
         self._loss_criterion = None
+        self._train_loss_criterion = None  # composed (MSE + directional penalty) criterion; training epochs only
         self._loss_train = self._loss_val = None
         self._hit_rate_train = self._hit_rate_val = None
+        self._best_epoch = None  # epoch of best (restored) validation checkpoint; set by run_training
 
         ### status messages:
         if price_series is None and price_csv_path is None and verbose: print(
@@ -1014,6 +1022,22 @@ class NNPredictor:
         return self._initial_lr
 
     @property
+    def lambda_dir(self):
+        """ Directional-agreement penalty weight (training objective only; read-only -- the sweep
+        constructs fresh instances, so no setter/criterion-reset bookkeeping is needed). """
+        return self._lambda_dir
+
+    @property
+    def weight_decay(self):
+        """ Adam L2 weight decay (read-only, see lambda_dir). """
+        return self._weight_decay
+
+    @property
+    def best_epoch(self):
+        """ Epoch index of the best (restored) validation checkpoint from the last run_training. """
+        return self._best_epoch
+
+    @property
     def step_scheduler_step_size(self):
         return self._step_scheduler_step_size
 
@@ -1048,6 +1072,8 @@ class NNPredictor:
         """ Changing value re-initialises loss criterion. """
         self._forecast_step_loss_weight_range = value;
         self._loss_criterion = None
+        self._train_loss_criterion = None  # otherwise the composed training criterion keeps stale
+        # step weights (fine_tune_predictors mutates this range via custom_step_loss_weight_range).
 
     @property
     def loss_criterion(self):
@@ -1057,6 +1083,25 @@ class NNPredictor:
                                      self.forecast_step_loss_weight_range[1],
                                      self.forecast_horizon))
         return self._loss_criterion
+
+    @property
+    def train_loss_criterion(self):
+        """
+        Criterion used ONLY for training epochs. Validation epochs, early stopping,
+        ReduceLROnPlateau, best-checkpoint selection, loss_val/loss_train recomputation and the
+        naive-baseline diagnostics all stay on the plain loss_criterion -- the directional penalty
+        is trivially zero for the naive prediction and must never contaminate anything compared
+        against it (PHASE2 agenda 3f). Phase 2's recency weighting will extend this same property.
+        """
+        if self.lambda_dir == 0:
+            return self.loss_criterion       # identical object -> identical training behaviour
+        if self._train_loss_criterion is None:
+            self._train_loss_criterion = metrics.DirectionalWeightedMSELoss(
+                step_weights=np.linspace(self.forecast_step_loss_weight_range[0],
+                                         self.forecast_step_loss_weight_range[1],
+                                         self.forecast_horizon),
+                lambda_dir=self.lambda_dir)
+        return self._train_loss_criterion
 
     @property
     def loss_train(self):
@@ -1236,7 +1281,9 @@ class NNPredictor:
 
         # initialise optimiser and scheduler:
         optimiser = optim.Adam(self.nn_model.parameters(), lr=self.initial_lr, betas=(0.9, 0.98),
-                               eps=1e-9)  # beta and eps are standard values derived from github
+                               eps=1e-9, weight_decay=self.weight_decay)  # beta and eps are standard values
+        # derived from github. Adam's coupled L2 decay is fine at the 1e-5..1e-3 magnitudes Stage B sweeps;
+        # switching to decoupled AdamW would be a one-word swap, deliberately out of scope for now.
         if self.lr_scheduler == 'step':
             scheduler = optim.lr_scheduler.StepLR(optimiser, self.step_scheduler_step_size, gamma=0.1)
         elif self.lr_scheduler == 'plateau':
@@ -1270,8 +1317,13 @@ class NNPredictor:
                     self.plot_prediction_overview(custom_plot_title=f"Validation Split Predictions Epoch {epoch}")
 
             # conduct training step:
+            # ASYMMETRY (load-bearing): the training epoch uses train_loss_criterion (plain MSE when
+            # lambda_dir == 0, else MSE + directional penalty), while the validation epoch stays on the
+            # plain loss_criterion. loss_val feeds the plateau scheduler, best-checkpoint comparison,
+            # early stopping and the saved filename's ValL -- all must remain plain-MSE so they stay
+            # comparable across lambda_dir values and against the naive baseline (agenda 1d.4).
             loss_train, lr_train = self.nn_model.run_epoch(self.dataloader_train, optimiser=optimiser,
-                                                             device=self.device, loss_criterion=self.loss_criterion,
+                                                             device=self.device, loss_criterion=self.train_loss_criterion,
                                                              is_training=True, **run_epoch_kwargs)
             loss_val, _ = self.nn_model.run_epoch(self.dataloader_val, optimiser=optimiser, device=self.device,
                                                     loss_criterion=self.loss_criterion, is_training=False, **run_epoch_kwargs)
@@ -1318,11 +1370,18 @@ class NNPredictor:
             # (which PredictorManager uses to *select* models) describes the restored, not discarded, weights.
         loss_train, loss_val = best_loss_train, best_loss_val
 
-        # save final (best) losses:
+        # save final (best) losses and the best epoch (recorded by the Stage B sweep harness;
+        # convergence speed vs window size is itself a finding -- cf. Stage A's d3 best-epoch-4 collapse):
         self._loss_train = loss_train
         self._loss_val = loss_val
+        self._best_epoch = best_epoch
 
         # save model:
+        # NOTE: when lambda_dir > 0 the loss_train local (returned by the training run_epoch) includes
+        # the directional penalty, so the filename's TrainL{...} describes the *composed* objective while
+        # ValL{...} is plain MSE. This is intentional -- do NOT "fix" ValL/TrainL to match. The
+        # selection-relevant field PredictorManager reads is ValHR, and Stage B never saves sweep models.
+        # (The recomputed loss_train/loss_val properties are clean: they call the plain loss_criterion.)
         if self.model_save_directory is not None:
             self.save_model_file(
                 custom_title_identifier=f"TrainL{loss_train} ValL{loss_val} TrainHR{self.hit_rate_train} ValHR{self.hit_rate_val}" if self.evaluate_hit_rate_upon_training else f"TrainL{loss_train} ValL{loss_val}")
@@ -1441,6 +1500,8 @@ class LSTMPredictor(NNPredictor):
                  n_train_epochs: int = None,  # if set to some number, trains upon initialisation
                  lr_scheduler: Literal['step', 'plateau'] = 'plateau',
                  initial_lr: float = 0.001,
+                 lambda_dir: float = 0.0,     # directional-agreement penalty weight (training objective only)
+                 weight_decay: float = 0.0,   # Adam L2 weight decay
                  step_scheduler_step_size: int = 40,
                  plateau_scheduler_factor: float = 0.5,
                  early_stopping_patience: int = 30,  # if 0 doesn't utilise early stopping
@@ -1461,6 +1522,8 @@ class LSTMPredictor(NNPredictor):
                          n_train_epochs=n_train_epochs,
                          lr_scheduler=lr_scheduler,
                          initial_lr=initial_lr,
+                         lambda_dir=lambda_dir,
+                         weight_decay=weight_decay,
                          step_scheduler_step_size=step_scheduler_step_size,
                          plateau_scheduler_factor=plateau_scheduler_factor,
                          early_stopping_patience=early_stopping_patience,
@@ -1659,6 +1722,8 @@ class TransformerPredictor(NNPredictor):
                  n_train_epochs: int = None,  # if set to some number, trains upon initialisation
                  lr_scheduler: Literal['step', 'plateau'] = 'plateau',
                  initial_lr: float = 0.001,
+                 lambda_dir: float = 0.0,     # directional-agreement penalty weight (training objective only)
+                 weight_decay: float = 0.0,   # Adam L2 weight decay
                  step_scheduler_step_size: int = 40,
                  plateau_scheduler_factor: float = 0.5,
                  early_stopping_patience: int = 30,  # if 0 doesn't utilise early stopping
@@ -1679,6 +1744,8 @@ class TransformerPredictor(NNPredictor):
                          n_train_epochs=n_train_epochs,
                          lr_scheduler=lr_scheduler,
                          initial_lr=initial_lr,
+                         lambda_dir=lambda_dir,
+                         weight_decay=weight_decay,
                          step_scheduler_step_size=step_scheduler_step_size,
                          plateau_scheduler_factor=plateau_scheduler_factor,
                          early_stopping_patience=early_stopping_patience,
@@ -1943,6 +2010,15 @@ class PredictorManager:
 
         # Infer preset_type if not explicitly provided
         inferred_preset_type = preset_type if preset_type else self._infer_preset_type(sr_minutes, rw_size, fh_size)
+
+        # Defensive skip: a .pt file whose SR/RW/FH match no known preset yields inferred_preset_type
+        # is None, which would then crash on .lower() below. This is a real hazard once Stage B (or a
+        # future preset redefinition) produces non-preset-matching checkpoints: pred_manager is built
+        # at workflow.py module level, so an AttributeError here would crash the whole app at import
+        # time. Skip such files rather than crash (agenda 2e.2 / 6b).
+        if inferred_preset_type is None:
+            print(f"Skipping {file_name}: SR/RW/FH match no known preset.")
+            return
 
         # Infer the predictor name
         inferred_name = self._infer_predictor_name(
@@ -2301,11 +2377,49 @@ def predictor_parametrisation_loop(predictor_class: NNPredictor,
                                    early_stopping_patience: int = 15,
                                    sort_metric: Literal['Train Loss', 'Val Loss', 'Train HR', 'Val HR'] = None,
                                    print_progress: bool = True,
+                                   # --- Stage B additions (all defaulted to legacy behaviour): ---
+                                   n_repeats: int = 1,                  # seed repeats per config
+                                   base_seed: int = None,               # torch/numpy seeding; None = no seeding (legacy)
+                                   results_csv_path: Union[Path, str] = None,   # incremental crash-safe persistence
+                                   record_naive_baseline: bool = True,  # naive/always-up baseline columns
+                                   evaluate_train_metrics: bool = True, # False skips predictions_train (halves eval cost)
+                                   catch_errors: bool = True,           # failed config -> error row, not crash
                                    **param_grid_and_constants):
     """
     Hyperparameter search loop for a NNPredictor-type class. Provide class, not an instance!
 
-    Automatically infers parameter grid from provided keyword arguments.
+    Automatically infers parameter grid from provided keyword arguments: a value that is a *list*
+    is a swept axis; everything else is a constant. NOTE (pre-existing trap, agenda 2a): grid
+    detection is ``isinstance(v, list)`` only -- a ``tuple`` (e.g. forecast_step_loss_weight_range=
+    (1, 0.7)) is treated as a constant, and a ``pd.Series`` (price_series) is safely constant. Passing
+    ``forecast_step_loss_weight_range=[1, 0.7]`` would silently sweep two scalar "configs" 1 and 0.7
+    and crash downstream -- pass loss weight ranges as tuples.
+
+    Sweeping rolling_window_size / forecast_horizon requires NOT passing ``preset_type`` (a given
+    preset overrides RW/FH entirely, NNPredictor.__init__); supply the category frame instead
+    (sampling_rate_minutes, daily_prediction_hour, predict_before_daily_prediction_hour). The
+    Stage B ``run_stage_b_sweep`` driver encodes that frame for you.
+
+    Stage B parameters
+    ------------------
+    n_repeats : int
+        Number of seed repeats per config. Each repeat re-seeds torch/numpy with base_seed + r.
+    base_seed : int, optional
+        If set, torch/numpy are seeded (base_seed + repeat_index) before each construction, making
+        d-category rankings reproducible. None (default) preserves the legacy unseeded behaviour.
+    results_csv_path : Path or str, optional
+        If set, every completed row is appended to this CSV immediately (crash-safe), and a
+        ``.constants.json`` sidecar describing the constant params is written once.
+    record_naive_baseline : bool
+        Add Naive Val Loss / Val Loss vs Naive / Naive Val HR / Always-Up Val HR / Pred-Up Share
+        columns. These are computed from the plain loss_criterion / raw Y_val and are therefore
+        uncontaminated by lambda_dir (agenda 0.2, 7.2).
+    evaluate_train_metrics : bool
+        False skips the ~2,300-sample batch-1 predictions_train pass (dominant fixed cost for b/c),
+        writing NaN into Train Loss / Train HR.
+    catch_errors : bool
+        On True, a failing config yields an error row (Error populated, metrics NaN) and the loop
+        continues, rather than aborting a multi-hour sweep.
 
     Provide lists of values for parameters to vary, and single values for constants.
     """
@@ -2318,39 +2432,338 @@ def predictor_parametrisation_loop(predictor_class: NNPredictor,
             f"Specified sort metric {sort_metric} requires hit-rate evaluation. Overriding evaluate_hit_rate=True!")
         evaluate_hit_rate = True
 
-    # result frame with columns for all varying parameters and resulting metrics:
-    columns = list(grid_params.keys()) + ['Train Loss', 'Val Loss']
-    if evaluate_hit_rate:
-        columns += ['Train HR', 'Val HR']
-    result_array = []  # initialise result array
+    results_csv_path = Path(results_csv_path) if results_csv_path is not None else None
+    if results_csv_path is not None:
+        results_csv_path.parent.mkdir(parents=True, exist_ok=True)
+        # self-describing sidecar: scalar constants verbatim, non-serialisable ones (pd.Series, Path)
+        # recorded as a truncated repr so a sweep CSV stays interpretable months later.
+        sidecar = {'_harness_settings': {'predictor_class': predictor_class.__name__,
+                                         'evaluate_hit_rate': evaluate_hit_rate,
+                                         'n_train_epochs': n_train_epochs,
+                                         'early_stopping_patience': early_stopping_patience,
+                                         'n_repeats': n_repeats, 'base_seed': base_seed,
+                                         'record_naive_baseline': record_naive_baseline,
+                                         'evaluate_train_metrics': evaluate_train_metrics},
+                   '_grid_axes': {k: [str(x) for x in v] for k, v in grid_params.items()},
+                   '_constants': {}}
+        for k, v in constant_params.items():
+            try:
+                json.dumps(v); sidecar['_constants'][k] = v
+            except (TypeError, ValueError):
+                sidecar['_constants'][k] = repr(v)[:200]
+        results_csv_path.with_suffix('.constants.json').write_text(json.dumps(sidecar, indent=2, default=str))
 
-    # all possible ordered pairs of grid parameters:
-    n_configs = len(list(product(*grid_params.values())))
-    for config_ind, config in enumerate(product(*grid_params.values())):
-        if print_progress: print(f"--------- Training Config {config_ind+1} / {n_configs} ---------")
+    result_array = []  # list of row dicts
 
+    def _write_incremental(row_dict):
+        if results_csv_path is not None:
+            pd.DataFrame([row_dict]).to_csv(results_csv_path, mode='a',
+                                            header=not results_csv_path.exists(), index=False)
+
+    # all possible ordered tuples of grid parameters (one empty tuple if no axes):
+    all_configs = list(product(*grid_params.values()))
+    n_configs = len(all_configs)
+    for config_ind, config in enumerate(all_configs):
         params = dict(zip(grid_params.keys(), config))
-        model_kwargs = {
-            **params,
-            **constant_params,
-            'verbose': False,
-            'n_train_epochs': n_train_epochs,
-            'early_stopping_patience': early_stopping_patience,
-            'evaluate_hit_rate_upon_training': evaluate_hit_rate
-        }
 
-        temp_model = predictor_class(**model_kwargs)
+        for r in range(n_repeats):
+            if print_progress:
+                rep_str = f" (repeat {r + 1}/{n_repeats})" if n_repeats > 1 else ""
+                print(f"--------- Training Config {config_ind + 1} / {n_configs}{rep_str} ---------")
 
-        # settings and losses:
-        result_row = list(config) + [temp_model.loss_train, temp_model.loss_val]
-        if evaluate_hit_rate:
-            result_row += [temp_model.hit_rate_train, temp_model.hit_rate_val]
-        result_array.append(result_row)  # append to result_array
+            seed = None
+            if base_seed is not None:
+                seed = base_seed + r
+                torch.manual_seed(seed)
+                np.random.seed(seed)
+
+            # row skeleton: swept params first (legacy column order), then Seed / Repeat.
+            row = dict(params)
+            row['Seed'] = seed
+            row['Repeat'] = r
+
+            model_kwargs = {
+                **params,
+                **constant_params,
+                'verbose': False,
+                'n_train_epochs': n_train_epochs,
+                'early_stopping_patience': early_stopping_patience,
+                'evaluate_hit_rate_upon_training': evaluate_hit_rate,
+            }
+
+            t0 = time.perf_counter()
+            try:
+                temp_model = predictor_class(**model_kwargs)
+
+                # losses (coerce every tensor to float -- loss_*/hit_rate_val/naive_loss_val all
+                # return live tensors, which would otherwise poison the frame with object dtype):
+                row['Train Loss'] = float(temp_model.loss_train) if evaluate_train_metrics else np.nan
+                row['Val Loss'] = float(temp_model.loss_val)
+                if evaluate_hit_rate:
+                    row['Train HR'] = float(temp_model.hit_rate_train) if evaluate_train_metrics else np.nan
+                    row['Val HR'] = float(temp_model.hit_rate_val)
+
+                if record_naive_baseline:
+                    naive_val_loss = float(temp_model.naive_loss_val)
+                    row['Naive Val Loss'] = naive_val_loss
+                    row['Val Loss vs Naive'] = (row['Val Loss'] / naive_val_loss
+                                                if naive_val_loss != 0 else np.nan)
+                    row['Naive Val HR'] = float(temp_model.naive_hit_rate_val)
+                    # drift/collapse diagnostics (agenda 0.2): best constant-direction baseline and
+                    # the model's own up-share, both on the final forecast step.
+                    row['Always-Up Val HR'] = float(np.mean(temp_model.Y_val[:, -1] > 1.0))
+                    row['Pred-Up Share'] = float(np.mean(temp_model.predictions_val[:, -1] > 1.0))
+
+                n_val = len(temp_model.X_val)
+                if evaluate_hit_rate:
+                    hr = row['Val HR']
+                    row['Val HR SE'] = float(np.sqrt(hr * (1.0 - hr) / n_val)) if n_val > 0 else np.nan
+
+                row['n Train Samples'] = int(len(temp_model.X_train))
+                row['n Val Samples'] = int(n_val)
+                row['Val Start'] = str(temp_model.Y_dates_val[0, -1])
+                row['Val End'] = str(temp_model.Y_dates_val[-1, -1])
+                row['Best Epoch'] = temp_model.best_epoch
+                row['Epochs Ran'] = temp_model.n_train_epochs
+                row['Runtime s'] = time.perf_counter() - t0
+                row['Error'] = ''
+            except Exception as e:
+                if not catch_errors:
+                    raise
+                # populate every metric column with NaN so the CSV schema stays stable across rows.
+                for col in ['Train Loss', 'Val Loss', 'Train HR', 'Val HR', 'Naive Val Loss',
+                            'Val Loss vs Naive', 'Naive Val HR', 'Always-Up Val HR', 'Pred-Up Share',
+                            'Val HR SE', 'n Train Samples', 'n Val Samples', 'Val Start', 'Val End',
+                            'Best Epoch', 'Epochs Ran']:
+                    row.setdefault(col, np.nan)
+                row['Runtime s'] = time.perf_counter() - t0
+                row['Error'] = repr(e)
+                print(f"Config {config_ind + 1}/{n_configs} repeat {r} FAILED: {repr(e)}")
+
+            result_array.append(row)
+            _write_incremental(row)
 
     # convert to frame and sort eventually:
-    results = pd.DataFrame(result_array, columns=columns)
-    if sort_metric is not None:
+    results = pd.DataFrame(result_array)
+    if sort_metric is not None and sort_metric in results.columns:
         minimize = sort_metric in ['Train Loss', 'Val Loss']
         results = results.sort_values(by=sort_metric, ascending=minimize)
 
     return results
+
+
+# Stage B category frame: sampling rate (minutes) and the StockPriceDataManager series attribute per
+# sampling-rate category. b = hourly (14 rows/trading day), c = daily (14h business day),
+# d = weekly (5-day business week).
+STAGE_B_CATEGORY_FRAME = {
+    #        sampling_rate_minutes, series attribute on StockPriceDataManager
+    'b': (60,          'b_interp_prices'),
+    'c': (60 * 14,     'c_interp_prices'),
+    'd': (60 * 14 * 5, 'd_interp_prices'),
+}
+
+
+def run_stage_b_sweep(category: Literal['b', 'c', 'd'], data_manager: StockPriceDataManager,
+                      results_csv_path: Union[Path, str],
+                      n_train_epochs: int = 60, early_stopping_patience: int = 10,
+                      n_repeats: int = 1, base_seed: int = 0,
+                      **grid_and_constants) -> pd.DataFrame:
+    """Stage B sweep wrapper: fixes the category frame (sampling rate, prediction hour, series),
+    forces hit-rate + naive-baseline recording, and forwards grids/constants to
+    predictor_parametrisation_loop. Pass lists to sweep, scalars/tuples as constants.
+    Never pass model_save_directory (sweep models are throwaway -- see agenda 2e)."""
+    sr, series_attr = STAGE_B_CATEGORY_FRAME[category]
+    if 'model_save_directory' in grid_and_constants:
+        raise ValueError("Stage B sweep models must not be saved (PredictorManager would rank/deploy them).")
+    return predictor_parametrisation_loop(
+        LSTMPredictor, evaluate_hit_rate=True, sort_metric='Val HR',
+        n_train_epochs=n_train_epochs, early_stopping_patience=early_stopping_patience,
+        n_repeats=n_repeats, base_seed=base_seed, results_csv_path=results_csv_path,
+        record_naive_baseline=True, catch_errors=True,
+        sampling_rate_minutes=sr, daily_prediction_hour=16,
+        predict_before_daily_prediction_hour=True,
+        price_series=getattr(data_manager, series_attr),
+        **grid_and_constants)
+
+
+# Incumbent (preset) geometries per category -- always carried into the shortlist as reference rows
+# (agenda 4.7) so Stage C can answer "did the sweep winner beat the incumbent across folds?".
+STAGE_B_INCUMBENTS = {
+    'b': {(42, 14): 'b1', (70, 14): 'b2'},
+    'c': {(15, 3): 'c1', (40, 5): 'c2'},
+    'd': {(16, 2): 'd1', (24, 3): 'd2', (48, 6): 'd3'},
+}
+
+# Columns identifying a distinct configuration (everything the Stage C harness needs verbatim, 1.5).
+STAGE_B_CONFIG_KEYS = ('rolling_window_size', 'forecast_horizon', 'hidden_lstm_layer_size',
+                       'n_lstm_layers', 'lambda_dir', 'weight_decay')
+
+
+def rank_stage_b_results(results: Union[pd.DataFrame, Path, str],
+                         category: Literal['b', 'c', 'd'] = None,
+                         collapse_bounds: Tuple[float, float] = (0.15, 0.85),
+                         loss_vs_naive_reliable_max: float = 1.05) -> pd.DataFrame:
+    """
+    Rank Stage B sweep rows by the §4 criteria (edge over the best constant-direction baseline).
+
+    Encodes the ranking spec, not the human decision: it aggregates repeats, computes the primary
+    metric ``HR edge = Val HR - max(Always-Up Val HR, 1 - Always-Up Val HR)``, applies the SE-aware
+    significance gate, and attaches the collapse / convergence / magnitude diagnostic flags. The
+    returned frame is the raw material for the human-edited STAGE_B_SHORTLIST.md.
+
+    Parameters
+    ----------
+    results : DataFrame or path
+        A sweep result frame or a CSV written by predictor_parametrisation_loop. Multiple sweep
+        CSVs can be concatenated (pd.concat) before passing in.
+    category : {'b','c','d'}, optional
+        If given, incumbent geometries are flagged in an ``is_incumbent`` / ``incumbent`` column.
+    collapse_bounds : (float, float)
+        Pred-Up Share outside this range -> 'direction-collapsed' (shortlist-ineligible, §4.4).
+    loss_vs_naive_reliable_max : float
+        Val Loss vs Naive above this on an edge-winner -> 'magnitude-unreliable' note (§4.3).
+
+    Returns
+    -------
+    DataFrame sorted by HR edge (desc). One row per distinct configuration (repeats aggregated),
+    with columns: the STAGE_B_CONFIG_KEYS present in the input, n_repeats, Val HR mean/std, Val HR
+    SE (repeat-adjusted), HR edge, eligibility ('strong'/'eligible'/'below-SE'), Always-Up Val HR,
+    Val Loss vs Naive, Pred-Up Share, Best Epoch, flags, is_incumbent.
+    """
+    if not isinstance(results, pd.DataFrame):
+        results_path = Path(results)
+        df = pd.read_csv(results_path)
+        # inject constant config-keys from the sidecar so the ranked frame is self-complete for the
+        # §5 shortlist / Stage C handoff (constants aren't recorded as CSV columns -- only swept axes
+        # are -- so e.g. a constant forecast_horizon would otherwise be missing and break incumbent
+        # (RW, FH) matching and the shortlist's Stage-C constructor kwargs):
+        sidecar = results_path.with_suffix('.constants.json')
+        if sidecar.exists():
+            try:
+                consts = json.loads(sidecar.read_text()).get('_constants', {})
+                for key in STAGE_B_CONFIG_KEYS:
+                    if key not in df.columns and key in consts and not isinstance(consts[key], str):
+                        df[key] = consts[key]
+            except (ValueError, OSError):
+                pass
+    else:
+        df = results.copy()
+
+    # drop error rows (they have no metrics to rank):
+    if 'Error' in df.columns:
+        err = df['Error'].astype(str).str.strip()
+        df = df[(err == '') | (err.str.lower() == 'nan')].copy()
+    df = df[df['Val HR'].notna()].copy()
+    if df.empty:
+        return pd.DataFrame()
+
+    group_cols = [c for c in STAGE_B_CONFIG_KEYS if c in df.columns]
+
+    def _agg(g):
+        n = len(g)
+        vhr = g['Val HR'].astype(float)
+        au = g['Always-Up Val HR'].astype(float).mean() if 'Always-Up Val HR' in g else np.nan
+        # per-config binomial SE averaged then reduced by sqrt(n_repeats) (agenda 4.2):
+        base_se = g['Val HR SE'].astype(float).mean() if 'Val HR SE' in g else np.nan
+        eff_se = base_se / np.sqrt(n) if not np.isnan(base_se) else np.nan
+        out = {
+            'n_repeats': n,
+            'Val HR': vhr.mean(),
+            'Val HR std': vhr.std(ddof=0) if n > 1 else 0.0,
+            'Val HR SE': eff_se,
+            'Always-Up Val HR': au,
+            'Val Loss vs Naive': g['Val Loss vs Naive'].astype(float).mean() if 'Val Loss vs Naive' in g else np.nan,
+            'Pred-Up Share': g['Pred-Up Share'].astype(float).mean() if 'Pred-Up Share' in g else np.nan,
+            'Best Epoch': g['Best Epoch'].astype(float).mean() if 'Best Epoch' in g else np.nan,
+        }
+        return pd.Series(out)
+
+    agg = (df.groupby(group_cols, dropna=False).apply(_agg).reset_index()
+           if group_cols else _agg(df).to_frame().T)
+
+    # primary metric: edge over the best constant-direction predictor on that val block (§4.1):
+    best_constant = np.maximum(agg['Always-Up Val HR'], 1.0 - agg['Always-Up Val HR'])
+    agg['HR edge'] = agg['Val HR'] - best_constant
+
+    # SE-aware significance gate (§4.2):
+    def _sig(row):
+        se = row['Val HR SE']
+        if np.isnan(se) or se == 0:
+            return 'n/a'
+        if row['HR edge'] >= 2 * se:
+            return 'strong'
+        if row['HR edge'] >= 1 * se:
+            return 'eligible'
+        return 'below-SE'
+    agg['significance'] = agg.apply(_sig, axis=1)
+
+    # diagnostic flags (§4.3-4.5):
+    def _flags(row):
+        flags = []
+        pu = row['Pred-Up Share']
+        if not np.isnan(pu) and (pu < collapse_bounds[0] or pu > collapse_bounds[1]):
+            flags.append('direction-collapsed')      # shortlist-ineligible (§4.4)
+        be = row['Best Epoch']
+        if not np.isnan(be) and be <= 2:
+            flags.append('best-epoch<=2')             # barely trained, near-init noise (§4.5)
+        lvn = row['Val Loss vs Naive']
+        if row['HR edge'] > 0 and not np.isnan(lvn) and lvn > loss_vs_naive_reliable_max:
+            flags.append('magnitude-unreliable')      # direction may be usable, magnitudes not (§4.3)
+        return ', '.join(flags)
+    agg['flags'] = agg.apply(_flags, axis=1)
+
+    # shortlist eligibility: significance gate passed AND not direction-collapsed (§4.2, 4.4):
+    agg['shortlist_eligible'] = agg.apply(
+        lambda r: r['significance'] in ('eligible', 'strong') and 'direction-collapsed' not in r['flags'],
+        axis=1)
+
+    # incumbent tagging (§4.7):
+    if category is not None and 'rolling_window_size' in agg.columns and 'forecast_horizon' in agg.columns:
+        inc = STAGE_B_INCUMBENTS.get(category, {})
+        agg['incumbent'] = agg.apply(
+            lambda r: inc.get((int(r['rolling_window_size']), int(r['forecast_horizon'])), ''), axis=1)
+        agg['is_incumbent'] = agg['incumbent'] != ''
+    else:
+        agg['incumbent'] = ''
+        agg['is_incumbent'] = False
+
+    return agg.sort_values('HR edge', ascending=False).reset_index(drop=True)
+
+
+def stage_b_shortlist_markdown(ranked: pd.DataFrame, category: str, top_k: int = 5,
+                               lambda_star=None, weight_decay_star=None, notes: str = '',
+                               source_csv: str = '') -> str:
+    """
+    Render one category's §5 shortlist table from a rank_stage_b_results() frame.
+
+    Produces the top_k eligible configurations PLUS every incumbent reference row (§4.7), in the
+    exact §5 column layout. This is a starting point for the human-edited STAGE_B_SHORTLIST.md --
+    it is NOT auto-committed and does not itself decide anything (agenda 5.2).
+    """
+    def _fmt(v, nd=3):
+        return '' if v is None or (isinstance(v, float) and np.isnan(v)) else f"{v:.{nd}f}"
+
+    eligible = ranked[ranked.get('shortlist_eligible', False)].head(top_k)
+    incumbents = ranked[ranked.get('is_incumbent', False)]
+    shown = pd.concat([eligible, incumbents]).drop_duplicates(
+        subset=[c for c in STAGE_B_CONFIG_KEYS if c in ranked.columns])
+
+    lines = [f"### Category {category}", '']
+    if lambda_star is not None or weight_decay_star is not None:
+        lines.append(f"**B1 loss choice:** lambda_dir* = {lambda_star}, weight_decay* = {weight_decay_star}. {notes}")
+        lines.append('')
+    lines.append("| rank | RW | FH | hidden | layers | lambda_dir | wd | Val HR (+-SE) | HR edge | "
+                 "Loss vs Naive | Pred-Up | Best Epoch | flags | ref |")
+    lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    for rank, (_, r) in enumerate(shown.iterrows(), 1):
+        ref = r.get('incumbent', '') or ('incumbent' if r.get('is_incumbent') else '')
+        lines.append(
+            f"| {rank} | {r.get('rolling_window_size','')} | {r.get('forecast_horizon','')} | "
+            f"{r.get('hidden_lstm_layer_size','')} | {r.get('n_lstm_layers','')} | "
+            f"{r.get('lambda_dir','')} | {r.get('weight_decay','')} | "
+            f"{_fmt(r['Val HR'])} +- {_fmt(r.get('Val HR SE'))} | {_fmt(r['HR edge'])} | "
+            f"{_fmt(r.get('Val Loss vs Naive'))} | {_fmt(r.get('Pred-Up Share'),2)} | "
+            f"{_fmt(r.get('Best Epoch'),1)} | {r.get('flags','')} | {ref} |")
+    if source_csv:
+        lines += ['', f"Source CSV: `{source_csv}`"]
+    return '\n'.join(lines)

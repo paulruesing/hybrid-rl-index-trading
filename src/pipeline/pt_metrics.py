@@ -66,3 +66,48 @@ class WeightedMSELoss(nn.Module):
         else:  # weighted loss
             weighted_losses = losses * self.step_weights.to(losses.device)  # calculate weighted loss tensor
             return torch.mean(weighted_losses)
+
+
+class DirectionalWeightedMSELoss(WeightedMSELoss):
+    """
+    WeightedMSELoss plus a hinge-style directional-agreement penalty (training use only).
+
+    In ratio space (per-window normalisation, reference == 1.0), the penalty for each element is
+        relu( -((p - 1) * target_scale) * ((t - 1) * target_scale) )
+    -- exactly zero when prediction and target move in the same direction (or either is flat),
+    and growing with the product of the disagreeing magnitudes. It directly optimises the property
+    the trading agent consumes (direction of potential), which plain MSE only rewards as an
+    emergent side effect (MSE is minimised near the unconditional mean -> 'timid' predictions).
+
+    NEVER use this for validation, early stopping, best-checkpoint selection, or anything compared
+    against the naive-baseline diagnostics (NNPredictor.naive_loss_val / naive_hit_rate_val):
+    the penalty is trivially zero for the naive 'no change' prediction (sign(1-1) == 0), so a
+    metric that included it would make the naive baseline look artificially unbeatable on that
+    term. See PHASE2_IMPLEMENTATION_AGENDA.md section 3f.
+
+    The penalty is applied in the same target_scale units as the parent MSE. PHASE2 3f's original
+    snippet used unscaled ratio space, which -- against the post-Phase-1 target_scale=100 loss --
+    would have required lambda_dir ~ 1e3..1e5 to matter; scaling both terms keeps lambda_dir ~
+    O(0.1..few) interpretable relative to the MSE term (Stage B agenda 1b).
+
+    Phase 2 note: RecencyWeightedMSELoss (per-sample recency weights, 3-argument forward) should
+    subclass THIS class when it is implemented, so the two loss features compose.
+    """
+    def __init__(self, step_weights=None, target_scale: float = 100.0, lambda_dir: float = 0.0):
+        super().__init__(step_weights=step_weights, target_scale=target_scale)
+        self.lambda_dir = lambda_dir
+
+    def forward(self, predictions, targets):
+        mse = super().forward(predictions, targets)
+        if self.lambda_dir == 0:
+            return mse
+        if not isinstance(predictions, torch.Tensor): predictions = torch.tensor(predictions)
+        if not isinstance(targets, torch.Tensor): targets = torch.tensor(targets)
+        # scaled moves relative to the ratio-space reference 1.0 -- same target_scale convention
+        # as the parent MSE, so lambda_dir ~ O(0.1..few) is meaningful relative to the MSE term:
+        pred_move = (predictions - 1.0) * self.target_scale
+        target_move = (targets - 1.0) * self.target_scale
+        penalty = torch.relu(-pred_move * target_move)          # (B, S); zero on sign agreement
+        if self.step_weights is not None:                        # same per-step emphasis as the MSE
+            penalty = penalty * self.step_weights.to(penalty.device)
+        return mse + self.lambda_dir * torch.mean(penalty)
