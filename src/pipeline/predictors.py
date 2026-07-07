@@ -2797,8 +2797,20 @@ def predictor_parametrisation_loop(predictor_class: NNPredictor,
 
     def _write_incremental(row_dict):
         if results_csv_path is not None:
-            pd.DataFrame([row_dict]).to_csv(results_csv_path, mode='a',
-                                            header=not results_csv_path.exists(), index=False)
+            row_df = pd.DataFrame([row_dict])
+            if results_csv_path.exists():
+                # Align to the existing file's column order before appending. to_csv(mode='a',
+                # header=False) writes positionally, not by column name -- if a later call to
+                # the same results_csv_path swept a different set of params as grid vs constant
+                # (e.g. lambda_cls/dropout as a list in one call, as scalars in another), row_dict
+                # would have a different key set/order than the file's header, and values would
+                # silently land under the wrong column names. Reindexing makes append always safe.
+                existing_cols = pd.read_csv(results_csv_path, nrows=0).columns
+                extra = [c for c in row_df.columns if c not in existing_cols]
+                if extra:
+                    print(f"Warning: dropping columns not in {results_csv_path.name}'s existing header: {extra}")
+                row_df = row_df.reindex(columns=existing_cols)
+            row_df.to_csv(results_csv_path, mode='a', header=not results_csv_path.exists(), index=False)
 
     # all possible ordered tuples of grid parameters (one empty tuple if no axes):
     all_configs = list(product(*grid_params.values()))
