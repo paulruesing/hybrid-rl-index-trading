@@ -2831,6 +2831,15 @@ def predictor_parametrisation_loop(predictor_class: NNPredictor,
 
             # row skeleton: swept params first (legacy column order), then Seed / Repeat.
             row = dict(params)
+            # Structural fix for the "unrecorded constant" bug: a constant passed as a bare
+            # scalar (e.g. input_representation='returns') never becomes a grid axis and would
+            # otherwise never get a column, making it invisible to _write_incremental's header
+            # alignment and to rank_stage_b_results' groupby (silent cross-config averaging).
+            # Recording every STAGE_B_CONFIG_KEYS constant into every row makes every sweep
+            # self-describing regardless of whether a param was varied or held fixed.
+            for key in STAGE_B_CONFIG_KEYS:
+                if key not in row and key in constant_params:
+                    row[key] = constant_params[key]
             row['Seed'] = seed
             row['Repeat'] = r
 
@@ -3032,6 +3041,11 @@ def rank_stage_b_results(results: Union[pd.DataFrame, Path, str],
     if 'Error' in df.columns:
         err = df['Error'].astype(str).str.strip()
         df = df[(err == '') | (err.str.lower() == 'nan')].copy()
+    # quarantine short/malformed rows (e.g. a column-shifted append from a pre-b959b6a CSV):
+    # a genuine row always has a recorded runtime, so this is a cheap, general corruption filter
+    # independent of the Error-column check above.
+    if 'Runtime s' in df.columns:
+        df = df[df['Runtime s'].notna()].copy()
     df = df[df['Val HR'].notna()].copy()
     if df.empty:
         return pd.DataFrame()
