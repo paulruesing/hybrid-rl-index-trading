@@ -111,3 +111,45 @@ class DirectionalWeightedMSELoss(WeightedMSELoss):
         if self.step_weights is not None:                        # same per-step emphasis as the MSE
             penalty = penalty * self.step_weights.to(penalty.device)
         return mse + self.lambda_dir * torch.mean(penalty)
+
+
+class DirectionBCEWeightedMSELoss(WeightedMSELoss):
+    """
+    WeightedMSELoss on the regression outputs + lambda_cls * class-balanced BCE on a separate
+    direction logit (final-step direction, label = target_final > 1). Unlike the retired
+    DirectionalWeightedMSELoss hinge (which is a function of the regression output and is
+    minimised by relocating a constant -- see DIRECTION_SIGNAL_INVESTIGATION.md F5), the BCE
+    term acts on a dedicated head and is NOT minimised by any constant logit when pos_weight
+    balances the classes: the balanced-BCE optimum for a no-signal model is p=0.5 with zero
+    gradient only at the balanced prior, and any input-dependent improvement strictly reduces it.
+
+    pos_weight = n_neg / n_pos computed on the TRAINING labels only (leakage discipline) and
+    passed in by the caller (NNPredictor.train_loss_criterion), never computed here (loss stays
+    stateless).
+
+    Scale note (the lambda_dir lesson from Stage B 1b, applied): BCE lives at ~0.69 while the
+    scaled MSE lives at ~0.2 (b) to ~17 (d3) -- a single lambda_cls value has category-dependent
+    relative strength. Deliberately NOT normalised inside the loss (keeps it stateless/simple);
+    lambda_cls is swept per category (§7) and recorded. lambda_cls large is safe by construction:
+    it can only starve the (already-collapsed) magnitude term, never reward a trivial direction output.
+
+    Composition note (Phase 2): RecencyWeightedMSELoss should be re-based onto this class when it
+    lands (MRO: Recency(DirectionBCE(WeightedMSE))), per-sample weights multiplying BOTH terms.
+    """
+    def __init__(self, step_weights=None, target_scale: float = 100.0,
+                 lambda_cls: float = 0.0, pos_weight: float = 1.0):
+        super().__init__(step_weights=step_weights, target_scale=target_scale)
+        self.lambda_cls = lambda_cls
+        self.pos_weight = float(pos_weight)
+        self.bce = nn.BCEWithLogitsLoss(pos_weight=torch.tensor([pos_weight], dtype=torch.float32))
+
+    def forward(self, predictions, targets, direction_logits=None):
+        mse = super().forward(predictions, targets)
+        if self.lambda_cls == 0 or direction_logits is None:
+            return mse
+        if not isinstance(targets, torch.Tensor): targets = torch.tensor(targets)
+        labels = (targets[:, -1] > 1.0).float().to(direction_logits.device)
+        # keep the BCE's pos_weight buffer on the logits' device (CPU by default here); makes the
+        # composed loss MPS/CUDA-safe without changing the CPU-path numerics used in verification:
+        self.bce = self.bce.to(direction_logits.device)
+        return mse + self.lambda_cls * self.bce(direction_logits, labels)

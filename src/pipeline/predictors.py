@@ -23,6 +23,7 @@ from torch.utils.data import Dataset, DataLoader
 import src.utils.file_management as filemgmt
 import src.pipeline.preprocessing as preprocessing
 import src.pipeline.pt_metrics as metrics
+import src.pipeline.evaluation as evaluation
 from src.pipeline.preprocessing import StockPriceDataManager
 
 
@@ -327,6 +328,16 @@ class TransformerModel(nn.Module):
             x = x.to(device)
             y = y.to(device)
 
+            # direction-classification head (DIRECTION_SIGNAL_INVESTIGATION.md §4b) is R3-gated for
+            # the Transformer: lambda_cls/class_balanced are threaded through TransformerPredictor for
+            # constructor-signature symmetry only (Stage B §1e's rule for inert axes) -- there is no
+            # composed forward path here, so fail loudly rather than silently ignoring lambda_cls.
+            if isinstance(loss_criterion, metrics.DirectionBCEWeightedMSELoss):
+                raise NotImplementedError(
+                    "Direction-classification head training is not implemented for TransformerModel "
+                    "(R3-gated per DIRECTION_SIGNAL_INVESTIGATION.md §4b); lambda_cls > 0 is only "
+                    "supported for LSTMPredictor.")
+
             out = self(x, y, teacher_forcing_ratio if is_training else 0)
             loss = loss_criterion(out.contiguous(), y.contiguous())
 
@@ -418,6 +429,12 @@ class LSTMModel(nn.Module):
         Whether to use the final hidden state of all LSTM layers as output or last LSTM output step.
     use_hidden_states_across_forecast_steps : bool, default=True
         Whether to pass hidden and cell states across recursive forecast steps to reduce computation.
+    use_direction_head : bool, default=False
+        Whether to add a second logit output (DIRECTION_SIGNAL_INVESTIGATION.md §4b): a direction-
+        classification head fed by the encoder state (the LSTM state after ingesting the input
+        window, before any recursive prediction feedback) rather than the recursive magnitude
+        rollout -- the mechanism intended to decouple direction learning from the magnitude path's
+        collapse (F1/F5). Only read via ``forward(..., return_direction_logits=True)``.
     init_weights : bool, default=True
         Whether to initialize weights with custom initialization.
     """
@@ -430,6 +447,7 @@ class LSTMModel(nn.Module):
                  use_pre_lstm_fc_layer=False,
                  use_final_hidden_state=True,
                  use_hidden_states_across_forecast_steps=True,
+                 use_direction_head: bool = False,
                  init_weights=True):
         """
         Initialise the LSTM model.
@@ -464,6 +482,12 @@ class LSTMModel(nn.Module):
                                   1)  # transforms LSTM output into 1 price
         # when use_final_hidden_state, multiply with * num_layers to utilise all LSTM layer's final hidden states
 
+        # optional direction-classification head (§4b): same in_features expression as linear_2,
+        # since it is fed the identical encoder-state tensor (captured before recursive feedback):
+        self.use_direction_head = use_direction_head
+        self.direction_head = nn.Linear((num_layers if use_final_hidden_state else 1) * hidden_layer_size, 1) \
+            if use_direction_head else None
+
         if init_weights: self.init_weights()  # empirically accelerates convergence
 
     def init_weights(self):
@@ -486,7 +510,7 @@ class LSTMModel(nn.Module):
             elif 'weight_hh' in name:  # hidden-hidden weights with orthogonal matrix initialisation: maintains norm during sequence processing and helps prevent gradient issues
                 nn.init.orthogonal_(param)
 
-    def forward(self, x):
+    def forward(self, x, return_direction_logits: bool = False):
         """
         Forward pass of the model.
 
@@ -497,11 +521,17 @@ class LSTMModel(nn.Module):
         ----------
         x : torch.Tensor
             Input tensor of shape (batch_size, seq_len, input_size).
+        return_direction_logits : bool, default=False
+            If True, also return the direction-classification head's logit (§4b), computed from the
+            encoder state at the first forecast step (before any recursive prediction feedback) --
+            NOT from the (possibly collapsed) recursive magnitude rollout. Default False keeps every
+            existing call site (predict(), the RL env, legacy checkpoints) byte-identical.
 
         Returns
         -------
-        torch.Tensor
-            Output tensor of shape (batch_size, n_forecast_steps).
+        torch.Tensor, or tuple of (torch.Tensor, torch.Tensor) if return_direction_logits
+            Output tensor of shape (batch_size, n_forecast_steps); if return_direction_logits, also
+            the direction logit tensor of shape (batch_size,).
         """
         batchsize = x.shape[0]
 
@@ -556,12 +586,28 @@ class LSTMModel(nn.Module):
                 # we utilise lstm_out[:, -1, :]  which is the last time step of the final layer
                 temp_x = lstm_out[:, -1, :]
 
+            # §4a/§4b: stash the encoder representation at the FIRST forecast step, before any
+            # recursive prediction feedback -- this is the "encoder state after ingesting the input
+            # window" the direction head is fed from, deliberately NOT the (possibly collapsed)
+            # recursive magnitude rollout of later steps:
+            if output_sequence_ind == 0 and return_direction_logits:
+                encoder_features = temp_x
+
             # layer 2:
             # x = self.dropout(x)  additional regularisation is spared here because happening inside LSTM
             predictions = self.linear_2(temp_x)
             outputs[:, output_sequence_ind] = predictions.squeeze(
                 -1)  # return last column of all batches (equals predictions), squeeze removes dimensions with size 1
 
+        if return_direction_logits:
+            # getattr-with-default: checkpoints pickled before this attribute existed (every Stage A
+            # .pt file) have no `direction_head` submodule; nn.Module.__getattr__ raises AttributeError
+            # for a missing submodule on plain attribute access, which would crash every legacy
+            # checkpoint the moment return_direction_logits=True was ever requested on it:
+            head = getattr(self, 'direction_head', None)
+            if head is None:
+                raise RuntimeError("Model has no direction head (use_direction_head=False or legacy checkpoint).")
+            return outputs.squeeze(-1), head(encoder_features).squeeze(-1)
         return outputs.squeeze(-1)  # remove dimensions with size 1
 
     def run_epoch(self, dataloader, optimiser, device='cpu', loss_criterion=nn.MSELoss(), is_training=False,
@@ -608,10 +654,17 @@ class LSTMModel(nn.Module):
             x = x.to(device)
             y = y.to(device)
 
-            # compute output and loss:
-            out = self(x)
-            loss = loss_criterion(out.contiguous(),
-                                  y.contiguous())  # enforces the tensors to be stored in a contiguous memory block
+            # compute output and loss: the criterion decides the forward path (§4b) -- a composed
+            # DirectionBCEWeightedMSELoss needs the direction logit alongside the regression output;
+            # every other criterion (incl. lambda_cls==0's plain WeightedMSELoss/DirectionalWeightedMSELoss)
+            # uses the unchanged single-output forward, so legacy behaviour is untouched:
+            if isinstance(loss_criterion, metrics.DirectionBCEWeightedMSELoss):
+                out, logits = self(x, return_direction_logits=True)
+                loss = loss_criterion(out.contiguous(), y.contiguous(), direction_logits=logits)
+            else:
+                out = self(x)
+                loss = loss_criterion(out.contiguous(),
+                                      y.contiguous())  # enforces the tensors to be stored in a contiguous memory block
 
             if is_training:
                 loss.backward()  # backpropagation, traverses computational graph in reverse applying the chain rule to compute gradients
@@ -626,7 +679,7 @@ class LSTMModel(nn.Module):
         n_batches = len(dataloader)
         return epoch_loss / max(n_batches, 1), lr
 
-    def predict(self, dataloader, device='cpu'):
+    def predict(self, dataloader, device='cpu', return_direction_logits: bool = False):
         """
         Generate predictions for all samples in the dataloader.
 
@@ -636,11 +689,15 @@ class LSTMModel(nn.Module):
             DataLoader providing batches of inputs (and optionally targets).
         device : str or torch.device, default 'cpu'
             Device on which to run computations.
+        return_direction_logits : bool, default False
+            If True, also return the direction-classification head's per-sample logit (§4b). Default
+            False preserves the exact old return type/behaviour for every existing call site.
 
         Returns
         -------
-        numpy.ndarray
-            Array of model predictions for all samples.
+        numpy.ndarray, or tuple of (numpy.ndarray, numpy.ndarray) if return_direction_logits
+            Array of model predictions for all samples; if return_direction_logits, also the array
+            of direction logits (same sample order).
         """
         self.eval()  # inference mode
 
@@ -651,11 +708,21 @@ class LSTMModel(nn.Module):
         with torch.no_grad():
             for idx, (x, y) in enumerate(tqdm(temp_loader, ncols=200)):
                 x = x.to(device)
-                out = self(x)  # run model
+                if return_direction_logits:
+                    out, logits = self(x, return_direction_logits=True)
+                    logits = logits.cpu().detach().numpy()
+                else:
+                    out = self(x)  # run model
                 out = out.cpu().detach().numpy()
-                if idx == 0: predictions = np.array(out); continue  # initialise array upon first iteration
+                if idx == 0:
+                    predictions = np.array(out)
+                    if return_direction_logits: direction_logits = np.array(logits)
+                    continue  # initialise array upon first iteration
                 predictions = np.concat((predictions, out))
+                if return_direction_logits: direction_logits = np.concatenate((direction_logits, logits))
 
+            if return_direction_logits:
+                return predictions, direction_logits
             return predictions
 
 
@@ -680,6 +747,7 @@ class NNPredictor:
 
                  forecast_step_loss_weight_range: [float, float] = (1, 0.7),  # eval parameter
                  use_mps_if_available: bool = False,  # device parameter
+                 input_representation: Literal['ratio', 'returns'] = 'ratio',  # §6 input transform ablation axis
 
                  # training parameters:
                  model_save_directory: str = None,
@@ -687,6 +755,8 @@ class NNPredictor:
                  lr_scheduler: Literal['step', 'plateau'] = 'plateau',
                  initial_lr: float = 0.001,
                  lambda_dir: float = 0.0,     # directional-agreement penalty weight (training objective only)
+                 lambda_cls: float = 0.0,     # direction-classification-head BCE weight (training objective only)
+                 class_balanced: bool = True, # inverse-training-prior pos_weight for the BCE term (§4e)
                  weight_decay: float = 0.0,   # Adam L2 weight decay
                  step_scheduler_step_size: int = 40,
                  plateau_scheduler_factor: float = 0.5,
@@ -731,6 +801,7 @@ class NNPredictor:
         self.verbose = verbose
         self._use_mps_if_available = use_mps_if_available
         self._forecast_step_loss_weight_range = forecast_step_loss_weight_range
+        self._input_representation = input_representation
 
         # training:
         self.model_save_directory = model_save_directory
@@ -738,6 +809,8 @@ class NNPredictor:
         self._lr_scheduler = lr_scheduler
         self._initial_lr = initial_lr
         self._lambda_dir = lambda_dir
+        self._lambda_cls = lambda_cls
+        self._class_balanced = class_balanced
         self._weight_decay = weight_decay
         self._step_scheduler_step_size = step_scheduler_step_size
         self._plateau_scheduler_factor = plateau_scheduler_factor
@@ -747,17 +820,21 @@ class NNPredictor:
         ### placeholders:
         self._X = self._Y = self._X_dates = self._Y_dates = None
         self._X_reference_prices = None
+        self._X_last_ratio = None  # §6: ones(n, 1) companion for HitRateMetric's reference under 'returns'
         self._X_train = self._X_val = self._Y_train = self._Y_val = self._X_dates_train = self._X_dates_val = self._Y_dates_train = self._Y_dates_val = None
         self._X_reference_prices_train = self._X_reference_prices_val = None
+        self._X_last_ratio_train = self._X_last_ratio_val = None
         self._dataloader_train = self._dataloader_val = None
 
         self._device = None
 
         self._predictions_train = None
         self._predictions_val = None
+        self._direction_logits_val = None  # §4: cached alongside predictions_val (same invalidation flag)
 
         self._loss_criterion = None
-        self._train_loss_criterion = None  # composed (MSE + directional penalty) criterion; training epochs only
+        self._train_loss_criterion = None  # composed (MSE + directional penalty/BCE) criterion; training epochs only
+        self._train_prior = None  # §4f: cached training up-share (pi), set when lambda_cls > 0
         self._loss_train = self._loss_val = None
         self._hit_rate_train = self._hit_rate_val = None
         self._best_epoch = None  # epoch of best (restored) validation checkpoint; set by run_training
@@ -904,6 +981,19 @@ class NNPredictor:
         return self._X_reference_prices
 
     @property
+    def X_last_ratio(self):
+        """
+        Always np.ones((n_samples, 1)) by construction (§6): the per-window reference ratio (last
+        raw X value divided by itself) is exactly 1.0 regardless of input_representation. Kept
+        alongside X because the 'returns' transform changes X's shape/values, and HitRateMetric's
+        ``features[:, -1]`` reference must stay meaningful either way -- passing this instead of X
+        itself is numerically identical to the old code under 'ratio' (X[:, -1] was already exactly
+        1.0 there), so legacy hit-rate values are unaffected bit-for-bit.
+        """
+        if self._X_last_ratio is None: self.prepare_data()
+        return self._X_last_ratio
+
+    @property
     def validation_split(self):
         return self._validation_split
 
@@ -961,6 +1051,18 @@ class NNPredictor:
     def X_reference_prices_val(self):
         if self._X_reference_prices_val is None: self.split_data()
         return self._X_reference_prices_val
+
+    @property
+    def X_last_ratio_train(self):
+        """ Split half of X_last_ratio (§6) -- see that property for what it is and why it exists. """
+        if self._X_last_ratio_train is None: self.split_data()
+        return self._X_last_ratio_train
+
+    @property
+    def X_last_ratio_val(self):
+        """ Split half of X_last_ratio (§6) -- see that property for what it is and why it exists. """
+        if self._X_last_ratio_val is None: self.split_data()
+        return self._X_last_ratio_val
 
     @property
     def dataset_train(self):
@@ -1023,9 +1125,73 @@ class NNPredictor:
 
     @property
     def lambda_dir(self):
-        """ Directional-agreement penalty weight (training objective only; read-only -- the sweep
-        constructs fresh instances, so no setter/criterion-reset bookkeeping is needed). """
+        """
+        Directional-agreement hinge penalty weight (training objective only; read-only -- the sweep
+        constructs fresh instances, so no setter/criterion-reset bookkeeping is needed).
+
+        DEPRECATED (DIRECTION_SIGNAL_INVESTIGATION.md F5): Stage B's B1 sweep measured this penalty
+        inert at every tested lambda_dir -- it is a function of the regression output alone and can
+        only relocate which constant is cheapest, never create genuine input-dependence, because
+        nothing in the composed objective rewards using the input. Superseded by lambda_cls (§4c),
+        which acts on a decoupled classification head via class-balanced BCE (no constant-output
+        solution once balanced). Kept for one release of coexistence; do not use for new work.
+        """
         return self._lambda_dir
+
+    @property
+    def lambda_cls(self):
+        """
+        Direction-classification-head BCE weight (training objective only; read-only, see lambda_dir).
+
+        0 (default) means no direction head is used and training/prediction are byte-identical to
+        pre-§4 behaviour. > 0 attaches a second logit output to the LSTM encoder state (§4a/§4b) and
+        trains it with class-balanced BCE (DirectionBCEWeightedMSELoss, §4c) alongside the regression
+        MSE -- a penalty that, unlike lambda_dir's hinge, is not minimised by any constant logit once
+        the classes are balanced.
+        """
+        return self._lambda_cls
+
+    @property
+    def class_balanced(self):
+        """ Whether the BCE term (lambda_cls > 0) uses an inverse-training-prior pos_weight (True,
+        default) or 1.0 (False). See train_loss_criterion / §4e. Read-only, see lambda_dir. """
+        return self._class_balanced
+
+    @property
+    def input_representation(self) -> Literal['ratio', 'returns']:
+        """
+        Input transform applied to X in prepare_data (§6), read-only (changing it requires a fresh
+        instance, like preset_type).
+
+        'ratio' (default): legacy per-window ratio normalisation, X[:, -1] == 1.0 exactly.
+        'returns': zero-centred np.diff(X, axis=1) * 100 (window length becomes rolling_window_size -
+        1); removes the tiny-informative-variance-atop-large-DC-offset burden identified in F5 as an
+        amplifier of the bias-only attractor. Y always stays ratio-space regardless (targets, loss,
+        hit-rate, and the RL env's observation contract are unaffected -- this is an input-only
+        transform).
+        """
+        return self._input_representation
+
+    @property
+    def train_prior(self):
+        """
+        Training-split up-share (pi = P(Y_train[:, -1] > 1)), cached by train_loss_criterion the first
+        time it is built with lambda_cls > 0. None if lambda_cls == 0 (no head, nothing to calibrate)
+        or before the training criterion has ever been constructed. Used for the §4f post-hoc prior
+        recalibration (p_true = sigmoid(z + log(pi / (1 - pi)))).
+        """
+        if self._train_prior is None and self.lambda_cls > 0:
+            _ = self.train_loss_criterion  # side effect: caches self._train_prior
+        return self._train_prior
+
+    @property
+    def pos_weight_used(self):
+        """ BCE pos_weight actually used by train_loss_criterion when lambda_cls > 0 (None otherwise;
+        harness column §4f). """
+        if self.lambda_cls > 0:
+            _ = self.train_loss_criterion  # ensure built/cached
+            return self._train_loss_criterion.pos_weight
+        return None
 
     @property
     def weight_decay(self):
@@ -1059,7 +1225,21 @@ class NNPredictor:
     @property
     def predictions_val(self):
         if self._predictions_val is None:
-            self._predictions_val = self.nn_model.predict(self.dataloader_val, device=self.device)
+            if self.lambda_cls > 0:
+                # single invalidation flag (self._predictions_val is None) drives both recomputations,
+                # so the logit cache can never go stale relative to predictions_val (every reset site
+                # below -- setters, prepare_data, split_data, run_training's per-epoch reset -- already
+                # clears self._predictions_val; no separate reset bookkeeping needed for the logits):
+                try:
+                    self._predictions_val, self._direction_logits_val = self.nn_model.predict(
+                        self.dataloader_val, device=self.device, return_direction_logits=True)
+                except TypeError as e:
+                    raise NotImplementedError(
+                        "direction_scores_val/dir_auc_val/predict() with lambda_cls > 0 require a "
+                        "direction-classification head, which is only implemented for LSTMPredictor "
+                        "(§4b); the Transformer's head is R3-gated.") from e
+            else:
+                self._predictions_val = self.nn_model.predict(self.dataloader_val, device=self.device)
         return self._predictions_val
 
     ### evaluation properties: ###
@@ -1087,12 +1267,27 @@ class NNPredictor:
     @property
     def train_loss_criterion(self):
         """
-        Criterion used ONLY for training epochs. Validation epochs, early stopping,
-        ReduceLROnPlateau, best-checkpoint selection, loss_val/loss_train recomputation and the
-        naive-baseline diagnostics all stay on the plain loss_criterion -- the directional penalty
-        is trivially zero for the naive prediction and must never contaminate anything compared
-        against it (PHASE2 agenda 3f). Phase 2's recency weighting will extend this same property.
+        Criterion used ONLY for training epochs (when lambda_dir > 0), or for BOTH training and
+        validation epochs (when lambda_cls > 0 -- see the asymmetry note in run_training). The
+        directional hinge penalty (lambda_dir) is trivially zero for the naive prediction and must
+        never contaminate anything compared against it (PHASE2 agenda 3f); the classification BCE
+        (lambda_cls, §4d) has no such degeneracy (a naive/constant logit scores ln 2, not 0), which is
+        exactly why it is allowed onto the validation/checkpoint-selection path. loss_val/loss_train
+        recomputation and the naive-baseline diagnostics always stay on the plain loss_criterion
+        regardless of lambda_cls/lambda_dir, so cross-config CSV columns stay comparable (§4d).
+        Phase 2's recency weighting will extend this same property.
         """
+        if self.lambda_cls > 0:
+            if self._train_loss_criterion is None:
+                pi = float(np.mean(self.Y_train[:, -1] > 1.0))
+                self._train_prior = pi  # §4f: cached for post-hoc prior recalibration
+                pos_weight = (1.0 - pi) / pi if self.class_balanced else 1.0
+                self._train_loss_criterion = metrics.DirectionBCEWeightedMSELoss(
+                    step_weights=np.linspace(self.forecast_step_loss_weight_range[0],
+                                             self.forecast_step_loss_weight_range[1],
+                                             self.forecast_horizon),
+                    lambda_cls=self.lambda_cls, pos_weight=pos_weight)
+            return self._train_loss_criterion
         if self.lambda_dir == 0:
             return self.loss_criterion       # identical object -> identical training behaviour
         if self._train_loss_criterion is None:
@@ -1116,12 +1311,12 @@ class NNPredictor:
     @property
     def hit_rate_train(self):
         """ How often model predicts right direction of price development (hit rate) in training samples. """
-        return metrics.HitRateMetric()(self.predictions_train, self.Y_train, self.X_train).item()
+        return metrics.HitRateMetric()(self.predictions_train, self.Y_train, self.X_last_ratio_train).item()
 
     @property
     def hit_rate_val(self):
         """ How often model predicts right direction of price development (hit rate) in validation samples. """
-        return metrics.HitRateMetric()(self.predictions_val, self.Y_val, self.X_val)
+        return metrics.HitRateMetric()(self.predictions_val, self.Y_val, self.X_last_ratio_val)
 
     @property
     def naive_loss_val(self):
@@ -1142,7 +1337,61 @@ class NNPredictor:
         target is *exactly* flat -- expect it to be close to 0. That is itself informative; use
         naive_loss_val (not this) as the primary naive-baseline comparison.
         """
-        return metrics.HitRateMetric()(np.ones_like(self.Y_val), self.Y_val, self.X_val)
+        return metrics.HitRateMetric()(np.ones_like(self.Y_val), self.Y_val, self.X_last_ratio_val)
+
+    @property
+    def direction_scores_val(self):
+        """
+        Direction score per val sample (higher = more "up"), consumed by evaluation.py's
+        base-rate-insensitive metrics (DIRECTION_SIGNAL_INVESTIGATION.md §3).
+
+        If a direction-classification head exists (lambda_cls > 0, §4), returns the raw classifier
+        logit -- recalibration (§4f) is a fixed logit shift and does not change AUC ranking, so the
+        raw logit is the correct AUC input. Otherwise falls back to the regression's predicted
+        final-step move (predictions_val[:, -1] - 1.0), the pre-§4 behaviour.
+        """
+        if self.lambda_cls > 0:
+            _ = self.predictions_val  # ensure _direction_logits_val is populated/fresh
+            return self._direction_logits_val
+        predictions_val = np.atleast_2d(self.predictions_val)
+        return predictions_val[:, -1] - 1.0
+
+    @property
+    def dir_auc_val(self):
+        """ Base-rate-insensitive direction AUC on the validation split (evaluation.direction_auc). """
+        return evaluation.direction_auc(self.direction_scores_val, self.Y_val[:, -1] > 1.0)
+
+    @property
+    def balanced_accuracy_val(self):
+        """ Balanced accuracy (0.5 for any constant predictor, regardless of base rate) on the
+        validation split (evaluation.balanced_accuracy). """
+        return evaluation.balanced_accuracy(self.direction_scores_val > self._direction_threshold(),
+                                            self.Y_val[:, -1] > 1.0)
+
+    @property
+    def prediction_std_ratio_val(self):
+        """
+        Collapse tripwire (F1): ratio of predicted final-step move std to target final-step move std
+        on the validation split. < 0.1 means the model is (near-)constant-output regardless of input
+        -- Stage A/B1's models all measured 0.000-0.004 here despite ValHR of 53-69%.
+        """
+        predictions_val = np.atleast_2d(self.predictions_val)
+        target_std = float(np.std(self.Y_val[:, -1]))
+        if target_std == 0:
+            return np.nan
+        return float(np.std(predictions_val[:, -1]) / target_std)
+
+    def _direction_threshold(self) -> float:
+        """
+        Decision threshold for direction_scores_val: 0.0 for regression scores (predicted move
+        p - 1, unaffected by lambda_cls == 0), or the recalibrated 0.5-equivalent raw-logit threshold
+        for a §4 classifier head (the p_true == 0.5 boundary sits at raw logit
+        z == -log(pi / (1 - pi)), the inverse of the §4f recalibration shift).
+        """
+        if self.lambda_cls > 0 and self.train_prior is not None:
+            pi = self.train_prior
+            return float(-np.log(pi / (1.0 - pi)))
+        return 0.0
 
     ### data preparation methods: ###
     def import_data(self):
@@ -1177,6 +1426,19 @@ class NNPredictor:
         # (X[:, -1] == 1.0 exactly afterwards) instead of a globally-fit z-score. Stateless -> no
         # leakage risk across the train/val split; reference prices are kept to de-normalise later.
         self._X, self._Y, self._X_reference_prices = preprocessing.normalise_windows(self._X, self._Y)
+
+        # reference-ratio companion array (§6): always exactly 1.0 by construction (X[:, -1] / itself)
+        # regardless of input_representation -- computed BEFORE the optional 'returns' transform below
+        # so it stays meaningful once that transform changes X's shape/values:
+        self._X_last_ratio = np.ones((len(self._X), 1), dtype=self._X.dtype)
+
+        if self.input_representation == 'returns':
+            # zero-centred, O(1)-scaled step representation (§6, F5): the informative variance reaching
+            # linear_1 rises from ~1e-4 of a ~1.0 DC offset to ~unit scale, removing the amplification
+            # burden F5 identified as favouring the bias-only attractor. Window length becomes RW - 1;
+            # Y stays ratio-space (targets/loss/hit-rate/env contract all unchanged -- input-only transform).
+            self._X = np.diff(self._X, axis=1) * 100.0
+
         self._predictions_train = self._predictions_val = None  # and reset predictions
 
     def split_data(self, verbose: bool = None):
@@ -1192,6 +1454,7 @@ class NNPredictor:
         (self._X_train, self._X_val, self._Y_train, self._Y_val,
          self._X_dates_train, self._X_dates_val, self._Y_dates_train, self._Y_dates_val,
          self._X_reference_prices_train, self._X_reference_prices_val,
+         self._X_last_ratio_train, self._X_last_ratio_val,
          ) = preprocessing.create_train_validation_split(X=self.X,
                                                          Y=self.Y,
                                                          X_dates=self.X_dates,
@@ -1199,7 +1462,7 @@ class NNPredictor:
                                                          verbose=self.verbose if verbose is None else verbose,
                                                          validation_split=self.validation_split,
                                                          gap_size=self.rolling_window_size + self.forecast_horizon,
-                                                         extra_arrays=(self.X_reference_prices,))
+                                                         extra_arrays=(self.X_reference_prices, self.X_last_ratio))
         self._predictions_train = self._predictions_val = None  # and reset predictions
 
     ### plotting methods:
@@ -1317,16 +1580,24 @@ class NNPredictor:
                     self.plot_prediction_overview(custom_plot_title=f"Validation Split Predictions Epoch {epoch}")
 
             # conduct training step:
-            # ASYMMETRY (load-bearing): the training epoch uses train_loss_criterion (plain MSE when
-            # lambda_dir == 0, else MSE + directional penalty), while the validation epoch stays on the
-            # plain loss_criterion. loss_val feeds the plateau scheduler, best-checkpoint comparison,
-            # early stopping and the saved filename's ValL -- all must remain plain-MSE so they stay
-            # comparable across lambda_dir values and against the naive baseline (agenda 1d.4).
+            # ASYMMETRY (load-bearing, differs between lambda_dir and lambda_cls -- see §4d):
+            # - lambda_dir > 0: training epoch uses train_loss_criterion (MSE + directional hinge),
+            #   validation stays on the plain loss_criterion. The hinge is trivially zero for the naive
+            #   ('no change') prediction, so it must never contaminate anything compared against that
+            #   baseline (agenda 1d.4) -- best-checkpoint/early-stopping select on plain-MSE loss_val.
+            # - lambda_cls > 0: BOTH epochs use train_loss_criterion (MSE + class-balanced BCE), so
+            #   best-checkpoint/early-stopping select for direction skill, not for the flattest
+            #   constant. This does not repeat the lambda_dir mistake: the BCE has no such degeneracy
+            #   (a naive/constant logit scores ln 2, not 0), and the *recorded* loss_val/loss_train
+            #   PROPERTIES (used by the naive-baseline diagnostics and the harness columns) always
+            #   recompute via the plain loss_criterion regardless of lambda_cls, so cross-config
+            #   comparability is preserved automatically (same mechanism as agenda 1d.5).
+            val_criterion = self.train_loss_criterion if self.lambda_cls > 0 else self.loss_criterion
             loss_train, lr_train = self.nn_model.run_epoch(self.dataloader_train, optimiser=optimiser,
                                                              device=self.device, loss_criterion=self.train_loss_criterion,
                                                              is_training=True, **run_epoch_kwargs)
             loss_val, _ = self.nn_model.run_epoch(self.dataloader_val, optimiser=optimiser, device=self.device,
-                                                    loss_criterion=self.loss_criterion, is_training=False, **run_epoch_kwargs)
+                                                    loss_criterion=val_criterion, is_training=False, **run_epoch_kwargs)
 
             # every training epoch needs to reset recent predictions:
             self._predictions_val = self._predictions_train = None
@@ -1421,20 +1692,43 @@ class NNPredictor:
             raise ValueError(f"Last input value (used as normalisation reference) must be positive, got {reference_price}.")
         normalised_input = np.array(input_values / reference_price, dtype=np.float64)
 
+        # §6: 'returns' representation feeds the model zero-centred diffs, not the ratio window
+        # itself -- window length shrinks by 1 (matches prepare_data's np.diff(X, axis=1) transform).
+        # The raw input_values length requirement therefore stays rolling_window_size either way
+        # (the caller always supplies the same number of raw prices); only the transformed tensor
+        # fed to the model differs in length.
+        model_input = normalised_input
+        if self.input_representation == 'returns':
+            model_input = np.diff(normalised_input) * 100.0
+
         # convert to required shape (batch_size, sequence_length, features)
-        input_tensor = torch.unsqueeze(torch.Tensor(normalised_input), dim=0)
+        input_tensor = torch.unsqueeze(torch.Tensor(model_input), dim=0)
         input_tensor = torch.unsqueeze(input_tensor, dim=2)
-        if input_tensor.size()[1] != self.rolling_window_size:
-            raise ValueError(f"Input values length needs to match model's rolling window size ({self.rolling_window_size})")
+        expected_len = self.rolling_window_size - 1 if self.input_representation == 'returns' else self.rolling_window_size
+        if input_tensor.size()[1] != expected_len:
+            raise ValueError(
+                f"Input values length needs to match model's rolling window size ({self.rolling_window_size})"
+                + (" minus 1 under the 'returns' input_representation (a diffed window)."
+                   if self.input_representation == 'returns' else ""))
 
         # call model and re-transform input (model outputs are ratio-space; multiply back by
         # reference_price to return to price space).
         # eval() + no_grad() are required here: without eval(), dropout stays active during
         # single-window inference, making predict() nondeterministic run-to-run.
         self.nn_model.eval()
+        direction_probability = None
         with torch.no_grad():
-            predictions = self.nn_model(input_tensor)
-        predictions = predictions.cpu().detach().numpy()
+            if self.lambda_cls > 0:
+                # §4f: recalibrate the raw head logit to the true (unbalanced) posterior via a fixed
+                # logit shift -- NOT Platt scaling (deferred; see DirectionBCEWeightedMSELoss/§4f docs).
+                raw_predictions, direction_logit = self.nn_model(input_tensor, return_direction_logits=True)
+                direction_logit = float(np.squeeze(direction_logit.cpu().detach().numpy()))
+                pi = self.train_prior
+                shift = float(np.log(pi / (1.0 - pi))) if (pi is not None and 0.0 < pi < 1.0) else 0.0
+                direction_probability = float(1.0 / (1.0 + np.exp(-(direction_logit + shift))))
+            else:
+                raw_predictions = self.nn_model(input_tensor)
+        predictions = raw_predictions.cpu().detach().numpy()
         predictions = np.squeeze(predictions) * reference_price
         if dates_provided:
             prediction_dates = pd.date_range(input_dates.max() + pd.Timedelta(f'{self.sampling_rate_minutes}min'),
@@ -1443,7 +1737,13 @@ class NNPredictor:
                                              freq=f"{self.sampling_rate_minutes}min")
         else:
             prediction_dates = range(len(input_values), len(input_values) + len(predictions))
-        tendency = 'up' if (predictions[-1] > input_values[-1]) else 'down'
+        # tendency: recalibrated classifier probability when a direction head exists (§4f), else the
+        # legacy price-comparison rule. The RL env's observation contract is otherwise unchanged --
+        # potentials stay price-space regardless of which rule derives 'tendency'.
+        if direction_probability is not None:
+            tendency = 'up' if direction_probability > 0.5 else 'down'
+        else:
+            tendency = 'up' if (predictions[-1] > input_values[-1]) else 'down'
 
         if self.verbose:
             if dates_provided: input_dates = pd.to_datetime(input_dates)
@@ -1458,9 +1758,14 @@ class NNPredictor:
             ax.set_title('Prediction Overview')
             ax.legend()
 
-        # what to return:
+        # what to return: default (lambda_cls == 0, dtype='numpy') output stays the exact legacy
+        # (predictions, prediction_dates) tuple -- direction_probability is only appended when a
+        # direction head exists, and only in the tuple-returning branch (the dtype='pandas' branch's
+        # existing return_tendency interaction is a pre-existing edge case, left untouched):
         if dtype == 'pandas': output = pd.Series(index=prediction_dates, data=predictions)
         else: output = predictions, prediction_dates
+        if self.lambda_cls > 0 and isinstance(output, tuple):
+            output = output + (direction_probability,)
         if return_tendency: return output + tuple([tendency])
         else: return output
 
@@ -1486,6 +1791,7 @@ class LSTMPredictor(NNPredictor):
                  batch_size: int = 32,
                  forecast_step_loss_weight_range: [float, float] = (1, 0.7),  # eval parameter
                  use_mps_if_available: bool = False,  # training parameter
+                 input_representation: Literal['ratio', 'returns'] = 'ratio',  # §6 input transform ablation axis
 
                  # lstm-specific parameters:
                  model_load_file_path: str = None,  # model parameters
@@ -1501,6 +1807,8 @@ class LSTMPredictor(NNPredictor):
                  lr_scheduler: Literal['step', 'plateau'] = 'plateau',
                  initial_lr: float = 0.001,
                  lambda_dir: float = 0.0,     # directional-agreement penalty weight (training objective only)
+                 lambda_cls: float = 0.0,     # direction-classification-head BCE weight (training objective only)
+                 class_balanced: bool = True, # inverse-training-prior pos_weight for the BCE term (§4e)
                  weight_decay: float = 0.0,   # Adam L2 weight decay
                  step_scheduler_step_size: int = 40,
                  plateau_scheduler_factor: float = 0.5,
@@ -1518,11 +1826,14 @@ class LSTMPredictor(NNPredictor):
                          predict_before_daily_prediction_hour=predict_before_daily_prediction_hour,
                          batch_size=batch_size, forecast_step_loss_weight_range=forecast_step_loss_weight_range,
                          use_mps_if_available=use_mps_if_available,
+                         input_representation=input_representation,
                          model_save_directory=model_save_directory,
                          n_train_epochs=n_train_epochs,
                          lr_scheduler=lr_scheduler,
                          initial_lr=initial_lr,
                          lambda_dir=lambda_dir,
+                         lambda_cls=lambda_cls,
+                         class_balanced=class_balanced,
                          weight_decay=weight_decay,
                          step_scheduler_step_size=step_scheduler_step_size,
                          plateau_scheduler_factor=plateau_scheduler_factor,
@@ -1640,6 +1951,7 @@ class LSTMPredictor(NNPredictor):
                                          dropout=self.dropout, use_pre_lstm_fc_layer=self.use_pre_lstm_fc_layer,
                                          use_final_hidden_state=self.use_final_hidden_state,
                                          use_hidden_states_across_forecast_steps=True,
+                                         use_direction_head=self.lambda_cls > 0,
                                          init_weights=self.init_weights)
             self._lstm_model.to(self.device)
             try:
@@ -1707,6 +2019,7 @@ class TransformerPredictor(NNPredictor):
                  batch_size: int = 32,
                  forecast_step_loss_weight_range: [float, float] = (1, 0.7),  # eval parameter
                  use_mps_if_available: bool = False,  # training parameter
+                 input_representation: Literal['ratio', 'returns'] = 'ratio',  # §6 input transform ablation axis
 
                  # transformer-specific parameters:
                  model_load_file_path: str = None,
@@ -1723,6 +2036,12 @@ class TransformerPredictor(NNPredictor):
                  lr_scheduler: Literal['step', 'plateau'] = 'plateau',
                  initial_lr: float = 0.001,
                  lambda_dir: float = 0.0,     # directional-agreement penalty weight (training objective only)
+                 # lambda_cls/class_balanced: threaded for constructor-signature symmetry with
+                 # LSTMPredictor only (Stage B §1e's rule for inert axes). The direction-classification
+                 # head is R3-gated for the Transformer (§4b) -- setting lambda_cls > 0 here raises
+                 # NotImplementedError from TransformerModel.run_epoch's composed branch at train time.
+                 lambda_cls: float = 0.0,
+                 class_balanced: bool = True,
                  weight_decay: float = 0.0,   # Adam L2 weight decay
                  step_scheduler_step_size: int = 40,
                  plateau_scheduler_factor: float = 0.5,
@@ -1740,11 +2059,14 @@ class TransformerPredictor(NNPredictor):
                          predict_before_daily_prediction_hour=predict_before_daily_prediction_hour,
                          batch_size=batch_size, forecast_step_loss_weight_range=forecast_step_loss_weight_range,
                          use_mps_if_available=use_mps_if_available,
+                         input_representation=input_representation,
                          model_save_directory=model_save_directory,
                          n_train_epochs=n_train_epochs,
                          lr_scheduler=lr_scheduler,
                          initial_lr=initial_lr,
                          lambda_dir=lambda_dir,
+                         lambda_cls=lambda_cls,
+                         class_balanced=class_balanced,
                          weight_decay=weight_decay,
                          step_scheduler_step_size=step_scheduler_step_size,
                          plateau_scheduler_factor=plateau_scheduler_factor,
@@ -2371,6 +2693,16 @@ class PredictorManager:
 
 
 ######################### Predictor parametrisation auxiliary fucntions #########################
+# Fixed key set produced by evaluation.subgroup_direction_report (§2-§3): used both to flatten a
+# report into harness row columns and to default those same columns to NaN on a failed config, so
+# the CSV schema stays stable across rows either way.
+DIRECTION_DIAGNOSTIC_SUBGROUP_KEYS = tuple(
+    f'{stat} {group}'
+    for group in ('ma_flip', 'continuation', 'large_move', 'small_move')
+    for stat in ('AUC', 'n', 'HR', 'Base', 'Edge')
+)
+
+
 def predictor_parametrisation_loop(predictor_class: NNPredictor,
                                    evaluate_hit_rate=False,
                                    n_train_epochs: int = 50,
@@ -2382,6 +2714,7 @@ def predictor_parametrisation_loop(predictor_class: NNPredictor,
                                    base_seed: int = None,               # torch/numpy seeding; None = no seeding (legacy)
                                    results_csv_path: Union[Path, str] = None,   # incremental crash-safe persistence
                                    record_naive_baseline: bool = True,  # naive/always-up baseline columns
+                                   record_direction_diagnostics: bool = True,  # Dir AUC/Bal Acc/subgroup columns (§3.2)
                                    evaluate_train_metrics: bool = True, # False skips predictions_train (halves eval cost)
                                    catch_errors: bool = True,           # failed config -> error row, not crash
                                    **param_grid_and_constants):
@@ -2413,7 +2746,13 @@ def predictor_parametrisation_loop(predictor_class: NNPredictor,
     record_naive_baseline : bool
         Add Naive Val Loss / Val Loss vs Naive / Naive Val HR / Always-Up Val HR / Pred-Up Share
         columns. These are computed from the plain loss_criterion / raw Y_val and are therefore
-        uncontaminated by lambda_dir (agenda 0.2, 7.2).
+        uncontaminated by lambda_dir (agenda 0.2, 7.2). Also gates the §3.2 direction-diagnostic
+        columns below (cost-symmetry pattern; all computed from predictions_val already in memory).
+    record_direction_diagnostics : bool
+        Add Dir AUC / Dir AUC SE / Bal Acc / Pred Std Ratio / Train Prior / Pos Weight and the
+        flattened subgroup_direction_report columns (AUC/n/HR/Base/Edge x ma_flip, continuation,
+        large_move, small_move) -- DIRECTION_SIGNAL_INVESTIGATION.md §2-§3. Only takes effect when
+        record_naive_baseline is also True (same block; trivial marginal cost either way).
     evaluate_train_metrics : bool
         False skips the ~2,300-sample batch-1 predictions_train pass (dominant fixed cost for b/c),
         writing NaN into Train Loss / Train HR.
@@ -2443,6 +2782,7 @@ def predictor_parametrisation_loop(predictor_class: NNPredictor,
                                          'early_stopping_patience': early_stopping_patience,
                                          'n_repeats': n_repeats, 'base_seed': base_seed,
                                          'record_naive_baseline': record_naive_baseline,
+                                         'record_direction_diagnostics': record_direction_diagnostics,
                                          'evaluate_train_metrics': evaluate_train_metrics},
                    '_grid_axes': {k: [str(x) for x in v] for k, v in grid_params.items()},
                    '_constants': {}}
@@ -2514,6 +2854,27 @@ def predictor_parametrisation_loop(predictor_class: NNPredictor,
                     row['Always-Up Val HR'] = float(np.mean(temp_model.Y_val[:, -1] > 1.0))
                     row['Pred-Up Share'] = float(np.mean(temp_model.predictions_val[:, -1] > 1.0))
 
+                    if record_direction_diagnostics:
+                        # base-rate-insensitive diagnostics + collapse tripwire (§3.2): all computed
+                        # from predictions_val/Y_val/X_val already resident in memory above.
+                        dir_auc = float(temp_model.dir_auc_val) if not np.isnan(temp_model.dir_auc_val) else np.nan
+                        labels_val = temp_model.Y_val[:, -1] > 1.0
+                        n_pos, n_neg = int(labels_val.sum()), int((~labels_val).sum())
+                        row['Dir AUC'] = dir_auc
+                        row['Dir AUC SE'] = evaluation.auc_se(dir_auc, n_pos, n_neg)
+                        row['Bal Acc'] = float(temp_model.balanced_accuracy_val) \
+                            if not np.isnan(temp_model.balanced_accuracy_val) else np.nan
+                        row['Pred Std Ratio'] = float(temp_model.prediction_std_ratio_val)
+                        row['Train Prior'] = float(temp_model.train_prior) if temp_model.train_prior is not None else np.nan
+                        row['Pos Weight'] = float(temp_model.pos_weight_used) if temp_model.pos_weight_used is not None else np.nan
+
+                        subgroup = evaluation.subgroup_direction_report(
+                            temp_model.direction_scores_val, labels_val, temp_model.X_val, temp_model.Y_val,
+                            threshold=temp_model._direction_threshold())
+                        for key in DIRECTION_DIAGNOSTIC_SUBGROUP_KEYS:
+                            v = subgroup.get(key, np.nan)
+                            row[key] = float(v) if not (isinstance(v, float) and np.isnan(v)) else np.nan
+
                 n_val = len(temp_model.X_val)
                 if evaluate_hit_rate:
                     hr = row['Val HR']
@@ -2531,10 +2892,12 @@ def predictor_parametrisation_loop(predictor_class: NNPredictor,
                 if not catch_errors:
                     raise
                 # populate every metric column with NaN so the CSV schema stays stable across rows.
-                for col in ['Train Loss', 'Val Loss', 'Train HR', 'Val HR', 'Naive Val Loss',
+                for col in (['Train Loss', 'Val Loss', 'Train HR', 'Val HR', 'Naive Val Loss',
                             'Val Loss vs Naive', 'Naive Val HR', 'Always-Up Val HR', 'Pred-Up Share',
                             'Val HR SE', 'n Train Samples', 'n Val Samples', 'Val Start', 'Val End',
-                            'Best Epoch', 'Epochs Ran']:
+                            'Best Epoch', 'Epochs Ran',
+                            'Dir AUC', 'Dir AUC SE', 'Bal Acc', 'Pred Std Ratio', 'Train Prior', 'Pos Weight']
+                            + list(DIRECTION_DIAGNOSTIC_SUBGROUP_KEYS)):
                     row.setdefault(col, np.nan)
                 row['Runtime s'] = time.perf_counter() - t0
                 row['Error'] = repr(e)
@@ -2595,8 +2958,12 @@ STAGE_B_INCUMBENTS = {
 }
 
 # Columns identifying a distinct configuration (everything the Stage C harness needs verbatim, 1.5).
+# lambda_cls/class_balanced/dropout/input_representation added for the §7 B1' grid (Stage B's
+# retired lambda_dir axis' replacement); harmless for older sweep CSVs that lack these columns --
+# rank_stage_b_results only groups by whichever of these are actually present.
 STAGE_B_CONFIG_KEYS = ('rolling_window_size', 'forecast_horizon', 'hidden_lstm_layer_size',
-                       'n_lstm_layers', 'lambda_dir', 'weight_decay')
+                       'n_lstm_layers', 'lambda_dir', 'weight_decay',
+                       'lambda_cls', 'class_balanced', 'dropout', 'input_representation')
 
 
 def rank_stage_b_results(results: Union[pd.DataFrame, Path, str],
@@ -2666,6 +3033,10 @@ def rank_stage_b_results(results: Union[pd.DataFrame, Path, str],
         # per-config binomial SE averaged then reduced by sqrt(n_repeats) (agenda 4.2):
         base_se = g['Val HR SE'].astype(float).mean() if 'Val HR SE' in g else np.nan
         eff_se = base_se / np.sqrt(n) if not np.isnan(base_se) else np.nan
+        # same repeat-reduction logic for Dir AUC (§3.3, B1' primary ranking metric, §7):
+        dauc = g['Dir AUC'].astype(float).mean() if 'Dir AUC' in g else np.nan
+        base_dauc_se = g['Dir AUC SE'].astype(float).mean() if 'Dir AUC SE' in g else np.nan
+        eff_dauc_se = base_dauc_se / np.sqrt(n) if not np.isnan(base_dauc_se) else np.nan
         out = {
             'n_repeats': n,
             'Val HR': vhr.mean(),
@@ -2675,6 +3046,9 @@ def rank_stage_b_results(results: Union[pd.DataFrame, Path, str],
             'Val Loss vs Naive': g['Val Loss vs Naive'].astype(float).mean() if 'Val Loss vs Naive' in g else np.nan,
             'Pred-Up Share': g['Pred-Up Share'].astype(float).mean() if 'Pred-Up Share' in g else np.nan,
             'Best Epoch': g['Best Epoch'].astype(float).mean() if 'Best Epoch' in g else np.nan,
+            'Dir AUC': dauc,
+            'Dir AUC SE': eff_dauc_se,
+            'Pred Std Ratio': g['Pred Std Ratio'].astype(float).mean() if 'Pred Std Ratio' in g else np.nan,
         }
         return pd.Series(out)
 
@@ -2685,24 +3059,43 @@ def rank_stage_b_results(results: Union[pd.DataFrame, Path, str],
     best_constant = np.maximum(agg['Always-Up Val HR'], 1.0 - agg['Always-Up Val HR'])
     agg['HR edge'] = agg['Val HR'] - best_constant
 
-    # SE-aware significance gate (§4.2):
-    def _sig(row):
-        se = row['Val HR SE']
-        if np.isnan(se) or se == 0:
-            return 'n/a'
-        if row['HR edge'] >= 2 * se:
+    # SE-aware significance gate (§4.2), extended per §3.3 / §7: a config qualifies via EITHER the
+    # legacy HR-edge gate OR the Dir AUC edge gate (Dir AUC - 0.5); the stronger of the two wins and
+    # which metric passed is recorded (ties prefer HR, for continuity with Stage B's original metric):
+    def _gate_level(edge, se):
+        if se is None or np.isnan(se) or se == 0 or edge is None or np.isnan(edge):
+            return None
+        if edge >= 2 * se:
             return 'strong'
-        if row['HR edge'] >= 1 * se:
+        if edge >= 1 * se:
             return 'eligible'
         return 'below-SE'
+
+    def _sig(row):
+        hr_level = _gate_level(row.get('HR edge'), row.get('Val HR SE'))
+        dir_auc = row.get('Dir AUC', np.nan)
+        auc_edge = (dir_auc - 0.5) if not (dir_auc is None or np.isnan(dir_auc)) else np.nan
+        auc_level = _gate_level(auc_edge, row.get('Dir AUC SE'))
+        rank = {'strong': 2, 'eligible': 1, 'below-SE': 0}
+        candidates = [(lvl, via) for lvl, via in ((hr_level, 'HR'), (auc_level, 'AUC')) if lvl is not None]
+        if not candidates:
+            return 'n/a'
+        best_level, best_via = max(candidates, key=lambda t: (rank[t[0]], t[1] == 'HR'))
+        return f"{best_level} (via {best_via})"
     agg['significance'] = agg.apply(_sig, axis=1)
 
-    # diagnostic flags (§4.3-4.5):
+    # diagnostic flags (§4.3-4.5, extended by §3.3's collapse tripwire):
     def _flags(row):
         flags = []
         pu = row['Pred-Up Share']
         if not np.isnan(pu) and (pu < collapse_bounds[0] or pu > collapse_bounds[1]):
             flags.append('direction-collapsed')      # shortlist-ineligible (§4.4)
+        psr = row.get('Pred Std Ratio', np.nan)
+        if not np.isnan(psr) and psr < 0.1:
+            # F1 collapse tripwire: subsumes and is stricter than the Pred-Up Share bounds check above
+            # (a constant emitter can sit at Pred-Up Share 1.0 OR land near 0.5 by chance of which
+            # constant it emits -- this catches both):
+            flags.append('collapsed-output')
         be = row['Best Epoch']
         if not np.isnan(be) and be <= 2:
             flags.append('best-epoch<=2')             # barely trained, near-init noise (§4.5)
@@ -2712,9 +3105,11 @@ def rank_stage_b_results(results: Union[pd.DataFrame, Path, str],
         return ', '.join(flags)
     agg['flags'] = agg.apply(_flags, axis=1)
 
-    # shortlist eligibility: significance gate passed AND not direction-collapsed (§4.2, 4.4):
+    # shortlist eligibility: significance gate passed (either metric) AND not collapsed (§4.2, 4.4, §3.3):
     agg['shortlist_eligible'] = agg.apply(
-        lambda r: r['significance'] in ('eligible', 'strong') and 'direction-collapsed' not in r['flags'],
+        lambda r: str(r['significance']).startswith(('eligible', 'strong'))
+                  and 'direction-collapsed' not in r['flags']
+                  and 'collapsed-output' not in r['flags'],
         axis=1)
 
     # incumbent tagging (§4.7):
