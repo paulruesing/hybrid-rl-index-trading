@@ -607,8 +607,12 @@ class LSTMModel(nn.Module):
             head = getattr(self, 'direction_head', None)
             if head is None:
                 raise RuntimeError("Model has no direction head (use_direction_head=False or legacy checkpoint).")
-            return outputs.squeeze(-1), head(encoder_features).squeeze(-1)
-        return outputs.squeeze(-1)  # remove dimensions with size 1
+            return outputs, head(encoder_features).squeeze(-1)
+        # outputs is already exactly (batchsize, n_forecast_steps) by construction (L538) -- no
+        # trailing singleton dimension to remove. A now-removed `.squeeze(-1)` here used to also
+        # collapse the *forecast_horizon* dim itself whenever n_forecast_steps == 1, silently
+        # flattening predictions to 1D and breaking every downstream `[:, -1]` (HitRateMetric etc.).
+        return outputs
 
     def run_epoch(self, dataloader, optimiser, device='cpu', loss_criterion=nn.MSELoss(), is_training=False,
                  clip_grad_max_norm: float = 1000.0):
