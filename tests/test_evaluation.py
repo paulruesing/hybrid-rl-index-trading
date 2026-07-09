@@ -8,9 +8,27 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.pipeline import evaluation as ev
+
+
+def _fold_result(fold, seed=0, dir_auc=0.6, hit_rate=0.55, pred_std_ratio=0.25,
+                 always_up=0.53, loss_val=1.0, naive_loss_val=1.2, final_step_mse=4.0):
+    """Minimal FoldResult builder for aggregate_folds tests (arrays omitted -- they default to None)."""
+    base = pd.Timestamp('2022-01-01') + pd.Timedelta(days=182 * fold)
+    return ev.FoldResult(
+        fold=fold, seed=seed,
+        train_end=base, val_start=base + pd.Timedelta(days=1), val_end=base + pd.Timedelta(days=182),
+        n_train=1000 + 100 * fold, n_val=126,
+        loss_val=loss_val, hit_rate_val=hit_rate, naive_loss_val=naive_loss_val,
+        final_step_mse=final_step_mse,
+        always_up_val=always_up, hr_edge_val=hit_rate - max(always_up, 1 - always_up),
+        dir_auc=dir_auc, dir_auc_se=0.024, bal_acc=0.52,
+        pred_std_ratio=pred_std_ratio, pred_up_share=0.5,
+        collapsed=pred_std_ratio < ev.COLLAPSE_PSR_THRESHOLD,
+        n_epochs_ran=40, best_epoch=30, runtime_s=12.3)
 
 
 def test_direction_auc_hand_computed_with_ties():
@@ -120,6 +138,54 @@ def test_threshold_shifts_thresholded_metrics_but_not_auc():
     assert r0['Dir AUC'] == r1['Dir AUC']                   # AUC threshold-invariant
     # thresholded Bal Acc generally differs between the two thresholds:
     assert (r0['Bal Acc'] != r1['Bal Acc']) or np.isnan(r0['Bal Acc'])
+
+
+def test_aggregate_folds_synthetic_collapsed_fold():
+    # §10.4: 4 folds, fold 2 is a collapsed constant emitter (pred_std_ratio = 0.05). aggregate_folds
+    # must NAME it in collapsed_folds, not silently average it in.
+    folds = [_fold_result(0, pred_std_ratio=0.25), _fold_result(1, pred_std_ratio=0.30),
+             _fold_result(2, pred_std_ratio=0.05), _fold_result(3, pred_std_ratio=0.22)]
+    agg = ev.aggregate_folds(folds)
+    assert agg['n_folds'] == 4 and agg['n_runs'] == 4
+    assert agg['collapsed_folds'] == [2], agg['collapsed_folds']
+    assert agg['n_collapsed_folds'] == 1
+    assert agg['collapsed_fold_flags'] == [False, False, True, False]
+    # a NON-collapsed fold must never be flagged, and the collapsed fold's PSR is still in the list:
+    assert agg['fold_pred_std_ratios'][2] == 0.05
+    # dir_auc_mean is computed over ALL folds (comparability), collapse does not drop it:
+    assert abs(agg['dir_auc_mean'] - 0.6) < 1e-12, agg['dir_auc_mean']
+
+
+def test_aggregate_folds_no_collapse_when_all_healthy():
+    folds = [_fold_result(k, pred_std_ratio=0.2 + 0.01 * k) for k in range(4)]
+    agg = ev.aggregate_folds(folds)
+    assert agg['collapsed_folds'] == [] and agg['n_collapsed_folds'] == 0
+    assert not any(agg['collapsed_fold_flags'])
+
+
+def test_aggregate_folds_seed_averaging_and_spread():
+    # Two seeds per fold: seed-repeats average WITHIN a fold; fold std is measured ACROSS the two
+    # (seed-averaged) folds, and seed noise is reported separately.
+    folds = [_fold_result(0, seed=0, dir_auc=0.60), _fold_result(0, seed=1, dir_auc=0.64),
+             _fold_result(1, seed=0, dir_auc=0.50), _fold_result(1, seed=1, dir_auc=0.54)]
+    agg = ev.aggregate_folds(folds)
+    assert agg['n_folds'] == 2 and agg['n_runs'] == 4
+    # seed-averaged per-fold AUCs: fold0 -> 0.62, fold1 -> 0.52
+    assert abs(agg['fold_dir_aucs'][0] - 0.62) < 1e-12
+    assert abs(agg['fold_dir_aucs'][1] - 0.52) < 1e-12
+    assert abs(agg['dir_auc_mean'] - 0.57) < 1e-12
+    assert abs(agg['dir_auc_min_fold'] - 0.52) < 1e-12
+    # across-fold std of [0.62, 0.52] (ddof=1) = 0.0707...
+    assert abs(agg['dir_auc_std'] - np.std([0.62, 0.52], ddof=1)) < 1e-12
+    # seed spread = mean over folds of within-fold across-seed std; each fold spans 0.04 -> std ddof=1
+    within = np.std([0.60, 0.64], ddof=1)
+    assert abs(agg['seed_spread_dir_auc'] - within) < 1e-12
+
+
+def test_aggregate_folds_single_fold_std_is_zero_not_nan():
+    agg = ev.aggregate_folds([_fold_result(0)])
+    assert agg['dir_auc_std'] == 0.0 and not np.isnan(agg['dir_auc_std'])
+    assert agg['seed_spread_dir_auc'] == 0.0
 
 
 if __name__ == '__main__':
