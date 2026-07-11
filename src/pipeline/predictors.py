@@ -62,7 +62,10 @@ class TimeSeriesDataset(Dataset):
 
 class TransformerModel(nn.Module):
     """
-    Transformer model class with attention pooling and learnable positional encoding.
+    Encoder-decoder Transformer with learnable positional encodings, learnable BOS start token,
+    autoregressive multi-step decoding with optional teacher forcing, and an optional mean-pooled
+    direction-classification head (DIRECTION_SIGNAL_INVESTIGATION.md §4b, ported per
+    TRANSFORMER_DIRECTION_HEAD_AGENDA.md §4b-T).
 
     Parameters
     ----------
@@ -85,6 +88,13 @@ class TransformerModel(nn.Module):
         Whether to initialize weights manually.
     use_start_token : bool, default=True
         Whether to utilise a learnable BOS token. If False, uses last time-step of encoder output.
+    use_direction_head : bool, default=False
+        Whether to add a second logit output (DIRECTION_SIGNAL_INVESTIGATION.md §4b): a direction-
+        classification head fed by the mean-pooled encoder output (computed before the autoregressive
+        decode loop, hence structurally independent of prediction feedback and teacher forcing) rather
+        than the recursive magnitude rollout -- the mechanism intended to decouple direction learning
+        from the magnitude path's collapse (F1/F5). Only read via
+        ``forward(..., return_direction_logits=True)``.
     """
     def __init__(self,
                  input_size: int = 1,
@@ -96,6 +106,7 @@ class TransformerModel(nn.Module):
                  max_seq_len: int = 100,
                  init_weights: bool = True,
                  use_start_token: bool = True,
+                 use_direction_head: bool = False,
                  ):
         super().__init__()
         self.hidden_layer_size = hidden_layer_size
@@ -154,6 +165,13 @@ class TransformerModel(nn.Module):
         # linear layer is applied to last dimension of input tensor (that is: d_model)
         self.output_projection = nn.Linear(in_features=self.d_model, out_features=1)
 
+        # optional direction-classification head (DIRECTION_SIGNAL_INVESTIGATION.md §4b, ported per
+        # TRANSFORMER_DIRECTION_HEAD_AGENDA.md §1): fed by mean-pooled encoder output (B, d_model).
+        # Constructed before init_weights() so its self.apply(_init_fn) Xavier-inits it like every
+        # other nn.Linear:
+        self.use_direction_head = use_direction_head
+        self.direction_head = nn.Linear(self.d_model, 1) if use_direction_head else None
+
         if init_weights:
             self.init_weights()
 
@@ -189,7 +207,8 @@ class TransformerModel(nn.Module):
 
         self.print_weights(only_check_extrema=True)
 
-    def forward(self, x: torch.Tensor, y: torch.Tensor = None, teacher_forcing_ratio: float = 0.5) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, y: torch.Tensor = None, teacher_forcing_ratio: float = 0.5,
+                return_direction_logits: bool = False) -> torch.Tensor:
         """
         Forward pass of the model.
 
@@ -202,11 +221,17 @@ class TransformerModel(nn.Module):
         teacher_forcing_ratio : float, default 0.5
             probability for feeding ground truth as decoder input instead of previous prediction.
             accelerates convergence and stablises training.
+        return_direction_logits : bool, default=False
+            If True, also return the direction-classification head's logit (§4b), computed from the
+            mean-pooled encoder output (before the autoregressive decode loop) -- NOT from the
+            (possibly collapsed) recursive magnitude rollout. Default False keeps every existing call
+            site (predict(), run_epoch, legacy checkpoints) byte-identical.
 
         Returns
         -------
-        torch.Tensor
-            Predictions of shape (batch_size, n_forecast_steps).
+        torch.Tensor, or tuple of (torch.Tensor, torch.Tensor) if return_direction_logits
+            Predictions of shape (batch_size, n_forecast_steps); if return_direction_logits, also the
+            direction logit tensor of shape (batch_size,).
         """
         batch_size = x.size(0)
 
@@ -226,6 +251,15 @@ class TransformerModel(nn.Module):
         # transformer input still has dimensions (batch_size, sequence_length, d_model)
         encoder_output = self.transformer_encoder(x)
         # output dimension is identical
+
+        # §1 (agenda): pool the encoder sequence into the head's feature vector HERE -- before the
+        # decoder/BOS/teacher-forcing/autoregressive machinery below, so the direction logit is
+        # independent of the recursive magnitude rollout by construction (the Transformer analog of
+        # LSTMModel.forward's output_sequence_ind == 0 stash; here the decode loop cannot even reach
+        # encoder_output, a strictly stronger guarantee). Do not move this into the loop or derive it
+        # from out/decoder_input -- that would silently break the timing guarantee (§2b).
+        if return_direction_logits:
+            direction_features = encoder_output.mean(dim=1)          # (B, seq_len, d_model) -> (B, d_model)
 
         ###### Decoder Part ######
         if self.use_start_token:  # utilise learnable BOS token:
@@ -281,6 +315,15 @@ class TransformerModel(nn.Module):
                 next_input = self.linear_1(next_step)
             decoder_input = torch.cat([decoder_input, next_input], dim=1)  # concatenate along dimension 1
 
+        if return_direction_logits:
+            # getattr-with-default: Transformer .pt files pickled before this attribute existed have no
+            # `direction_head` submodule; nn.Module.__getattr__ raises AttributeError on plain attribute
+            # access, which would crash every legacy checkpoint the moment return_direction_logits=True
+            # was requested (same guard as LSTMModel.forward):
+            head = getattr(self, 'direction_head', None)
+            if head is None:
+                raise RuntimeError("Model has no direction head (use_direction_head=False or legacy checkpoint).")
+            return outputs, head(direction_features).squeeze(-1)      # ((B, n_forecast_steps), (B,))
         return outputs  # (batch_size, n_forecast_steps)
 
     def run_epoch(self, dataloader, optimiser, device='cpu', loss_criterion=nn.MSELoss(),
@@ -328,18 +371,17 @@ class TransformerModel(nn.Module):
             x = x.to(device)
             y = y.to(device)
 
-            # direction-classification head (DIRECTION_SIGNAL_INVESTIGATION.md §4b) is R3-gated for
-            # the Transformer: lambda_cls/class_balanced are threaded through TransformerPredictor for
-            # constructor-signature symmetry only (Stage B §1e's rule for inert axes) -- there is no
-            # composed forward path here, so fail loudly rather than silently ignoring lambda_cls.
+            # the criterion decides the forward path (§4b): a composed DirectionBCEWeightedMSELoss
+            # needs the direction logit alongside the regression output; every other criterion uses
+            # the unchanged single-output forward, so legacy behaviour is untouched. Teacher forcing
+            # is plumbed identically in both branches (validation passes 0, and the logit is pooled
+            # pre-loop so teacher forcing cannot influence it either way, §2b):
             if isinstance(loss_criterion, metrics.DirectionBCEWeightedMSELoss):
-                raise NotImplementedError(
-                    "Direction-classification head training is not implemented for TransformerModel "
-                    "(R3-gated per DIRECTION_SIGNAL_INVESTIGATION.md §4b); lambda_cls > 0 is only "
-                    "supported for LSTMPredictor.")
-
-            out = self(x, y, teacher_forcing_ratio if is_training else 0)
-            loss = loss_criterion(out.contiguous(), y.contiguous())
+                out, logits = self(x, y, teacher_forcing_ratio if is_training else 0, return_direction_logits=True)
+                loss = loss_criterion(out.contiguous(), y.contiguous(), direction_logits=logits)
+            else:
+                out = self(x, y, teacher_forcing_ratio if is_training else 0)
+                loss = loss_criterion(out.contiguous(), y.contiguous())
 
             if is_training:
                 loss.backward()
@@ -352,7 +394,7 @@ class TransformerModel(nn.Module):
         lr = optimiser.param_groups[0]['lr']
         return epoch_loss / max(n_batches, 1), lr
 
-    def predict(self, dataloader, device='cpu'):
+    def predict(self, dataloader, device='cpu', return_direction_logits: bool = False):
         """
         Generate predictions for all samples in the dataloader.
 
@@ -362,11 +404,15 @@ class TransformerModel(nn.Module):
             DataLoader providing batches of inputs (and optionally targets).
         device : str or torch.device, default 'cpu'
             Device on which to run computations.
+        return_direction_logits : bool, default False
+            If True, also return the direction-classification head's per-sample logit (§4b). Default
+            False preserves the exact old return type/behaviour for every existing call site.
 
         Returns
         -------
-        numpy.ndarray
-            Array of model predictions for all samples.
+        numpy.ndarray, or tuple of (numpy.ndarray, numpy.ndarray) if return_direction_logits
+            Array of model predictions for all samples; if return_direction_logits, also the array
+            of direction logits (same sample order).
         """
         self.eval()
         temp_loader = DataLoader(dataloader.dataset, batch_size=1, shuffle=False)
@@ -374,13 +420,22 @@ class TransformerModel(nn.Module):
         with torch.no_grad():
             for idx, (x, y) in enumerate(tqdm(temp_loader, ncols=200)):
                 x = x.to(device)
-                out = self(x)
+                # y stays absent at inference -> no teacher forcing; the logit is independent of it anyway (§2b):
+                if return_direction_logits:
+                    out, logits = self(x, return_direction_logits=True)
+                    logits = logits.cpu().detach().numpy()
+                else:
+                    out = self(x)
                 out = out.cpu().detach().numpy()
                 if idx == 0:
                     predictions = np.array(out)
+                    if return_direction_logits: direction_logits = np.array(logits)
                     continue
                 predictions = np.concatenate((predictions, out))
+                if return_direction_logits: direction_logits = np.concatenate((direction_logits, logits))
 
+            if return_direction_logits:
+                return predictions, direction_logits
             return predictions
 
     def print_weights(self, only_check_extrema=False):
@@ -1234,14 +1289,8 @@ class NNPredictor:
                 # so the logit cache can never go stale relative to predictions_val (every reset site
                 # below -- setters, prepare_data, split_data, run_training's per-epoch reset -- already
                 # clears self._predictions_val; no separate reset bookkeeping needed for the logits):
-                try:
-                    self._predictions_val, self._direction_logits_val = self.nn_model.predict(
-                        self.dataloader_val, device=self.device, return_direction_logits=True)
-                except TypeError as e:
-                    raise NotImplementedError(
-                        "direction_scores_val/dir_auc_val/predict() with lambda_cls > 0 require a "
-                        "direction-classification head, which is only implemented for LSTMPredictor "
-                        "(§4b); the Transformer's head is R3-gated.") from e
+                self._predictions_val, self._direction_logits_val = self.nn_model.predict(
+                    self.dataloader_val, device=self.device, return_direction_logits=True)
             else:
                 self._predictions_val = self.nn_model.predict(self.dataloader_val, device=self.device)
         return self._predictions_val
@@ -2040,12 +2089,8 @@ class TransformerPredictor(NNPredictor):
                  lr_scheduler: Literal['step', 'plateau'] = 'plateau',
                  initial_lr: float = 0.001,
                  lambda_dir: float = 0.0,     # directional-agreement penalty weight (training objective only)
-                 # lambda_cls/class_balanced: threaded for constructor-signature symmetry with
-                 # LSTMPredictor only (Stage B §1e's rule for inert axes). The direction-classification
-                 # head is R3-gated for the Transformer (§4b) -- setting lambda_cls > 0 here raises
-                 # NotImplementedError from TransformerModel.run_epoch's composed branch at train time.
-                 lambda_cls: float = 0.0,
-                 class_balanced: bool = True,
+                 lambda_cls: float = 0.0,     # direction-classification-head BCE weight (training objective only)
+                 class_balanced: bool = True, # class-balance the BCE via pos_weight = (1-prior)/prior
                  weight_decay: float = 0.0,   # Adam L2 weight decay
                  step_scheduler_step_size: int = 40,
                  plateau_scheduler_factor: float = 0.5,
@@ -2191,7 +2236,8 @@ class TransformerPredictor(NNPredictor):
                                                        dropout=self.dropout,
                                                        init_weights=self.init_weights,
                                                        max_seq_len=self.rolling_window_size,
-                                                       use_start_token=self.use_start_token,)
+                                                       use_start_token=self.use_start_token,
+                                                       use_direction_head=self.lambda_cls > 0,)
             self._transformer_model.to(self.device)
             try:
                 self._transformer_model = torch.compile(self._transformer_model)

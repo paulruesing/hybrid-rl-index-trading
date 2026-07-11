@@ -409,7 +409,8 @@ def walk_forward_validate(config: dict,
     price_series : pd.Series
         Full interpolated price series for the category.
     architecture : {'LSTM', 'Transformer'}, default 'LSTM'
-        Threaded for signature symmetry only; the Transformer path is R3-gated -- do not run it.
+        Supported since TRANSFORMER_DIRECTION_HEAD_AGENDA.md landed (the Transformer direction head
+        removed the R3 gate). Both paths route through architecture-agnostic predictor properties.
     n_folds, val_window_days, n_train_epochs : int, optional
         Fold-scheme overrides; default to the category values (c: 8 / 182 / 60, d: 4 / 365 / 80).
     early_stopping_patience : int, default 10
