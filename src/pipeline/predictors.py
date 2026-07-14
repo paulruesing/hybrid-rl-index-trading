@@ -108,12 +108,16 @@ class TransformerModel(nn.Module):
                  init_weights: bool = True,
                  use_start_token: bool = True,
                  use_direction_head: bool = False,
+                 input_representation: Literal['ratio', 'returns'] = 'ratio',
                  ):
         super().__init__()
         self.hidden_layer_size = hidden_layer_size
         self.n_forecast_steps = n_forecast_steps
         self.n_heads = n_heads
         self.max_seq_len = max_seq_len
+        # space the input window lives in ('ratio' vs 'returns'); governs the decoder-feedback space
+        # conversion (§2, P1). 'ratio' keeps legacy behaviour byte-identical.
+        self.input_representation = input_representation
 
         # linear pre-transformer layer
         #   for input_size=1 this is indeed necessary, because otherwise it would lead to a embedding dimension of 1,
@@ -314,15 +318,31 @@ class TransformerModel(nn.Module):
             #   input_size == 1. For multi-feature models use the dedicated 1->d_model projection
             #   (getattr-with-default falls back to linear_1 for legacy/single-feature, §1.2.3):
             proj = getattr(self, 'decoder_value_projection', None) or self.linear_1
+            # §2 (P1): decoder-feedback values (ground truth Y and previous prediction) are ratio-space
+            # (~1.0); under 'returns' the encoder window is np.diff(ratio) * 100 (~0). Convert the fed-
+            # back ratio into the implied step-return before projecting, so decoder inputs share the
+            # encoder's space. Both ground_truth and next_step are (B, 1, 1) here; the previous ratio
+            # (y[:, i-1:i] / outputs[:, i-1:i], each unsqueezed to (B, 1, 1)) subtracts cleanly, keeping
+            # the exact shape proj expects. Anchor at i == 0: previous ratio is 1.0 (per-window
+            # normalisation). 'ratio' takes the untouched legacy path.
+            returns_space = getattr(self, 'input_representation', 'ratio') == 'returns'
+            i = output_sequence_ind
             #   if y is provided and with teacher_forcing_ratio probability: use actual ground_truth
             if y is not None and torch.rand(1).item() < teacher_forcing_ratio:
-                ground_truth = y[:, output_sequence_ind:output_sequence_ind + 1].unsqueeze(-1)
+                ground_truth = y[:, i:i + 1].unsqueeze(-1)                          # (B, 1, 1), ratio-space
+                if returns_space:
+                    prev_ratio_gt = y[:, i - 1:i].unsqueeze(-1) if i > 0 else torch.ones_like(ground_truth)
+                    ground_truth = (ground_truth - prev_ratio_gt) * 100.0          # (B, 1, 1), returns-space
                 # the decoder expects d_model dimensionality, hence upscale next_input with linear layer:
                 next_input = proj(ground_truth)
             #   else: use last prediction
             else:
                 # analogously:
-                next_input = proj(next_step)
+                feedback = next_step                                               # (B, 1, 1), ratio-space
+                if returns_space:
+                    prev_ratio_pred = outputs[:, i - 1:i].unsqueeze(-1) if i > 0 else torch.ones_like(next_step)
+                    feedback = (next_step - prev_ratio_pred) * 100.0               # (B, 1, 1), returns-space
+                next_input = proj(feedback)
             decoder_input = torch.cat([decoder_input, next_input], dim=1)  # concatenate along dimension 1
 
         if return_direction_logits:
@@ -513,6 +533,7 @@ class LSTMModel(nn.Module):
                  use_final_hidden_state=True,
                  use_hidden_states_across_forecast_steps=True,
                  use_direction_head: bool = False,
+                 input_representation: Literal['ratio', 'returns'] = 'ratio',
                  init_weights=True):
         """
         Initialise the LSTM model.
@@ -521,12 +542,17 @@ class LSTMModel(nn.Module):
         :param hidden_layer_size: hidden size of the LSTM model.
         :param num_layers: number of LSTM layers.
         :param n_forecast_steps: number of forecast steps. If not 1, outputs will be calculated recursively for each forecast step, i.e. while feeding back previous predictions into the network.
+        :param input_representation: space the input window lives in ('ratio' = per-window-normalised
+            price ratios, 'returns' = np.diff(ratio) * 100). Governs which space the recursive
+            multi-step feedback value is converted into (§2, P1). 'ratio' keeps legacy behaviour
+            byte-identical.
         """
         super().__init__()
         self.hidden_layer_size = hidden_layer_size
         self.use_pre_lstm_fc_layer = use_pre_lstm_fc_layer
         self.use_hidden_states_across_forecast_steps = use_hidden_states_across_forecast_steps
         self.n_forecast_steps = n_forecast_steps
+        self.input_representation = input_representation
 
         # optional pre-lstm fully connected layer:
         self.linear_1 = nn.Linear(input_size,
@@ -611,14 +637,29 @@ class LSTMModel(nn.Module):
         for output_sequence_ind in range(self.n_forecast_steps):
             # integrate previous predictions into input:
             if output_sequence_ind > 0:
+                i = output_sequence_ind
+                # §2 (P1): predictions are always ratio-space (~1.0), but under 'returns' the input
+                # window is np.diff(ratio) * 100 (~0). Feeding a raw ratio back injects a systematically
+                # wrong "+1σ up-move" token. Convert the ratio prediction into the implied step-return
+                # the window is expressed in. Anchor at i == 1: the window's own last raw value was
+                # exactly 1.0 by Phase-1 per-window normalisation, so the "previous" ratio is 1.0.
+                # 'ratio' takes the untouched legacy path (feedback already in the correct space).
+                if getattr(self, 'input_representation', 'ratio') == 'returns':
+                    if i == 1:
+                        feedback_value = (outputs[:, 0] - 1.0) * 100.0
+                    else:
+                        feedback_value = (outputs[:, i - 1] - outputs[:, i - 2]) * 100.0
+                else:
+                    feedback_value = outputs[:, i - 1]
+
                 if x.size(-1) == 1:  # legacy single-feature path, byte-identical (flat roll's one
                     #                  polluted slot is x[:, -1], overwritten on the next line):
                     x = torch.roll(x, shifts=-1)  # shift all inputs back by one time unit
-                    x[:, -1] = torch.unsqueeze(outputs[:, output_sequence_ind - 1],
+                    x[:, -1] = torch.unsqueeze(feedback_value,
                                                1)  # replace most recent time step with last prediction
                 else:  # multi-feature: roll TIME only (a flat roll would shift by one feature slot, §1.2.2)
                     x = torch.roll(x, shifts=-1, dims=1)
-                    x[:, -1, 0] = outputs[:, output_sequence_ind - 1]  # price channel <- previous prediction
+                    x[:, -1, 0] = feedback_value                       # price channel <- previous prediction
                     x[:, -1, 1:] = x[:, -2, 1:]                        # exogenous channels <- hold last observed value
 
             if self.use_pre_lstm_fc_layer:
@@ -2067,6 +2108,7 @@ class LSTMPredictor(NNPredictor):
                                          use_final_hidden_state=self.use_final_hidden_state,
                                          use_hidden_states_across_forecast_steps=True,
                                          use_direction_head=self.lambda_cls > 0,
+                                         input_representation=self.input_representation,
                                          init_weights=self.init_weights)
             self._lstm_model.to(self.device)
             try:
@@ -2303,7 +2345,8 @@ class TransformerPredictor(NNPredictor):
                                                        init_weights=self.init_weights,
                                                        max_seq_len=self.rolling_window_size,
                                                        use_start_token=self.use_start_token,
-                                                       use_direction_head=self.lambda_cls > 0,)
+                                                       use_direction_head=self.lambda_cls > 0,
+                                                       input_representation=self.input_representation,)
             self._transformer_model.to(self.device)
             try:
                 self._transformer_model = torch.compile(self._transformer_model)
