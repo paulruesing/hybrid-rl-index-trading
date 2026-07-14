@@ -40,7 +40,8 @@ class TimeSeriesDataset(Dataset):
             y = y.to_numpy()
 
         # expand tensor for LSTM input w. shape (batch, sequence_length, input_size):
-        x = np.expand_dims(x, 2)
+        if x.ndim == 2:                # legacy single-feature input -> add the feature axis (unchanged path)
+            x = np.expand_dims(x, 2)   # multi-feature x arrives as (n, RW, F) and is passed through as-is
 
         # sanity check:
         if x.shape[0] != y.shape[0]: raise ValueError("Mismatched number of samples.")
@@ -121,6 +122,11 @@ class TransformerModel(nn.Module):
         #   would be lost, layer_norm and linear layers become ineffective, gradients could fastly explode or vanish.
         self.linear_1 = nn.Linear(in_features=input_size, out_features=hidden_layer_size)
         self.relu = nn.ReLU()
+
+        # decoder-feedback values (ground truth / previous prediction) are always 1-dim price scalars,
+        # while linear_1 embeds input_size-dim encoder steps; they only coincide when input_size == 1.
+        # None (the input_size == 1 case) keeps legacy checkpoints and RNG consumption byte-identical:
+        self.decoder_value_projection = nn.Linear(1, hidden_layer_size) if input_size > 1 else None
 
         # transformer input features (embedding dimension)
         self.d_model = hidden_layer_size
@@ -304,15 +310,19 @@ class TransformerModel(nn.Module):
             outputs[:, output_sequence_ind] = next_step.squeeze(-1).squeeze(-1)  # save to outputs
 
             # Update decoder_input:
+            #   decoder-feedback values are 1-dim price scalars; linear_1 only fits them when
+            #   input_size == 1. For multi-feature models use the dedicated 1->d_model projection
+            #   (getattr-with-default falls back to linear_1 for legacy/single-feature, §1.2.3):
+            proj = getattr(self, 'decoder_value_projection', None) or self.linear_1
             #   if y is provided and with teacher_forcing_ratio probability: use actual ground_truth
             if y is not None and torch.rand(1).item() < teacher_forcing_ratio:
                 ground_truth = y[:, output_sequence_ind:output_sequence_ind + 1].unsqueeze(-1)
                 # the decoder expects d_model dimensionality, hence upscale next_input with linear layer:
-                next_input = self.linear_1(ground_truth)
+                next_input = proj(ground_truth)
             #   else: use last prediction
             else:
                 # analogously:
-                next_input = self.linear_1(next_step)
+                next_input = proj(next_step)
             decoder_input = torch.cat([decoder_input, next_input], dim=1)  # concatenate along dimension 1
 
         if return_direction_logits:
@@ -601,9 +611,15 @@ class LSTMModel(nn.Module):
         for output_sequence_ind in range(self.n_forecast_steps):
             # integrate previous predictions into input:
             if output_sequence_ind > 0:
-                x = torch.roll(x, shifts=-1)  # shift all inputs back by one time unit
-                x[:, -1] = torch.unsqueeze(outputs[:, output_sequence_ind - 1],
-                                           1)  # replace most recent time step with last prediction
+                if x.size(-1) == 1:  # legacy single-feature path, byte-identical (flat roll's one
+                    #                  polluted slot is x[:, -1], overwritten on the next line):
+                    x = torch.roll(x, shifts=-1)  # shift all inputs back by one time unit
+                    x[:, -1] = torch.unsqueeze(outputs[:, output_sequence_ind - 1],
+                                               1)  # replace most recent time step with last prediction
+                else:  # multi-feature: roll TIME only (a flat roll would shift by one feature slot, §1.2.2)
+                    x = torch.roll(x, shifts=-1, dims=1)
+                    x[:, -1, 0] = outputs[:, output_sequence_ind - 1]  # price channel <- previous prediction
+                    x[:, -1, 1:] = x[:, -2, 1:]                        # exogenous channels <- hold last observed value
 
             if self.use_pre_lstm_fc_layer:
                 # layer 1:
@@ -807,6 +823,8 @@ class NNPredictor:
                  forecast_step_loss_weight_range: [float, float] = (1, 0.7),  # eval parameter
                  use_mps_if_available: bool = False,  # device parameter
                  input_representation: Literal['ratio', 'returns'] = 'ratio',  # §6 input transform ablation axis
+                 volume_series: pd.Series = None,      # aligned interpolated volume (e.g. data_manager.d_interp_volume)
+                 use_volume_feature: bool = False,     # multi-feature axis; requires volume_series when True
 
                  # training parameters:
                  model_save_directory: str = None,
@@ -861,6 +879,8 @@ class NNPredictor:
         self._use_mps_if_available = use_mps_if_available
         self._forecast_step_loss_weight_range = forecast_step_loss_weight_range
         self._input_representation = input_representation
+        self._volume_series = volume_series
+        self._use_volume_feature = use_volume_feature
 
         # training:
         self.model_save_directory = model_save_directory
@@ -1232,6 +1252,16 @@ class NNPredictor:
         return self._input_representation
 
     @property
+    def use_volume_feature(self) -> bool:
+        """ Whether trading volume is windowed as a second input channel (§5.1), read-only. """
+        return self._use_volume_feature
+
+    @property
+    def n_input_features(self) -> int:
+        """ Number of input channels fed to the model: 2 with the volume channel, else 1. """
+        return 2 if self._use_volume_feature else 1
+
+    @property
     def train_prior(self):
         """
         Training-split up-share (pi = P(Y_train[:, -1] > 1)), cached by train_loss_criterion the first
@@ -1467,30 +1497,49 @@ class NNPredictor:
         to the targets always starting at the first sample after 3 pm.
         This further requires specifying sampling_rate_minutes to find the first entry in that prediction hour.
         """
-        (self._X, self._Y, self._X_dates, self._Y_dates
-         ) = preprocessing.create_rolling_window_view(input_series=self.price_series,
-                                                      rolling_window_size=self.rolling_window_size,
-                                                      forecast_horizon=self.forecast_horizon,
-                                                      sampling_rate_minutes=self.sampling_rate_minutes,
-                                                      daily_prediction_hour=self.daily_prediction_hour,
-                                                      predict_before_daily_prediction_hour=self.predict_before_daily_prediction_hour,
-                                                      verbose=self.verbose)
-        # per-window ratio normalisation: divide each (X, Y) row-pair by its own last X value
-        # (X[:, -1] == 1.0 exactly afterwards) instead of a globally-fit z-score. Stateless -> no
-        # leakage risk across the train/val split; reference prices are kept to de-normalise later.
-        self._X, self._Y, self._X_reference_prices = preprocessing.normalise_windows(self._X, self._Y)
+        if self.use_volume_feature:
+            # multi-feature path (§5.1): price is channel 0, z-scored log-volume is channel 1. The
+            # price channel goes through the exact same ratio (+ optional returns) pipeline as the
+            # single-feature else-branch, so its values are bit-identical to a no-volume model.
+            if self._volume_series is None:
+                raise ValueError("use_volume_feature=True requires volume_series.")
+            X_p, X_v, self._Y, self._X_dates, self._Y_dates = preprocessing.create_rolling_window_views_aligned(
+                primary_series=self.price_series, secondary_series=self._volume_series,
+                rolling_window_size=self.rolling_window_size, forecast_horizon=self.forecast_horizon,
+                sampling_rate_minutes=self.sampling_rate_minutes, daily_prediction_hour=self.daily_prediction_hour,
+                predict_before_daily_prediction_hour=self.predict_before_daily_prediction_hour, verbose=self.verbose)
+            X_p, self._Y, self._X_reference_prices = preprocessing.normalise_windows(X_p, self._Y)
+            self._X_last_ratio = np.ones((len(X_p), 1), dtype=X_p.dtype)
+            Z_v = preprocessing.normalise_volume_windows(X_v)
+            if self.input_representation == 'returns':
+                X_p = np.diff(X_p, axis=1) * 100.0
+                Z_v = Z_v[:, 1:]                                     # §4.4 column alignment
+            self._X = np.stack([X_p, Z_v], axis=-1)                 # (n, RW or RW-1, 2); channel 0 = price
+        else:
+            (self._X, self._Y, self._X_dates, self._Y_dates
+             ) = preprocessing.create_rolling_window_view(input_series=self.price_series,
+                                                          rolling_window_size=self.rolling_window_size,
+                                                          forecast_horizon=self.forecast_horizon,
+                                                          sampling_rate_minutes=self.sampling_rate_minutes,
+                                                          daily_prediction_hour=self.daily_prediction_hour,
+                                                          predict_before_daily_prediction_hour=self.predict_before_daily_prediction_hour,
+                                                          verbose=self.verbose)
+            # per-window ratio normalisation: divide each (X, Y) row-pair by its own last X value
+            # (X[:, -1] == 1.0 exactly afterwards) instead of a globally-fit z-score. Stateless -> no
+            # leakage risk across the train/val split; reference prices are kept to de-normalise later.
+            self._X, self._Y, self._X_reference_prices = preprocessing.normalise_windows(self._X, self._Y)
 
-        # reference-ratio companion array (§6): always exactly 1.0 by construction (X[:, -1] / itself)
-        # regardless of input_representation -- computed BEFORE the optional 'returns' transform below
-        # so it stays meaningful once that transform changes X's shape/values:
-        self._X_last_ratio = np.ones((len(self._X), 1), dtype=self._X.dtype)
+            # reference-ratio companion array (§6): always exactly 1.0 by construction (X[:, -1] / itself)
+            # regardless of input_representation -- computed BEFORE the optional 'returns' transform below
+            # so it stays meaningful once that transform changes X's shape/values:
+            self._X_last_ratio = np.ones((len(self._X), 1), dtype=self._X.dtype)
 
-        if self.input_representation == 'returns':
-            # zero-centred, O(1)-scaled step representation (§6, F5): the informative variance reaching
-            # linear_1 rises from ~1e-4 of a ~1.0 DC offset to ~unit scale, removing the amplification
-            # burden F5 identified as favouring the bias-only attractor. Window length becomes RW - 1;
-            # Y stays ratio-space (targets/loss/hit-rate/env contract all unchanged -- input-only transform).
-            self._X = np.diff(self._X, axis=1) * 100.0
+            if self.input_representation == 'returns':
+                # zero-centred, O(1)-scaled step representation (§6, F5): the informative variance reaching
+                # linear_1 rises from ~1e-4 of a ~1.0 DC offset to ~unit scale, removing the amplification
+                # burden F5 identified as favouring the bias-only attractor. Window length becomes RW - 1;
+                # Y stays ratio-space (targets/loss/hit-rate/env contract all unchanged -- input-only transform).
+                self._X = np.diff(self._X, axis=1) * 100.0
 
         self._predictions_train = self._predictions_val = None  # and reset predictions
 
@@ -1562,6 +1611,7 @@ class NNPredictor:
             if ind / predictions_per_day >= day_slice[1]: break  # plot only that many days
 
             # plot features (ratio-space values * reference price -> back to price space):
+            if features.ndim == 2: features = features[:, 0]  # multi-feature X: plot the price channel only (§5.1)
             ax.plot(x_datetime, features * ref, color=X_color)
             # plot prediction and target:
             ax.plot(y_datetime, target * ref, color=Y_color, linewidth=3, marker=marker)
@@ -1729,6 +1779,10 @@ class NNPredictor:
                 dtype: Literal['pandas', 'numpy'] = 'numpy',
                 return_tendency: bool = False,):
         """ Predict prices on new values. """
+        if self.use_volume_feature:
+            raise NotImplementedError("Live single-window inference with a volume channel is not wired "
+                                      "yet (MULTI_FEATURE_VOLUME_AGENDA.md §8) -- volume models are "
+                                      "research-only until the §7.5 gate passes.")
         try:
             input_dates = np.array(input_values.index, dtype=np.datetime64) if input_dates is None else input_dates
             dates_provided = True
@@ -1845,6 +1899,8 @@ class LSTMPredictor(NNPredictor):
                  forecast_step_loss_weight_range: [float, float] = (1, 0.7),  # eval parameter
                  use_mps_if_available: bool = False,  # training parameter
                  input_representation: Literal['ratio', 'returns'] = 'ratio',  # §6 input transform ablation axis
+                 volume_series: pd.Series = None,      # aligned interpolated volume (multi-feature axis)
+                 use_volume_feature: bool = False,
 
                  # lstm-specific parameters:
                  model_load_file_path: str = None,  # model parameters
@@ -1880,6 +1936,8 @@ class LSTMPredictor(NNPredictor):
                          batch_size=batch_size, forecast_step_loss_weight_range=forecast_step_loss_weight_range,
                          use_mps_if_available=use_mps_if_available,
                          input_representation=input_representation,
+                         volume_series=volume_series,
+                         use_volume_feature=use_volume_feature,
                          model_save_directory=model_save_directory,
                          n_train_epochs=n_train_epochs,
                          lr_scheduler=lr_scheduler,
@@ -1999,7 +2057,11 @@ class LSTMPredictor(NNPredictor):
     @property
     def lstm_model(self):
         if self._lstm_model is None:
-            self._lstm_model = LSTMModel(input_size=1, hidden_layer_size=self.hidden_lstm_layer_size,
+            if self.n_input_features > 1 and not self.use_pre_lstm_fc_layer:
+                raise ValueError("use_pre_lstm_fc_layer=True is mandatory for n_input_features > 1: "
+                                 "LSTMModel hardcodes the LSTM input dim to 1 when the pre-FC layer is off "
+                                 "-- there is no multi-feature path without the projection.")
+            self._lstm_model = LSTMModel(input_size=self.n_input_features, hidden_layer_size=self.hidden_lstm_layer_size,
                                          num_layers=self._n_lstm_layers, n_forecast_steps=self.forecast_horizon,
                                          dropout=self.dropout, use_pre_lstm_fc_layer=self.use_pre_lstm_fc_layer,
                                          use_final_hidden_state=self.use_final_hidden_state,
@@ -2073,6 +2135,8 @@ class TransformerPredictor(NNPredictor):
                  forecast_step_loss_weight_range: [float, float] = (1, 0.7),  # eval parameter
                  use_mps_if_available: bool = False,  # training parameter
                  input_representation: Literal['ratio', 'returns'] = 'ratio',  # §6 input transform ablation axis
+                 volume_series: pd.Series = None,      # aligned interpolated volume (multi-feature axis)
+                 use_volume_feature: bool = False,
 
                  # transformer-specific parameters:
                  model_load_file_path: str = None,
@@ -2109,6 +2173,8 @@ class TransformerPredictor(NNPredictor):
                          batch_size=batch_size, forecast_step_loss_weight_range=forecast_step_loss_weight_range,
                          use_mps_if_available=use_mps_if_available,
                          input_representation=input_representation,
+                         volume_series=volume_series,
+                         use_volume_feature=use_volume_feature,
                          model_save_directory=model_save_directory,
                          n_train_epochs=n_train_epochs,
                          lr_scheduler=lr_scheduler,
@@ -2228,7 +2294,7 @@ class TransformerPredictor(NNPredictor):
     @property
     def transformer_model(self) -> TransformerModel:
         if self._transformer_model is None:
-            self._transformer_model = TransformerModel(input_size=1,
+            self._transformer_model = TransformerModel(input_size=self.n_input_features,
                                                        hidden_layer_size=self.hidden_transformer_layer_size,
                                                        num_layers=self.n_transformer_layers,
                                                        n_heads=self.n_transformer_heads,
@@ -3034,7 +3100,8 @@ STAGE_B_INCUMBENTS = {
 # rank_stage_b_results only groups by whichever of these are actually present.
 STAGE_B_CONFIG_KEYS = ('rolling_window_size', 'forecast_horizon', 'hidden_lstm_layer_size',
                        'n_lstm_layers', 'lambda_dir', 'weight_decay',
-                       'lambda_cls', 'class_balanced', 'dropout', 'input_representation')
+                       'lambda_cls', 'class_balanced', 'dropout', 'input_representation',
+                       'use_volume_feature')
 
 
 def rank_stage_b_results(results: Union[pd.DataFrame, Path, str],

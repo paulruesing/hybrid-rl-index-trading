@@ -124,6 +124,7 @@ def transition_masks(X: np.ndarray, ma_short_frac: float = 0.25) -> dict:
         subgroup_direction_report.
     """
     X = np.asarray(X, dtype=float)
+    if X.ndim == 3: X = X[..., 0]  # multi-feature X: MA-flip masks are defined on the price channel (§5.1)
     s = max(2, int(round(X.shape[1] * ma_short_frac)))
     with np.errstate(divide='ignore', invalid='ignore'):
         state = X[:, -s:].mean(axis=1) / X.mean(axis=1) > 1.0

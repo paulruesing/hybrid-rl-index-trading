@@ -80,6 +80,35 @@ def denormalise_windows(X_ratio: np.ndarray, Y_ratio: np.ndarray, reference_pric
     return X_ratio * reference_prices, Y_ratio * reference_prices
 
 
+def normalise_volume_windows(V: np.ndarray, floor: float = 1.0, eps: float = 1e-8) -> np.ndarray:
+    """
+    Per-window z-score of log-volume (MULTI_FEATURE_VOLUME_AGENDA.md §4.1b).
+
+    Stateless, like normalise_windows: every statistic (mean, std) is computed within the sample's
+    own input window, so there is nothing to fit and nothing to leak across a train/val split. The
+    log turns volume's multiplicative, heavy-tailed scale into an additive, near-symmetric one; the
+    per-window z-score encodes "is activity elevated/depressed relative to its own recent norm".
+
+    Parameters
+    ----------
+    V : np.ndarray
+        Raw (unnormalised) rolling volume windows, shape (n_samples, rolling_window_size).
+    floor : float, default 1.0
+        Lower clip before the log (belt-and-braces: interpolated volume is measured > 0).
+    eps : float, default 1e-8
+        Added to the per-window std to avoid divide-by-zero; a constant-volume window yields Z = 0.
+
+    Returns
+    -------
+    np.ndarray
+        Z, same shape as V, zero-mean/unit-scale per window.
+    """
+    L = np.log(np.maximum(np.asarray(V, dtype=float), floor))
+    mu = L.mean(axis=1, keepdims=True)
+    sd = L.std(axis=1, keepdims=True)
+    return (L - mu) / (sd + eps)
+
+
 class StockPriceDataManager:
     """
     Class for managing stock price data, including downloading, interpolating, and adjusting ETF data.
@@ -311,6 +340,31 @@ class StockPriceDataManager:
                                       file_title_keywords=[self.ticker_symbol, self.d_sampling_rate_str, self.price_column]),
             date_column='date', price_column=self.price_column)
 
+    ## volume frames (interpolated daily-sum volume; see downloaded_volume + agenda §2.3):
+    @property
+    def b_interp_volume(self) -> pd.Series:
+        """ Interpolated daily-sum volume at b-predictor-type sampling rate. """
+        return read_price_csv(
+            filemgmt.most_recent_file(self.interpolated_files_dir, suffix_to_consider=".csv",
+                                      file_title_keywords=[self.ticker_symbol, self.b_sampling_rate_str, 'volume']),
+            date_column='date', price_column='volume')
+
+    @property
+    def c_interp_volume(self) -> pd.Series:
+        """ Interpolated daily-sum volume at c-predictor-type sampling rate. """
+        return read_price_csv(
+            filemgmt.most_recent_file(self.interpolated_files_dir, suffix_to_consider=".csv",
+                                      file_title_keywords=[self.ticker_symbol, self.c_sampling_rate_str, 'volume']),
+            date_column='date', price_column='volume')
+
+    @property
+    def d_interp_volume(self) -> pd.Series:
+        """ Interpolated daily-sum volume at d-predictor-type sampling rate. """
+        return read_price_csv(
+            filemgmt.most_recent_file(self.interpolated_files_dir, suffix_to_consider=".csv",
+                                      file_title_keywords=[self.ticker_symbol, self.d_sampling_rate_str, 'volume']),
+            date_column='date', price_column='volume')
+
     @property
     def downloaded_price_frame(self) -> pd.DataFrame:
         """ Most recent price download dataframe. """
@@ -347,6 +401,24 @@ class StockPriceDataManager:
             price_series = price_series[~price_series.index.duplicated(keep='first')]  # drop duplicate indices
 
         return price_series
+
+    @property
+    def downloaded_volume(self) -> pd.Series:
+        """
+        Daily-aggregated trading volume from the most recent raw download.
+
+        Indexed at date + 16h (matching the 'open' timestamp convention so the interpolation grids
+        for price and volume share the same date_start after time_interpolation's custom-start
+        replace). Aggregation to calendar-day sums is REQUIRED, not cosmetic: raw rows mix
+        per-interval (legacy intraday) and per-day (get_daily) volumes (agenda §1.3) — summing per
+        day makes "one day of observed volume" the homogeneous unit. No scraped concat: there is no
+        scraped volume source.
+        """
+        frame = self.downloaded_price_frame.rename(columns={'5. volume': 'volume'})
+        daily = frame['volume'].groupby(frame.index.normalize()).sum()
+        daily.index = daily.index + pd.Timedelta('16h')
+        daily.name = 'volume'; daily.index.name = 'date'
+        return daily
 
     ## other:
     @property
@@ -394,6 +466,26 @@ class StockPriceDataManager:
                                                  manual_operating_hours=self.manual_operating_h_tuple,
                                                  save_path=self.interpolated_files_dir,
                                                  save_title_identifier=f'{self.ticker_symbol} {self.price_column}')
+
+        # interpolate volume alongside price, reusing the same function unchanged (agenda §2.2).
+        # Semantics: interpolation point-samples the daily-volume level at each grid timestamp; it
+        # does not sum volume over c/d buckets (a weekly-sum aggregate is a deliberately out-of-scope
+        # alternative feature).
+        raw_volume_series = self.downloaded_volume
+        for sampling_rate_str in [self.a_sampling_rate_str, self.b_sampling_rate_str, self.c_sampling_rate_str,
+                                  self.d_sampling_rate_str]:
+            time_interpolation_new_sampling_rate(price_series=raw_volume_series,
+                                                 datetime_column='date',
+                                                 new_sampling_rate=sampling_rate_str,
+                                                 moving_average_window_size=None,
+                                                 custom_start_hour=
+                                                 self.custom_start_h_min_tuple[0],
+                                                 custom_start_minute=
+                                                 self.custom_start_h_min_tuple[1],
+                                                 verbose=False,
+                                                 manual_operating_hours=self.manual_operating_h_tuple,
+                                                 save_path=self.interpolated_files_dir,
+                                                 save_title_identifier=f'{self.ticker_symbol} volume')
 
     def update(self, force_include_scraped: bool = None):
         """
@@ -635,6 +727,70 @@ def create_rolling_window_view(input_series: pd.Series,
             raise ValueError(f"No observations remain after choosing observations according to prediction hour of {daily_prediction_hour}.\nThis can be due to wrong specification of the sampling rate (currently {sampling_rate_minutes} min)!")
 
     return X, Y, X_dates, Y_dates
+
+
+def create_rolling_window_views_aligned(primary_series: pd.Series,
+                                        secondary_series: pd.Series,
+                                        rolling_window_size: int, forecast_horizon: int = 1,
+                                        daily_prediction_hour: int = None,
+                                        sampling_rate_minutes: int = 15,
+                                        predict_before_daily_prediction_hour: bool = False,
+                                        verbose: bool = False,
+                                        ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Window a primary (price) and a secondary (volume) series over an identical index and sample mask.
+
+    This is a thin composition sibling of create_rolling_window_view (MULTI_FEATURE_VOLUME_AGENDA.md
+    §3.1): it calls that untouched function twice and stacks nothing itself, so every single-feature
+    caller remains byte-identical. The secondary series is an input-only feature: it never
+    contributes targets — Y is taken from the primary series only.
+
+    Parameters
+    ----------
+    primary_series : pd.Series
+        Price series; source of X_primary and Y.
+    secondary_series : pd.Series
+        Volume series; reindexed onto primary_series' index and windowed to X_secondary.
+    rolling_window_size, forecast_horizon, daily_prediction_hour, sampling_rate_minutes, \
+predict_before_daily_prediction_hour, verbose
+        Passed straight through to create_rolling_window_view (identical semantics).
+
+    Returns
+    -------
+    tuple of np.ndarray
+        (X_primary, X_secondary, Y, X_dates, Y_dates), with X_primary/X_secondary shape
+        (n_samples, rolling_window_size) as RAW (unnormalised) windows and Y shape
+        (n_samples, forecast_horizon).
+
+    Raises
+    ------
+    ValueError
+        If any primary timestamp is missing from the secondary series (silent
+        intersection/truncation is rejected — it would move the val-block boundary depending on
+        which feature set is in use, a cross-config comparability leak).
+    """
+    # 1) alignment (normative): reindex secondary onto primary's index and fail loudly on gaps.
+    secondary = secondary_series.reindex(primary_series.index)
+    if secondary.isna().any():
+        raise ValueError(
+            f"{int(secondary.isna().sum())} primary timestamps missing from the secondary series "
+            "(likely cause: scraped intraday price rows extend the price series past the last "
+            "volume interpolation -- see agenda §3.2; re-run update_interpolated_data or pass a "
+            "non-scraped price series).")
+    # 2) two calls to the existing, untouched function:
+    X_p, Y, X_dates, Y_dates = create_rolling_window_view(primary_series, rolling_window_size,
+                                                          forecast_horizon, daily_prediction_hour,
+                                                          sampling_rate_minutes,
+                                                          predict_before_daily_prediction_hour, verbose)
+    X_s, _Y_s, X_dates_s, _ = create_rolling_window_view(secondary, rolling_window_size,
+                                                         forecast_horizon, daily_prediction_hour,
+                                                         sampling_rate_minutes,
+                                                         predict_before_daily_prediction_hour, False)
+    # 3) alignment tripwire (always on): identical index => identical daily_prediction_hour mask =>
+    #    identical X_dates, bit for bit. The secondary series' Y-windows (_Y_s) are discarded.
+    assert np.array_equal(X_dates, X_dates_s), "primary/secondary window dates diverged"
+    assert X_p.shape == X_s.shape
+    return X_p, X_s, Y, X_dates, Y_dates
 
 
 def create_train_validation_split(X: np.ndarray, Y: np.ndarray,
