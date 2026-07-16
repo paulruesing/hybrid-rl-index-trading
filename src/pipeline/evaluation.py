@@ -574,8 +574,12 @@ def walk_forward_validate(config: dict,
 # ---------------------------------------------------------------------------------------------------
 
 # Constructor kwargs shared by every Stage C row (spelled out so each row is self-describing, B2 §2.3).
+# use_volume_feature=False: STAGE_B_CONFIG_KEYS gained this key when multi-feature volume support
+# landed (MULTI_FEATURE_VOLUME_AGENDA.md); every Stage C candidate is price-only, so it belongs here
+# as a shared constant, not per-candidate -- its absence crashes run_stage_c_validation's
+# `config = {k: spec[k] for k in STAGE_B_CONFIG_KEYS}` with a KeyError.
 STAGE_C_COMMON = dict(lambda_dir=0.0, weight_decay=0.0, lambda_cls=0.0, class_balanced=True,
-                      hidden_lstm_layer_size=64, n_lstm_layers=3)
+                      hidden_lstm_layer_size=64, n_lstm_layers=3, use_volume_feature=False)
 
 # The exact Stage C scope (§5a) -- NOT "all presets". B2 winners (the shortlist under test), the
 # native/production ratio incumbents (the normative reference the winner must beat), and the returns
