@@ -936,6 +936,7 @@ class NNPredictor:
                  lambda_dir: float = 0.0,     # directional-agreement penalty weight (training objective only)
                  lambda_cls: float = 0.0,     # direction-classification-head BCE weight (training objective only)
                  lambda_vol: float = 0.0,     # volatility-auxiliary-head MSE weight (training objective only; LSTM-only)
+                 magnitude_weight: float = 1.0,  # scales the MSE term when lambda_cls>0 (P4 research probe; 1.0=default/byte-identical, 0.0="pure classification")
                  class_balanced: bool = True, # inverse-training-prior pos_weight for the BCE term (§4e)
                  weight_decay: float = 0.0,   # Adam L2 weight decay
                  step_scheduler_step_size: int = 40,
@@ -993,6 +994,7 @@ class NNPredictor:
         self._lambda_dir = lambda_dir
         self._lambda_cls = lambda_cls
         self._lambda_vol = lambda_vol
+        self._magnitude_weight = magnitude_weight
         self._class_balanced = class_balanced
         self._weight_decay = weight_decay
         self._step_scheduler_step_size = step_scheduler_step_size
@@ -1351,6 +1353,20 @@ class NNPredictor:
         return self._lambda_vol
 
     @property
+    def magnitude_weight(self):
+        """
+        Scale on the regression MSE term when lambda_cls > 0 (read-only; P4 research probe,
+        ARCHITECTURE_IMPROVEMENT_PROPOSAL.md §5). 1.0 (default) is byte-identical to pre-P4
+        behaviour. 0.0 removes the magnitude MSE from the training objective entirely (the "pure
+        classification" arm -- an explicit test of whether F5's mean-attractor, not just an
+        outweighed one, is what starves the shared encoder). A model trained at 0.0 has an untrained
+        regression head; direction_scores_val already reads from the classifier logit whenever
+        lambda_cls > 0, so Dir AUC stays meaningful, but loss_val/hit_rate_val (which consume
+        predictions_val) do not -- do not use this outside the P4 research probe.
+        """
+        return self._magnitude_weight
+
+    @property
     def class_balanced(self):
         """ Whether the BCE term (lambda_cls > 0) uses an inverse-training-prior pos_weight (True,
         default) or 1.0 (False). See train_loss_criterion / §4e. Read-only, see lambda_dir. """
@@ -1504,7 +1520,8 @@ class NNPredictor:
                     step_weights=np.linspace(self.forecast_step_loss_weight_range[0],
                                              self.forecast_step_loss_weight_range[1],
                                              self.forecast_horizon),
-                    lambda_cls=self.lambda_cls, pos_weight=pos_weight, lambda_vol=self.lambda_vol)
+                    lambda_cls=self.lambda_cls, pos_weight=pos_weight, lambda_vol=self.lambda_vol,
+                    magnitude_weight=self.magnitude_weight)
             return self._train_loss_criterion
         if self.lambda_cls > 0:
             if self._train_loss_criterion is None:
@@ -1515,7 +1532,8 @@ class NNPredictor:
                     step_weights=np.linspace(self.forecast_step_loss_weight_range[0],
                                              self.forecast_step_loss_weight_range[1],
                                              self.forecast_horizon),
-                    lambda_cls=self.lambda_cls, pos_weight=pos_weight)
+                    lambda_cls=self.lambda_cls, pos_weight=pos_weight,
+                    magnitude_weight=self.magnitude_weight)
             return self._train_loss_criterion
         if self.lambda_dir == 0:
             return self.loss_criterion       # identical object -> identical training behaviour
@@ -2090,6 +2108,7 @@ class LSTMPredictor(NNPredictor):
                  lambda_dir: float = 0.0,     # directional-agreement penalty weight (training objective only)
                  lambda_cls: float = 0.0,     # direction-classification-head BCE weight (training objective only)
                  lambda_vol: float = 0.0,     # volatility-auxiliary-head MSE weight (training objective only)
+                 magnitude_weight: float = 1.0,  # scales the MSE term when lambda_cls>0 (P4 research probe)
                  class_balanced: bool = True, # inverse-training-prior pos_weight for the BCE term (§4e)
                  weight_decay: float = 0.0,   # Adam L2 weight decay
                  step_scheduler_step_size: int = 40,
@@ -2118,6 +2137,7 @@ class LSTMPredictor(NNPredictor):
                          lambda_dir=lambda_dir,
                          lambda_cls=lambda_cls,
                          lambda_vol=lambda_vol,
+                         magnitude_weight=magnitude_weight,
                          class_balanced=class_balanced,
                          weight_decay=weight_decay,
                          step_scheduler_step_size=step_scheduler_step_size,

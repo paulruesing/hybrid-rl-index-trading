@@ -135,16 +135,23 @@ class DirectionBCEWeightedMSELoss(WeightedMSELoss):
 
     Composition note (Phase 2): RecencyWeightedMSELoss should be re-based onto this class when it
     lands (MRO: Recency(DirectionBCE(WeightedMSE))), per-sample weights multiplying BOTH terms.
+
+    magnitude_weight (ARCHITECTURE_IMPROVEMENT_PROPOSAL.md §5 / P4): scales the MSE term, default 1.0
+    (byte-identical to pre-P4 behaviour -- multiplying by exactly 1.0 is an IEEE-754 no-op). Set to 0.0
+    for the "pure classification" research probe (removes F5's mean-attractor entirely rather than
+    merely outweighing it) -- abandons the magnitude output, so a winner here is a product-design
+    question (the RL env's potential contract needs it), not a deployable config on its own.
     """
     def __init__(self, step_weights=None, target_scale: float = 100.0,
-                 lambda_cls: float = 0.0, pos_weight: float = 1.0):
+                 lambda_cls: float = 0.0, pos_weight: float = 1.0, magnitude_weight: float = 1.0):
         super().__init__(step_weights=step_weights, target_scale=target_scale)
         self.lambda_cls = lambda_cls
         self.pos_weight = float(pos_weight)
+        self.magnitude_weight = float(magnitude_weight)
         self.bce = nn.BCEWithLogitsLoss(pos_weight=torch.tensor([pos_weight], dtype=torch.float32))
 
     def forward(self, predictions, targets, direction_logits=None):
-        mse = super().forward(predictions, targets)
+        mse = self.magnitude_weight * super().forward(predictions, targets)
         if self.lambda_cls == 0 or direction_logits is None:
             return mse
         if not isinstance(targets, torch.Tensor): targets = torch.tensor(targets)
@@ -187,7 +194,7 @@ class VolatilityAuxWeightedMSELoss(DirectionBCEWeightedMSELoss):
 
     Parameters
     ----------
-    step_weights, target_scale, lambda_cls, pos_weight
+    step_weights, target_scale, lambda_cls, pos_weight, magnitude_weight
         Forwarded to DirectionBCEWeightedMSELoss unchanged.
     lambda_vol : float, default 0.0
         Weight on the auxiliary vol MSE term. 0 -> pure parent behaviour (byte-identical).
@@ -195,10 +202,10 @@ class VolatilityAuxWeightedMSELoss(DirectionBCEWeightedMSELoss):
         Floor added before the log in the vol target (§1b). Mirrors evaluation.realized_vol_target.
     """
     def __init__(self, step_weights=None, target_scale: float = 100.0,
-                 lambda_cls: float = 0.0, pos_weight: float = 1.0,
+                 lambda_cls: float = 0.0, pos_weight: float = 1.0, magnitude_weight: float = 1.0,
                  lambda_vol: float = 0.0, vol_eps: float = VOL_TARGET_EPS):
         super().__init__(step_weights=step_weights, target_scale=target_scale,
-                         lambda_cls=lambda_cls, pos_weight=pos_weight)
+                         lambda_cls=lambda_cls, pos_weight=pos_weight, magnitude_weight=magnitude_weight)
         self.lambda_vol = lambda_vol
         self.vol_eps = float(vol_eps)
 
