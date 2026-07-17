@@ -395,6 +395,15 @@ class TransformerModel(nn.Module):
         epoch_loss = 0
         self.train() if is_training else self.eval()
 
+        # §4.3 hard guard (NOT optional): the vol head is LSTM-only. VolatilityAuxWeightedMSELoss
+        # defaults vol_predictions=None, so without this raise the lambda_vol term would be SILENTLY
+        # INERT on the Transformer -- a sweep would record lambda_vol cells that actually trained the
+        # control, the worst possible failure mode. lambda_vol==0 (the default) is unaffected.
+        if (isinstance(loss_criterion, metrics.VolatilityAuxWeightedMSELoss)
+                and loss_criterion.lambda_vol > 0):
+            raise NotImplementedError("Volatility-auxiliary head is not implemented for "
+                                      "TransformerModel (VOLATILITY_AUXILIARY_HEAD_AGENDA.md; LSTM-only for now).")
+
         for idx, (x, y) in enumerate(dataloader):
             if is_training: optimiser.zero_grad()
 
@@ -520,6 +529,13 @@ class LSTMModel(nn.Module):
         window, before any recursive prediction feedback) rather than the recursive magnitude
         rollout -- the mechanism intended to decouple direction learning from the magnitude path's
         collapse (F1/F5). Only read via ``forward(..., return_direction_logits=True)``.
+    use_vol_head : bool, default=False
+        Whether to add an auxiliary volatility-prediction head (VOLATILITY_AUXILIARY_HEAD_AGENDA.md;
+        ARCHITECTURE_IMPROVEMENT_PROPOSAL.md §4): a second linear head predicting the realized
+        log-std vol over the forecast horizon, fed by the SAME pre-recursive-feedback encoder state
+        the direction head consumes. Gives the shared encoder a reliably learnable input-dependent
+        gradient (anti-atrophy) that the ~nil-signal direction BCE could not. Only read via
+        ``forward(..., return_vol_predictions=True)``.
     init_weights : bool, default=True
         Whether to initialize weights with custom initialization.
     """
@@ -533,6 +549,7 @@ class LSTMModel(nn.Module):
                  use_final_hidden_state=True,
                  use_hidden_states_across_forecast_steps=True,
                  use_direction_head: bool = False,
+                 use_vol_head: bool = False,
                  input_representation: Literal['ratio', 'returns'] = 'ratio',
                  init_weights=True):
         """
@@ -579,6 +596,12 @@ class LSTMModel(nn.Module):
         self.direction_head = nn.Linear((num_layers if use_final_hidden_state else 1) * hidden_layer_size, 1) \
             if use_direction_head else None
 
+        # optional volatility-auxiliary head: same in_features expression as linear_2/direction_head,
+        # since it consumes the identical pre-recursive-feedback encoder-state tensor:
+        self.use_vol_head = use_vol_head
+        self.vol_head = nn.Linear((num_layers if use_final_hidden_state else 1) * hidden_layer_size, 1) \
+            if use_vol_head else None
+
         if init_weights: self.init_weights()  # empirically accelerates convergence
 
     def init_weights(self):
@@ -601,7 +624,7 @@ class LSTMModel(nn.Module):
             elif 'weight_hh' in name:  # hidden-hidden weights with orthogonal matrix initialisation: maintains norm during sequence processing and helps prevent gradient issues
                 nn.init.orthogonal_(param)
 
-    def forward(self, x, return_direction_logits: bool = False):
+    def forward(self, x, return_direction_logits: bool = False, return_vol_predictions: bool = False):
         """
         Forward pass of the model.
 
@@ -617,12 +640,18 @@ class LSTMModel(nn.Module):
             encoder state at the first forecast step (before any recursive prediction feedback) --
             NOT from the (possibly collapsed) recursive magnitude rollout. Default False keeps every
             existing call site (predict(), the RL env, legacy checkpoints) byte-identical.
+        return_vol_predictions : bool, default=False
+            If True, also return the volatility-auxiliary head's per-sample prediction, computed from
+            the same pre-recursive-feedback encoder state as the direction head (§2). Default False.
 
         Returns
         -------
-        torch.Tensor, or tuple of (torch.Tensor, torch.Tensor) if return_direction_logits
-            Output tensor of shape (batch_size, n_forecast_steps); if return_direction_logits, also
-            the direction logit tensor of shape (batch_size,).
+        torch.Tensor, or tuple
+            Output tensor ``outputs`` of shape (batch_size, n_forecast_steps) is always first. A
+            direction logit tensor (batch_size,) is appended iff ``return_direction_logits``, then a
+            vol prediction tensor (batch_size,) iff ``return_vol_predictions`` -- so the return is
+            ``outputs``, ``(outputs, logits)``, ``(outputs, vols)``, or ``(outputs, logits, vols)``
+            in exactly that flag order.
         """
         batchsize = x.shape[0]
 
@@ -702,7 +731,7 @@ class LSTMModel(nn.Module):
             # recursive prediction feedback -- this is the "encoder state after ingesting the input
             # window" the direction head is fed from, deliberately NOT the (possibly collapsed)
             # recursive magnitude rollout of later steps:
-            if output_sequence_ind == 0 and return_direction_logits:
+            if output_sequence_ind == 0 and (return_direction_logits or return_vol_predictions):
                 encoder_features = temp_x
 
             # layer 2:
@@ -711,15 +740,24 @@ class LSTMModel(nn.Module):
             outputs[:, output_sequence_ind] = predictions.squeeze(
                 -1)  # return last column of all batches (equals predictions), squeeze removes dimensions with size 1
 
-        if return_direction_logits:
-            # getattr-with-default: checkpoints pickled before this attribute existed (every Stage A
-            # .pt file) have no `direction_head` submodule; nn.Module.__getattr__ raises AttributeError
-            # for a missing submodule on plain attribute access, which would crash every legacy
-            # checkpoint the moment return_direction_logits=True was ever requested on it:
-            head = getattr(self, 'direction_head', None)
-            if head is None:
-                raise RuntimeError("Model has no direction head (use_direction_head=False or legacy checkpoint).")
-            return outputs, head(encoder_features).squeeze(-1)
+        if return_direction_logits or return_vol_predictions:
+            # build the return tuple in flag order (outputs, [logits], [vols]). getattr-with-default:
+            # checkpoints pickled before these attributes existed (every Stage A .pt file) have no
+            # `direction_head`/`vol_head` submodule; nn.Module.__getattr__ raises AttributeError for a
+            # missing submodule on plain attribute access, which would crash every legacy checkpoint
+            # the moment the corresponding flag was requested -- raise a clean RuntimeError instead:
+            result = (outputs,)
+            if return_direction_logits:
+                head = getattr(self, 'direction_head', None)
+                if head is None:
+                    raise RuntimeError("Model has no direction head (use_direction_head=False or legacy checkpoint).")
+                result = result + (head(encoder_features).squeeze(-1),)
+            if return_vol_predictions:
+                vhead = getattr(self, 'vol_head', None)
+                if vhead is None:
+                    raise RuntimeError("Model has no vol head (use_vol_head=False or legacy checkpoint).")
+                result = result + (vhead(encoder_features).squeeze(-1),)
+            return result
         # outputs is already exactly (batchsize, n_forecast_steps) by construction (L538) -- no
         # trailing singleton dimension to remove. A now-removed `.squeeze(-1)` here used to also
         # collapse the *forecast_horizon* dim itself whenever n_forecast_steps == 1, silently
@@ -770,13 +808,23 @@ class LSTMModel(nn.Module):
             x = x.to(device)
             y = y.to(device)
 
-            # compute output and loss: the criterion decides the forward path (§4b) -- a composed
-            # DirectionBCEWeightedMSELoss needs the direction logit alongside the regression output;
-            # every other criterion (incl. lambda_cls==0's plain WeightedMSELoss/DirectionalWeightedMSELoss)
-            # uses the unchanged single-output forward, so legacy behaviour is untouched:
-            if isinstance(loss_criterion, metrics.DirectionBCEWeightedMSELoss):
-                out, logits = self(x, return_direction_logits=True)
-                loss = loss_criterion(out.contiguous(), y.contiguous(), direction_logits=logits)
+            # compute output and loss: the criterion decides the forward path. Flag-driven dispatch
+            # (NOT a bare isinstance): VolatilityAuxWeightedMSELoss SUBCLASSES DirectionBCEWeightedMSELoss,
+            # so a plain isinstance(DirectionBCE) check would take the direction-logits path even at
+            # lambda_cls==0 and crash on the (unbuilt) direction head. Ask each head only when its own
+            # lambda is active; both off -> unchanged single-output forward, so legacy behaviour is
+            # untouched (the pipeline only builds DirectionBCE with lambda_cls>0, so needs_logits
+            # reproduces the old branch exactly -- the lambda_cls>0 term is defensive tightening):
+            needs_logits = (isinstance(loss_criterion, metrics.DirectionBCEWeightedMSELoss)
+                            and loss_criterion.lambda_cls > 0)
+            needs_vol = (isinstance(loss_criterion, metrics.VolatilityAuxWeightedMSELoss)
+                         and loss_criterion.lambda_vol > 0)
+            if needs_logits or needs_vol:
+                result = self(x, return_direction_logits=needs_logits, return_vol_predictions=needs_vol)
+                out, extra, i = result[0], {}, 1
+                if needs_logits: extra['direction_logits'] = result[i]; i += 1
+                if needs_vol: extra['vol_predictions'] = result[i]
+                loss = loss_criterion(out.contiguous(), y.contiguous(), **extra)
             else:
                 out = self(x)
                 loss = loss_criterion(out.contiguous(),
@@ -795,7 +843,8 @@ class LSTMModel(nn.Module):
         n_batches = len(dataloader)
         return epoch_loss / max(n_batches, 1), lr
 
-    def predict(self, dataloader, device='cpu', return_direction_logits: bool = False):
+    def predict(self, dataloader, device='cpu', return_direction_logits: bool = False,
+                return_vol_predictions: bool = False):
         """
         Generate predictions for all samples in the dataloader.
 
@@ -808,12 +857,16 @@ class LSTMModel(nn.Module):
         return_direction_logits : bool, default False
             If True, also return the direction-classification head's per-sample logit (§4b). Default
             False preserves the exact old return type/behaviour for every existing call site.
+        return_vol_predictions : bool, default False
+            If True, also return the volatility-auxiliary head's per-sample prediction (§2). Both
+            flags may be on -> a 3-tuple (predictions, logits, vols), same order as ``forward``.
 
         Returns
         -------
-        numpy.ndarray, or tuple of (numpy.ndarray, numpy.ndarray) if return_direction_logits
-            Array of model predictions for all samples; if return_direction_logits, also the array
-            of direction logits (same sample order).
+        numpy.ndarray, or tuple
+            Array of model predictions for all samples; a direction-logits array is appended iff
+            ``return_direction_logits``, then a vol-predictions array iff ``return_vol_predictions``
+            (same sample order, same flag ordering as ``forward``).
         """
         self.eval()  # inference mode
 
@@ -824,22 +877,30 @@ class LSTMModel(nn.Module):
         with torch.no_grad():
             for idx, (x, y) in enumerate(tqdm(temp_loader, ncols=200)):
                 x = x.to(device)
-                if return_direction_logits:
-                    out, logits = self(x, return_direction_logits=True)
-                    logits = logits.cpu().detach().numpy()
+                if return_direction_logits or return_vol_predictions:
+                    result = self(x, return_direction_logits=return_direction_logits,
+                                  return_vol_predictions=return_vol_predictions)
+                    out, i = result[0], 1
+                    if return_direction_logits:
+                        logits = result[i].cpu().detach().numpy(); i += 1
+                    if return_vol_predictions:
+                        vols = result[i].cpu().detach().numpy()
                 else:
                     out = self(x)  # run model
                 out = out.cpu().detach().numpy()
                 if idx == 0:
                     predictions = np.array(out)
                     if return_direction_logits: direction_logits = np.array(logits)
+                    if return_vol_predictions: vol_predictions = np.array(vols)
                     continue  # initialise array upon first iteration
                 predictions = np.concat((predictions, out))
                 if return_direction_logits: direction_logits = np.concatenate((direction_logits, logits))
+                if return_vol_predictions: vol_predictions = np.concatenate((vol_predictions, vols))
 
-            if return_direction_logits:
-                return predictions, direction_logits
-            return predictions
+            result = (predictions,)
+            if return_direction_logits: result = result + (direction_logits,)
+            if return_vol_predictions: result = result + (vol_predictions,)
+            return result if len(result) > 1 else predictions
 
 
 ######################### Predictor classes #########################
@@ -874,6 +935,7 @@ class NNPredictor:
                  initial_lr: float = 0.001,
                  lambda_dir: float = 0.0,     # directional-agreement penalty weight (training objective only)
                  lambda_cls: float = 0.0,     # direction-classification-head BCE weight (training objective only)
+                 lambda_vol: float = 0.0,     # volatility-auxiliary-head MSE weight (training objective only; LSTM-only)
                  class_balanced: bool = True, # inverse-training-prior pos_weight for the BCE term (§4e)
                  weight_decay: float = 0.0,   # Adam L2 weight decay
                  step_scheduler_step_size: int = 40,
@@ -930,6 +992,7 @@ class NNPredictor:
         self._initial_lr = initial_lr
         self._lambda_dir = lambda_dir
         self._lambda_cls = lambda_cls
+        self._lambda_vol = lambda_vol
         self._class_balanced = class_balanced
         self._weight_decay = weight_decay
         self._step_scheduler_step_size = step_scheduler_step_size
@@ -951,6 +1014,7 @@ class NNPredictor:
         self._predictions_train = None
         self._predictions_val = None
         self._direction_logits_val = None  # §4: cached alongside predictions_val (same invalidation flag)
+        self._vol_predictions_val = None   # §4.1: cached alongside predictions_val (same invalidation flag)
 
         self._loss_criterion = None
         self._train_loss_criterion = None  # composed (MSE + directional penalty/BCE) criterion; training epochs only
@@ -1272,6 +1336,21 @@ class NNPredictor:
         return self._lambda_cls
 
     @property
+    def lambda_vol(self):
+        """
+        Volatility-auxiliary-head MSE weight (training objective only; read-only, see lambda_dir).
+
+        0 (default) means no vol head is used and training/prediction are byte-identical to pre-P3
+        behaviour. > 0 attaches an auxiliary vol-prediction head to the same pre-recursive-feedback
+        encoder state the direction head reads (VOLATILITY_AUXILIARY_HEAD_AGENDA.md) and trains it
+        with plain MSE on the realized log-std vol target (VolatilityAuxWeightedMSELoss) alongside the
+        regression MSE -- giving the shared encoder a reliably learnable input-dependent gradient.
+        Requires forecast_horizon >= 2 (enforced in train_loss_criterion). LSTM-only at the model
+        level; on TransformerPredictor it is signature-threaded but raises (§4.3).
+        """
+        return self._lambda_vol
+
+    @property
     def class_balanced(self):
         """ Whether the BCE term (lambda_cls > 0) uses an inverse-training-prior pos_weight (True,
         default) or 1.0 (False). See train_loss_criterion / §4e. Read-only, see lambda_dir. """
@@ -1355,13 +1434,20 @@ class NNPredictor:
     @property
     def predictions_val(self):
         if self._predictions_val is None:
-            if self.lambda_cls > 0:
-                # single invalidation flag (self._predictions_val is None) drives both recomputations,
-                # so the logit cache can never go stale relative to predictions_val (every reset site
-                # below -- setters, prepare_data, split_data, run_training's per-epoch reset -- already
-                # clears self._predictions_val; no separate reset bookkeeping needed for the logits):
-                self._predictions_val, self._direction_logits_val = self.nn_model.predict(
-                    self.dataloader_val, device=self.device, return_direction_logits=True)
+            # single invalidation flag (self._predictions_val is None) drives every recomputation, so
+            # the logit/vol caches can never go stale relative to predictions_val (every reset site --
+            # setters, prepare_data, split_data, run_training's per-epoch reset -- already clears
+            # self._predictions_val; no separate reset bookkeeping needed). Request exactly the heads
+            # the active config uses (each is only built into the model when its lambda > 0, §4.2):
+            want_logits = self.lambda_cls > 0
+            want_vol = self.lambda_vol > 0
+            if want_logits or want_vol:
+                result = self.nn_model.predict(self.dataloader_val, device=self.device,
+                                               return_direction_logits=want_logits,
+                                               return_vol_predictions=want_vol)
+                self._predictions_val, i = result[0], 1
+                if want_logits: self._direction_logits_val = result[i]; i += 1
+                if want_vol: self._vol_predictions_val = result[i]
             else:
                 self._predictions_val = self.nn_model.predict(self.dataloader_val, device=self.device)
         return self._predictions_val
@@ -1401,6 +1487,25 @@ class NNPredictor:
         regardless of lambda_cls/lambda_dir, so cross-config CSV columns stay comparable (§4d).
         Phase 2's recency weighting will extend this same property.
         """
+        if self.lambda_vol > 0:
+            # VolatilityAuxWeightedMSELoss subclasses DirectionBCEWeightedMSELoss, so it also carries
+            # the lambda_cls/pos_weight machinery -- built here so a future lambda_cls x lambda_vol
+            # cell composes without a second criterion class (§3a):
+            if self._train_loss_criterion is None:
+                if self.forecast_horizon < 2:
+                    raise ValueError("lambda_vol > 0 requires forecast_horizon >= 2 (a 1-step horizon has "
+                                     "identically-zero realized vol -- the target degenerates to log(eps)).")
+                pos_weight = 1.0
+                if self.lambda_cls > 0:                                   # unchanged §4d/§4e machinery
+                    pi = float(np.mean(self.Y_train[:, -1] > 1.0))
+                    self._train_prior = pi
+                    pos_weight = (1.0 - pi) / pi if self.class_balanced else 1.0
+                self._train_loss_criterion = metrics.VolatilityAuxWeightedMSELoss(
+                    step_weights=np.linspace(self.forecast_step_loss_weight_range[0],
+                                             self.forecast_step_loss_weight_range[1],
+                                             self.forecast_horizon),
+                    lambda_cls=self.lambda_cls, pos_weight=pos_weight, lambda_vol=self.lambda_vol)
+            return self._train_loss_criterion
         if self.lambda_cls > 0:
             if self._train_loss_criterion is None:
                 pi = float(np.mean(self.Y_train[:, -1] > 1.0))
@@ -1504,6 +1609,27 @@ class NNPredictor:
         if target_std == 0:
             return np.nan
         return float(np.std(predictions_val[:, -1]) / target_std)
+
+    @property
+    def vol_corr_val(self):
+        """
+        Pearson r between the vol head's validation predictions and the realized log-std vol target
+        (§4.4) -- the mechanism read-out: "did the vol head actually learn vol?".
+
+        np.nan when lambda_vol == 0 (no vol head). Otherwise correlates _vol_predictions_val
+        (populated via predictions_val) against evaluation.realized_vol_target(self.Y_val), returning
+        np.nan if either side is constant (zero std -> undefined correlation). Separates the two null
+        stories the §6 experiment must distinguish: "vol learned, direction unmoved" (F3-ceiling
+        evidence) vs "vol not learned" (a plumbing/lambda-scale failure).
+        """
+        if self.lambda_vol == 0:
+            return np.nan
+        _ = self.predictions_val  # ensure _vol_predictions_val is populated/fresh
+        preds = np.asarray(self._vol_predictions_val, dtype=float).ravel()
+        target = evaluation.realized_vol_target(self.Y_val)
+        if np.std(preds) == 0 or np.std(target) == 0:
+            return np.nan
+        return float(np.corrcoef(preds, target)[0, 1])
 
     def _direction_threshold(self) -> float:
         """
@@ -1736,7 +1862,12 @@ class NNPredictor:
             #   PROPERTIES (used by the naive-baseline diagnostics and the harness columns) always
             #   recompute via the plain loss_criterion regardless of lambda_cls, so cross-config
             #   comparability is preserved automatically (same mechanism as agenda 1d.5).
-            val_criterion = self.train_loss_criterion if self.lambda_cls > 0 else self.loss_criterion
+            # - lambda_vol > 0: same as lambda_cls -- the vol MSE has no naive-prediction degeneracy
+            #   either (a constant vol prediction scores the target's full variance; the best constant
+            #   is its mean, still > 0), so it is allowed onto the validation/checkpoint path, and the
+            #   recorded loss_val/loss_train still recompute on the plain loss_criterion.
+            val_criterion = (self.train_loss_criterion if (self.lambda_cls > 0 or self.lambda_vol > 0)
+                             else self.loss_criterion)
             loss_train, lr_train = self.nn_model.run_epoch(self.dataloader_train, optimiser=optimiser,
                                                              device=self.device, loss_criterion=self.train_loss_criterion,
                                                              is_training=True, **run_epoch_kwargs)
@@ -1958,6 +2089,7 @@ class LSTMPredictor(NNPredictor):
                  initial_lr: float = 0.001,
                  lambda_dir: float = 0.0,     # directional-agreement penalty weight (training objective only)
                  lambda_cls: float = 0.0,     # direction-classification-head BCE weight (training objective only)
+                 lambda_vol: float = 0.0,     # volatility-auxiliary-head MSE weight (training objective only)
                  class_balanced: bool = True, # inverse-training-prior pos_weight for the BCE term (§4e)
                  weight_decay: float = 0.0,   # Adam L2 weight decay
                  step_scheduler_step_size: int = 40,
@@ -1985,6 +2117,7 @@ class LSTMPredictor(NNPredictor):
                          initial_lr=initial_lr,
                          lambda_dir=lambda_dir,
                          lambda_cls=lambda_cls,
+                         lambda_vol=lambda_vol,
                          class_balanced=class_balanced,
                          weight_decay=weight_decay,
                          step_scheduler_step_size=step_scheduler_step_size,
@@ -2108,6 +2241,7 @@ class LSTMPredictor(NNPredictor):
                                          use_final_hidden_state=self.use_final_hidden_state,
                                          use_hidden_states_across_forecast_steps=True,
                                          use_direction_head=self.lambda_cls > 0,
+                                         use_vol_head=self.lambda_vol > 0,
                                          input_representation=self.input_representation,
                                          init_weights=self.init_weights)
             self._lstm_model.to(self.device)
@@ -2196,6 +2330,7 @@ class TransformerPredictor(NNPredictor):
                  initial_lr: float = 0.001,
                  lambda_dir: float = 0.0,     # directional-agreement penalty weight (training objective only)
                  lambda_cls: float = 0.0,     # direction-classification-head BCE weight (training objective only)
+                 lambda_vol: float = 0.0,     # signature symmetry only; model-level vol head NOT implemented (§4.3)
                  class_balanced: bool = True, # class-balance the BCE via pos_weight = (1-prior)/prior
                  weight_decay: float = 0.0,   # Adam L2 weight decay
                  step_scheduler_step_size: int = 40,
@@ -2223,6 +2358,10 @@ class TransformerPredictor(NNPredictor):
                          initial_lr=initial_lr,
                          lambda_dir=lambda_dir,
                          lambda_cls=lambda_cls,
+                         lambda_vol=lambda_vol,   # §4.3: threaded for constructor symmetry (Stage C
+                         #        builds kwargs from STAGE_B_CONFIG_KEYS verbatim); the model-level
+                         #        vol head is unimplemented and TransformerModel.run_epoch hard-raises
+                         #        the moment lambda_vol > 0 is actually used, so it never runs inert.
                          class_balanced=class_balanced,
                          weight_decay=weight_decay,
                          step_scheduler_step_size=step_scheduler_step_size,
@@ -3047,6 +3186,9 @@ def predictor_parametrisation_loop(predictor_class: NNPredictor,
                         row['Pred Std Ratio'] = float(temp_model.prediction_std_ratio_val)
                         row['Train Prior'] = float(temp_model.train_prior) if temp_model.train_prior is not None else np.nan
                         row['Pos Weight'] = float(temp_model.pos_weight_used) if temp_model.pos_weight_used is not None else np.nan
+                        # §4.4 vol-head mechanism read-out (NaN when lambda_vol == 0, i.e. no vol head):
+                        vol_corr = temp_model.vol_corr_val
+                        row['Vol Corr'] = float(vol_corr) if not np.isnan(vol_corr) else np.nan
 
                         subgroup = evaluation.subgroup_direction_report(
                             temp_model.direction_scores_val, labels_val, temp_model.X_val, temp_model.Y_val,
@@ -3076,7 +3218,8 @@ def predictor_parametrisation_loop(predictor_class: NNPredictor,
                             'Val Loss vs Naive', 'Naive Val HR', 'Always-Up Val HR', 'Pred-Up Share',
                             'Val HR SE', 'n Train Samples', 'n Val Samples', 'Val Start', 'Val End',
                             'Best Epoch', 'Epochs Ran',
-                            'Dir AUC', 'Dir AUC SE', 'Bal Acc', 'Pred Std Ratio', 'Train Prior', 'Pos Weight']
+                            'Dir AUC', 'Dir AUC SE', 'Bal Acc', 'Pred Std Ratio', 'Train Prior', 'Pos Weight',
+                            'Vol Corr']
                             + list(DIRECTION_DIAGNOSTIC_SUBGROUP_KEYS)):
                     row.setdefault(col, np.nan)
                 row['Runtime s'] = time.perf_counter() - t0
@@ -3144,7 +3287,7 @@ STAGE_B_INCUMBENTS = {
 STAGE_B_CONFIG_KEYS = ('rolling_window_size', 'forecast_horizon', 'hidden_lstm_layer_size',
                        'n_lstm_layers', 'lambda_dir', 'weight_decay',
                        'lambda_cls', 'class_balanced', 'dropout', 'input_representation',
-                       'use_volume_feature')
+                       'use_volume_feature', 'lambda_vol')
 
 
 def rank_stage_b_results(results: Union[pd.DataFrame, Path, str],

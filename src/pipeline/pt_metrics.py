@@ -153,3 +153,64 @@ class DirectionBCEWeightedMSELoss(WeightedMSELoss):
         # composed loss MPS/CUDA-safe without changing the CPU-path numerics used in verification:
         self.bce = self.bce.to(direction_logits.device)
         return mse + self.lambda_cls * self.bce(direction_logits, labels)
+
+
+# §1b: floor added inside the log-std vol target so an all-flat forecast window (std exactly 0 ->
+# log(0) = -inf) maps to a finite log(eps) ~= -9.2 instead. Pinned as a module constant, not a
+# tunable. evaluation.realized_vol_target's default MUST mirror this value (the numpy twin is a
+# duplicate because evaluation.py is torch-free by convention -- guarded by the §5.2 equality test).
+VOL_TARGET_EPS = 1e-4
+
+
+class VolatilityAuxWeightedMSELoss(DirectionBCEWeightedMSELoss):
+    """
+    DirectionBCEWeightedMSELoss (WeightedMSE + lambda_cls*BCE) plus lambda_vol * MSE on an auxiliary
+    realized-volatility head: total = MSE + lambda_cls*BCE + lambda_vol*MSE_vol.
+
+    The vol target is derived in-forward from the ratio-space regression targets alone (no extra
+    dataset tensor, no state): the log-std of the forecast horizon's step log-returns, with the
+    implicit step-0 anchor log(1.0) = 0 (Phase-1 per-window normalisation makes the window's last
+    observed price exactly 1.0). This gives the shared encoder a reliably learnable input-dependent
+    gradient (vol clustering), the anti-atrophy mechanism of ARCHITECTURE_IMPROVEMENT_PROPOSAL.md §4.
+
+    Stateless: unlike the BCE's pos_weight, a real-valued MSE target has no pos_weight-style
+    degenerate constant optimum -- the vol head's own bias absorbs the unconditional mean log-std
+    within a few gradient steps, so no train-set statistic is passed in. Deliberately NOT
+    scale-normalised inside the loss (the lambda_cls scale-note convention, §1b); lambda_vol is swept
+    per category ({1, 4}), never normalised here.
+
+    step_weights do NOT apply to the vol term: it is a per-sample scalar (one log-std per window), not
+    a per-forecast-step quantity, so there is no step axis to weight.
+
+    Composition note: when RecencyWeightedMSELoss lands it should re-base onto THIS class
+    (MRO: Recency(VolAux(DirectionBCE(WeightedMSE)))), per-sample weights multiplying all terms.
+
+    Parameters
+    ----------
+    step_weights, target_scale, lambda_cls, pos_weight
+        Forwarded to DirectionBCEWeightedMSELoss unchanged.
+    lambda_vol : float, default 0.0
+        Weight on the auxiliary vol MSE term. 0 -> pure parent behaviour (byte-identical).
+    vol_eps : float, default VOL_TARGET_EPS
+        Floor added before the log in the vol target (§1b). Mirrors evaluation.realized_vol_target.
+    """
+    def __init__(self, step_weights=None, target_scale: float = 100.0,
+                 lambda_cls: float = 0.0, pos_weight: float = 1.0,
+                 lambda_vol: float = 0.0, vol_eps: float = VOL_TARGET_EPS):
+        super().__init__(step_weights=step_weights, target_scale=target_scale,
+                         lambda_cls=lambda_cls, pos_weight=pos_weight)
+        self.lambda_vol = lambda_vol
+        self.vol_eps = float(vol_eps)
+
+    def forward(self, predictions, targets, direction_logits=None, vol_predictions=None):
+        composed = super().forward(predictions, targets, direction_logits=direction_logits)
+        if self.lambda_vol == 0 or vol_predictions is None:
+            return composed
+        if not isinstance(targets, torch.Tensor): targets = torch.tensor(targets)
+        # log-std of the FH step log-returns; prepend a zero column == log(anchor ratio 1.0) so the
+        # first step's log-return is measured against the window's own last price (§1a); unbiased=False
+        # == numpy ddof=0 so the torch and numpy twins agree bit-for-bit (§5.2 duplication guard):
+        log_y = torch.log(targets.to(vol_predictions.device))
+        step_log_returns = torch.diff(log_y, dim=1, prepend=torch.zeros_like(log_y[:, :1]))
+        vol_target = torch.log(step_log_returns.std(dim=1, unbiased=False) + self.vol_eps)
+        return composed + self.lambda_vol * torch.mean((vol_predictions - vol_target) ** 2)

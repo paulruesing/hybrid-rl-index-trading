@@ -100,6 +100,37 @@ def balanced_accuracy(pred_up: np.ndarray, labels: np.ndarray) -> float:
     return float(0.5 * (pred_up[labels].mean() + (~pred_up[~labels]).mean()))
 
 
+def realized_vol_target(Y: np.ndarray, eps: float = 1e-4) -> np.ndarray:
+    """
+    Numpy twin of pt_metrics.VolatilityAuxWeightedMSELoss's in-forward vol target (§1a).
+
+    Log-std of the forecast horizon's step log-returns, with the implicit step-0 anchor log(1.0) = 0
+    (Phase-1 per-window normalisation makes each window's last observed price exactly 1.0, so Y is
+    always ratio-space regardless of input_representation). Used by NNPredictor.vol_corr_val and the
+    §5.2 verification.
+
+    Parameters
+    ----------
+    Y : np.ndarray
+        Ratio-space forecast targets, shape (n_samples, forecast_horizon).
+    eps : float, default 1e-4
+        Floor added before the log (§1b). MUST mirror pt_metrics.VOL_TARGET_EPS -- the value is
+        duplicated here only because this module is torch-free by convention; the duplication is
+        guarded by the pinned torch-vs-numpy equality test (§5.2).
+
+    Returns
+    -------
+    np.ndarray
+        Per-sample realized log-std vol target, shape (n_samples,).
+    """
+    Y = np.asarray(Y, dtype=float)
+    log_y = np.log(Y)
+    # prepend=0.0 restores the column np.diff consumes and encodes the anchor log(1.0)=0; ddof=0
+    # (population std) == torch's unbiased=False so the two implementations agree bit-for-bit:
+    step_log_returns = np.diff(log_y, axis=1, prepend=0.0)
+    return np.log(step_log_returns.std(axis=1, ddof=0) + eps)
+
+
 def transition_masks(X: np.ndarray, ma_short_frac: float = 0.25) -> dict:
     """
     Operational 'regime transition' definitions over chronologically ordered samples (F8).
@@ -579,7 +610,8 @@ def walk_forward_validate(config: dict,
 # as a shared constant, not per-candidate -- its absence crashes run_stage_c_validation's
 # `config = {k: spec[k] for k in STAGE_B_CONFIG_KEYS}` with a KeyError.
 STAGE_C_COMMON = dict(lambda_dir=0.0, weight_decay=0.0, lambda_cls=0.0, class_balanced=True,
-                      hidden_lstm_layer_size=64, n_lstm_layers=3, use_volume_feature=False)
+                      hidden_lstm_layer_size=64, n_lstm_layers=3, use_volume_feature=False,
+                      lambda_vol=0.0)
 
 # The exact Stage C scope (§5a) -- NOT "all presets". B2 winners (the shortlist under test), the
 # native/production ratio incumbents (the normative reference the winner must beat), and the returns
