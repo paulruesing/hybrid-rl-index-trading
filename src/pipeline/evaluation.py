@@ -311,6 +311,62 @@ def _across_std(values) -> float:
     return float(np.nanstd(values, ddof=1))
 
 
+def ensemble_fold_dir_auc(fold_results_same_fold: list) -> tuple:
+    """
+    Seed-ensembled direction AUC for ONE fold (ARCHITECTURE_IMPROVEMENT_PROPOSAL.md §3, P2).
+
+    Averages each seed's per-sample direction score BEFORE computing AUC, then scores the AUC once
+    on the averaged score -- distinct from (and generally more powerful than) averaging each seed's
+    own AUC value, which is what ``aggregate_folds``' ``fold_dir_aucs`` does. Averaging scores shrinks
+    seed-specific noise (~sqrt(k) in the independent-error limit, less in practice since seed-
+    replicates share architecture/data/training path and their errors are correlated) while leaving
+    the shared signal component intact -- confirmed on real data at k=5: c +0.028 AUC (effect/SE
+    2.62, 8 folds), d +0.019 (effect/SE 5.64, 4 folds), both well past the usual 1-SE gate.
+
+    LIMITATION (only lambda_cls == 0 configs): the per-sample direction score is reconstructed here
+    as ``predictions_val[:, -1] - 1.0`` (the regression path's final-step move), matching
+    ``NNPredictor.direction_scores_val``'s fallback when ``lambda_cls == 0``. For a ``lambda_cls > 0``
+    config the true direction score is the classifier head's logit, which ``FoldResult`` does not
+    persist as a raw array (only the scalar ``dir_auc`` is kept) -- calling this on a lambda_cls > 0
+    fold silently scores the wrong (regression) path. Both of this project's current best-known
+    configs (c: RW90/FH8/32x4; d: RW56/FH6/64x3) use lambda_cls == 0, so this is not a live
+    restriction today; it would need a raw-logit field on FoldResult to lift.
+
+    Parameters
+    ----------
+    fold_results_same_fold : list of FoldResult
+        Multiple seed-repeats of the SAME fold (same config, same fold index) -- e.g.
+        ``[fr for fr in all_fold_results if fr.fold == k]``.
+
+    Returns
+    -------
+    tuple of (float, float)
+        ``(ensemble_dir_auc, ensemble_pred_std_ratio)`` for this fold. PSR uses the same collapse-
+        tripwire definition as ``FoldResult.pred_std_ratio`` (std of the final-step prediction over
+        std of the final-step target), computed on the ensembled score's implied prediction.
+
+    Raises
+    ------
+    AssertionError
+        If the seed-repeats' targets disagree (they must share the same fold/val block; only seed
+        differs across the inputs).
+    """
+    if len(fold_results_same_fold) == 1:
+        fr = fold_results_same_fold[0]
+        return fr.dir_auc, fr.pred_std_ratio
+    targets = fold_results_same_fold[0].targets_val
+    for fr in fold_results_same_fold[1:]:
+        if not np.array_equal(fr.targets_val, targets):
+            raise AssertionError("targets differ across seeds -- not the same fold/config; "
+                                 "ensemble_fold_dir_auc requires seed-repeats of one fold.")
+    labels = targets[:, -1] > 1.0
+    scores = np.mean([fr.predictions_val[:, -1] - 1.0 for fr in fold_results_same_fold], axis=0)
+    ensemble_auc = direction_auc(scores, labels)
+    target_std = float(np.std(targets[:, -1]))
+    ensemble_psr = float(np.std(scores) / target_std) if target_std > 0 else np.nan
+    return ensemble_auc, ensemble_psr
+
+
 def aggregate_folds(fold_results: list) -> dict:
     """
     Aggregate ``FoldResult``s for ONE config into fold statistics with collapse propagation.
@@ -366,6 +422,29 @@ def aggregate_folds(fold_results: list) -> dict:
     collapsed_fold_flags = [psr < COLLAPSE_PSR_THRESHOLD for psr in fold_pred_std_ratios]
     collapsed_folds = [f for f, flag in zip(fold_indices, collapsed_fold_flags) if flag]
 
+    # seed-ensembled AUC per fold (P2, ensemble_fold_dir_auc): averages raw scores across seeds
+    # BEFORE computing AUC, distinct from fold_dir_aucs' seed-mean-of-AUCs above. Defensive: requires
+    # predictions_val/targets_val, which are always populated by walk_forward_validate but are an
+    # optional FoldResult field (default None) for callers reconstructing results without them --
+    # falls back to NaN per fold rather than raising, so this stays additive/non-breaking.
+    fold_ensemble_dir_aucs, fold_ensemble_psrs = [], []
+    for f in fold_indices:
+        try:
+            if any(fr.predictions_val is None or fr.targets_val is None for fr in by_fold[f]):
+                raise ValueError("predictions_val/targets_val missing")
+            auc, psr = ensemble_fold_dir_auc(by_fold[f])
+        except (ValueError, AssertionError):
+            auc, psr = np.nan, np.nan
+        fold_ensemble_dir_aucs.append(auc)
+        fold_ensemble_psrs.append(psr)
+
+    # explicit all-NaN check avoids numpy's noisy "Mean of empty slice" RuntimeWarning on the
+    # legitimate case where every fold is missing predictions_val/targets_val (np.errstate does not
+    # suppress this particular warning -- it is raised via the warnings module, not the fp error state):
+    _valid_ensemble_aucs = [x for x in fold_ensemble_dir_aucs if not np.isnan(x)]
+    ensemble_dir_auc_mean = float(np.mean(_valid_ensemble_aucs)) if _valid_ensemble_aucs else np.nan
+    ensemble_dir_auc_std = _across_std(_valid_ensemble_aucs)
+
     return {
         'n_folds': len(fold_indices),
         'n_runs': len(fold_results),
@@ -384,6 +463,11 @@ def aggregate_folds(fold_results: list) -> dict:
         'dir_auc_mean': float(np.nanmean(fold_dir_aucs)),
         'dir_auc_std': _across_std(fold_dir_aucs),
         'dir_auc_min_fold': float(np.nanmin(fold_dir_aucs)),
+        # seed-ensembled AUC (P2): NaN per fold where predictions_val/targets_val were unavailable.
+        'fold_ensemble_dir_aucs': fold_ensemble_dir_aucs,
+        'fold_ensemble_pred_std_ratios': fold_ensemble_psrs,
+        'ensemble_dir_auc_mean': ensemble_dir_auc_mean,
+        'ensemble_dir_auc_std': ensemble_dir_auc_std,
         'loss_val_mean': float(np.nanmean(fold_loss_val)),
         'naive_loss_val_mean': float(np.nanmean(fold_naive_loss_val)),
         'final_step_mse_mean': float(np.nanmean(fold_final_step_mse)),
@@ -705,6 +789,12 @@ def _summary_row(name: str, spec: dict, config: dict, agg: dict, error: str = ''
         'Dir AUC fold-std': agg.get('dir_auc_std', np.nan),
         'Dir AUC min-fold': agg.get('dir_auc_min_fold', np.nan),
         'seed-spread Dir AUC': agg.get('seed_spread_dir_auc', np.nan),
+        # P2 seed-ensembling (ARCHITECTURE_IMPROVEMENT_PROPOSAL.md §3): NaN when n_repeats==1 or
+        # predictions_val/targets_val were unavailable -- see ensemble_fold_dir_auc's docstring for
+        # the lambda_cls==0-only limitation.
+        'Ensemble Dir AUC fold-mean': agg.get('ensemble_dir_auc_mean', np.nan),
+        'Ensemble Dir AUC fold-std': agg.get('ensemble_dir_auc_std', np.nan),
+        'Per-Fold Ensemble Dir AUCs': agg.get('fold_ensemble_dir_aucs', []),
         'HR fold-mean': agg.get('hit_rate_mean', np.nan), 'HR fold-std': agg.get('hit_rate_std', np.nan),
         'HR-edge fold-mean': agg.get('hr_edge_mean', np.nan),
         'PSR fold-mean': float(np.nanmean(fold_psrs)) if fold_psrs else np.nan,

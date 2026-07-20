@@ -188,6 +188,84 @@ def test_aggregate_folds_single_fold_std_is_zero_not_nan():
     assert agg['seed_spread_dir_auc'] == 0.0
 
 
+def _fold_result_with_arrays(fold, seed, predictions, targets, dir_auc, pred_std_ratio):
+    """FoldResult builder carrying real predictions_val/targets_val (P2 ensembling tests)."""
+    base = pd.Timestamp('2022-01-01') + pd.Timedelta(days=182 * fold)
+    return ev.FoldResult(
+        fold=fold, seed=seed,
+        train_end=base, val_start=base + pd.Timedelta(days=1), val_end=base + pd.Timedelta(days=182),
+        n_train=1000, n_val=len(targets),
+        loss_val=1.0, hit_rate_val=0.5, naive_loss_val=1.2, final_step_mse=4.0,
+        always_up_val=0.5, hr_edge_val=0.0,
+        dir_auc=dir_auc, dir_auc_se=0.1, bal_acc=0.5,
+        pred_std_ratio=pred_std_ratio, pred_up_share=0.5,
+        collapsed=pred_std_ratio < ev.COLLAPSE_PSR_THRESHOLD,
+        n_epochs_ran=40, best_epoch=30, runtime_s=1.0,
+        predictions_val=predictions, targets_val=targets)
+
+
+def test_ensemble_fold_dir_auc_single_seed_returns_own_values():
+    fr = _fold_result_with_arrays(0, 0, np.array([[1.01]]), np.array([[1.02]]), dir_auc=0.75, pred_std_ratio=0.3)
+    auc, psr = ev.ensemble_fold_dir_auc([fr])
+    assert auc == 0.75 and psr == 0.3
+
+
+def test_ensemble_fold_dir_auc_beats_averaging_aucs_hand_computed():
+    # 4 samples, FH=1. targets alternate up/down; seed0's scores get one pair wrong (AUC 0.75),
+    # seed1's scores are already perfect alone (AUC 1.0) but with larger magnitude. Averaging the
+    # two RAW SCORES (not the two AUCs) cancels seed0's sign-flip on sample 3 entirely, since
+    # seed1's much larger correct-signed value dominates the mean -- ensemble AUC = 1.0 exactly,
+    # ABOVE the mean of the two individual AUCs (0.875). This is the P2 mechanism, hand-pinned.
+    targets = np.array([[1.02], [0.98], [1.01], [0.99]])                    # labels = [T, F, T, F]
+    preds0 = np.array([[1.01], [0.99], [0.995], [1.005]])                    # scores0 = [.01,-.01,-.005,.005]
+    preds1 = np.array([[1.02], [0.97], [1.02], [0.98]])                      # scores1 = [.02,-.03,.02,-.02]
+    fr0 = _fold_result_with_arrays(0, 0, preds0, targets, dir_auc=0.75, pred_std_ratio=0.1)
+    fr1 = _fold_result_with_arrays(0, 1, preds1, targets, dir_auc=1.0, pred_std_ratio=0.1)
+
+    ensemble_auc, ensemble_psr = ev.ensemble_fold_dir_auc([fr0, fr1])
+    assert abs(ensemble_auc - 1.0) < 1e-12, ensemble_auc
+    mean_individual_auc = (fr0.dir_auc + fr1.dir_auc) / 2.0
+    assert ensemble_auc > mean_individual_auc + 1e-9   # the P2 finding, pinned: ensembling can beat
+                                                        # averaging AUCs, not just match it
+
+    # PSR sanity: std-invariant-to-shift means it's computable directly from the raw scores too.
+    ensemble_scores = np.mean([preds0[:, -1] - 1.0, preds1[:, -1] - 1.0], axis=0)
+    target_std = np.std(targets[:, -1])
+    assert abs(ensemble_psr - np.std(ensemble_scores) / target_std) < 1e-12
+
+
+def test_ensemble_fold_dir_auc_rejects_mismatched_targets():
+    fr0 = _fold_result_with_arrays(0, 0, np.array([[1.01]]), np.array([[1.02]]), dir_auc=0.5, pred_std_ratio=0.1)
+    fr1 = _fold_result_with_arrays(0, 1, np.array([[1.01]]), np.array([[0.98]]), dir_auc=0.5, pred_std_ratio=0.1)
+    try:
+        ev.ensemble_fold_dir_auc([fr0, fr1])
+        assert False, "expected AssertionError for mismatched targets"
+    except AssertionError as e:
+        assert "targets differ" in str(e)
+
+
+def test_aggregate_folds_ensemble_nan_when_arrays_missing():
+    # the plain _fold_result() builder omits predictions_val/targets_val (default None) -- aggregate_
+    # folds must degrade gracefully (NaN), not crash, exactly like every other pre-P2 test in this file:
+    agg = ev.aggregate_folds([_fold_result(0, seed=0), _fold_result(0, seed=1)])
+    assert len(agg['fold_ensemble_dir_aucs']) == 1
+    assert np.isnan(agg['fold_ensemble_dir_aucs'][0])
+    assert np.isnan(agg['ensemble_dir_auc_mean'])
+
+
+def test_aggregate_folds_ensemble_matches_direct_call():
+    targets = np.array([[1.02], [0.98], [1.01], [0.99]])
+    preds0 = np.array([[1.01], [0.99], [0.995], [1.005]])
+    preds1 = np.array([[1.02], [0.97], [1.02], [0.98]])
+    fr0 = _fold_result_with_arrays(0, 0, preds0, targets, dir_auc=0.75, pred_std_ratio=0.1)
+    fr1 = _fold_result_with_arrays(0, 1, preds1, targets, dir_auc=1.0, pred_std_ratio=0.1)
+    agg = ev.aggregate_folds([fr0, fr1])
+    assert abs(agg['fold_ensemble_dir_aucs'][0] - 1.0) < 1e-12
+    assert abs(agg['ensemble_dir_auc_mean'] - 1.0) < 1e-12
+    # sanity: the pre-existing seed-mean-of-AUCs aggregation must be untouched (still 0.875):
+    assert abs(agg['fold_dir_aucs'][0] - 0.875) < 1e-12
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_') and callable(v)]
     failed = 0
