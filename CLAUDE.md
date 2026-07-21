@@ -13,9 +13,10 @@ Hybrid RL Index Trading: a modular trading system combining supervised learning 
 ```bash
 conda env create -f environment.yml
 conda activate rl_env
+python -m playwright install chromium   # one-time: downloads Playwright's managed Chromium build
 ```
 
-Key deps: Python 3.12, PyTorch, Gymnasium, Stable Baselines3, pandas, yfinance, alpha_vantage, selenium, Flask.
+Key deps: Python 3.12, PyTorch, Gymnasium, Stable Baselines3, pandas, yfinance, alpha_vantage, selenium, Playwright, Flask.
 
 ## Running
 
