@@ -1,5 +1,6 @@
 import os
 from datetime import datetime
+from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
@@ -48,6 +49,13 @@ class KOCertificate:
         Determines whether product data should be scraped using the provided ISIN.
     scrape_driver_executable_path : str, optional
         System path to the WebDriver executable needed for scraping product data.
+    last_scrape_date : str, optional
+        Date (ISO format) of this certificate's own most recent REAL (i.e. actually observed, not
+        synthetically extrapolated) base-price scrape. Pure bookkeeping metadata -- not read by any
+        pricing formula -- kept separate from `date_base_price_tuple`/`date_base_price_tuple2`, which
+        may hold synthetic extrapolated points (SCRAPER_MIGRATION_AGENDA.md §5.2).
+    last_scrape_base_price : float, optional
+        Base price observed at `last_scrape_date`. See `last_scrape_date`.
     """
     def __init__(self,
                  underlying_price_series: pd.Series,
@@ -62,6 +70,8 @@ class KOCertificate:
                  direction: Literal['long', 'short'] = None,
                  scrape_data_if_possible: bool = True,
                  scrape_driver_executable_path: str = "",
+                 last_scrape_date: str = None,
+                 last_scrape_base_price: float = None,
                  ):
         """
         Class to process underlying price array and manage associated financial data for calculations like
@@ -99,6 +109,11 @@ class KOCertificate:
             Defaults to True.
         scrape_driver_executable_path : str, optional
             Path to the executable of a web driver for web scraping when needed.
+        last_scrape_date : str, optional
+            Date (ISO format) of this certificate's own most recent REAL base-price scrape. Pure
+            bookkeeping metadata, not read by any pricing formula (SCRAPER_MIGRATION_AGENDA.md §5.2).
+        last_scrape_base_price : float, optional
+            Base price observed at `last_scrape_date`.
         """
         # convert underlying price array to pd.Series with DatetimeIndex:
         self._underlying_price_series = underlying_price_series if isinstance(underlying_price_series,
@@ -120,6 +135,13 @@ class KOCertificate:
         self._direction = direction
         self.subscription_ratio = subscription_ratio
         self._base_price_change_per_annum = abs_base_price_change_per_annum
+
+        # bookkeeping-only fields tracking this certificate's own most recent REAL observation
+        # (SCRAPER_MIGRATION_AGENDA.md §5.2) -- kept separate from date_base_price_tuple/2, which
+        # remain the (possibly-synthetic) interpolation anchors actually used for pricing. Not read
+        # by any pricing formula.
+        self.last_scrape_date = last_scrape_date
+        self.last_scrape_base_price = last_scrape_base_price
 
         # initialise properties
         self._date_base_price_tuple = self._date_base_price_tuple2 = None
@@ -781,6 +803,56 @@ class KOCertificate:
             self.date_base_price_tuple = (datetime.today().strftime('%Y-%m-%d'), current_base_price)
 
 
+@dataclass
+class ScrapeReport:
+    """
+    Summary of one `KOCertificateSet.from_onvista_scrape` run (SCRAPER_MIGRATION_AGENDA.md §7.1).
+
+    Attributes
+    ----------
+    n_total_candidates : int
+        Rows returned by onvista (both directions) this run.
+    n_success : int
+        Certificates updated via algebraic derivation or a successful Stammdaten fallback -- no
+        carry-forward needed.
+    n_partial : int
+        Certificates updated, but via carried-forward `subscription_ratio`/`risk_premium` or
+        `base_price` from the previous cycle (SCRAPER_MIGRATION_AGENDA.md §4.3 step 5).
+    n_carried_forward_missing : int
+        Previously-known certificates absent from this run's onvista table, carried forward
+        unchanged.
+    n_failed : int
+        Brand-new certificates dropped this cycle because both the algebraic derivation and the
+        Stammdaten fallback failed (§4.3 step 6).
+    failed_isins : list[str]
+        ISINs dropped this cycle (see `n_failed`).
+    stammdaten_fallback_isins : list[str]
+        ISINs for which a Stammdaten fetch was attempted this run (algebraic derivation implausible).
+    tolerance_warnings : list[str]
+        Human-readable warnings logged when an algebraic-vs-Stammdaten cross-check (§4.4) exceeded
+        the configured tolerance.
+    """
+    n_total_candidates: int
+    n_success: int
+    n_partial: int
+    n_carried_forward_missing: int
+    n_failed: int
+    failed_isins: list = field(default_factory=list)
+    stammdaten_fallback_isins: list = field(default_factory=list)
+    tolerance_warnings: list = field(default_factory=list)
+
+
+def _finite_or_none(value) -> Union[float, None]:
+    """ Normalises NaN/None/non-numeric to None, otherwise returns a plain finite float. """
+    try:
+        if value is None:
+            return None
+        value = float(value)
+        return value if np.isfinite(value) else None
+    except (TypeError, ValueError):
+        return None
+
+
 class KOCertificateSet:
     """
     A container class for managing and visualizing a collection of `KOCertificate` instances.
@@ -870,7 +942,9 @@ class KOCertificateSet:
                 product.date_base_price_tuple[0],
                 product.date_base_price_tuple[1],
                 product.date_base_price_tuple2[0],
-                product.date_base_price_tuple2[1]
+                product.date_base_price_tuple2[1],
+                product.last_scrape_date,
+                product.last_scrape_base_price,
             ]
             for product in self.ko_certificates
         ]
@@ -883,7 +957,9 @@ class KOCertificateSet:
             'date_base_price_tuple_0',
             'date_base_price_tuple_1',
             'date_base_price_tuple2_0',
-            'date_base_price_tuple2_1'
+            'date_base_price_tuple2_1',
+            'last_scrape_date',
+            'last_scrape_base_price',
         ]
         df = pd.DataFrame(data=data, columns=columns)
         df.to_csv(file_path, index=False)
@@ -904,8 +980,21 @@ class KOCertificateSet:
         -------
         KOCertificateSet
             An instance of KOCertificateSet with the loaded certificates.
+
+        Notes
+        -----
+        Backward-compatible with CSVs saved before `last_scrape_date`/`last_scrape_base_price`
+        existed (SCRAPER_MIGRATION_AGENDA.md §5.2): if those columns are absent, every certificate's
+        respective attribute degrades to `None` (i.e. "never really observed", same as a brand-new
+        certificate on its first post-migration cycle) rather than raising.
         """
         df = pd.read_csv(file_path)
+        # backward compatibility: pre-migration CSVs simply lack these bookkeeping columns:
+        if 'last_scrape_date' not in df.columns:
+            df['last_scrape_date'] = None
+        if 'last_scrape_base_price' not in df.columns:
+            df['last_scrape_base_price'] = None
+
         ko_certificates = []
         for _, row in df.iterrows():
             product = KOCertificate(
@@ -918,9 +1007,224 @@ class KOCertificateSet:
                 date_base_price_tuple2=(row['date_base_price_tuple2_0'], row['date_base_price_tuple2_1']),
                 underlying_price_series=underlying_price_series,
                 scrape_data_if_possible=False,
+                last_scrape_date=row['last_scrape_date'] if isinstance(row['last_scrape_date'], str) else None,
+                last_scrape_base_price=row['last_scrape_base_price'] if pd.notna(row['last_scrape_base_price']) else None,
             )
             ko_certificates.append(product)
         return cls(ko_certificates=ko_certificates)
+
+    @classmethod
+    def from_onvista_scrape(cls, onvista_frame: pd.DataFrame, underlying_price_series: pd.Series,
+                            previous_set: "KOCertificateSet" = None,
+                            abs_base_price_change_per_annum: float = 0.03,
+                            stammdaten_fallback: bool = True,
+                            subscription_ratio_tolerance: float = 0.05,
+                            issue_date_offset_days: int = 50,
+                            ) -> ("KOCertificateSet", ScrapeReport):
+        """
+        Rebuilds a full KOCertificateSet from a bulk onvista scrape (SCRAPER_MIGRATION_AGENDA.md §3.2,
+        §7.1), merging against `previous_set` (matched by ISIN, `KOCertificateSet.by_isin`) for:
+          - base-price two-point calibration using each certificate's own real scrape history (§5.3),
+          - subscription_ratio/risk_premium via the algebraic-first fallback chain (§4.2-§4.3),
+          - carry-forward for certificates absent from this run's `onvista_frame` but present in
+            `previous_set` (logged, not silently dropped).
+
+        Parameters
+        ----------
+        onvista_frame : pd.DataFrame
+            Output of `web_interaction.fetch_ko_certificates_from_onvista` (or an empty/placeholder
+            frame with the same columns on a total scrape failure). One row per certificate x
+            direction; expected columns: isin, direction, base_price, leverage, ask_price (all other
+            columns are currently unused by this method).
+        underlying_price_series : pd.Series
+            The project's own underlying price series (e.g. `data_manager.non_etf_env_interp_prices`,
+            the only read this migration makes of `StockPriceDataManager`, per §10). Its last value is
+            `U` in §4.2's algebraic derivation, and is passed through to every constructed
+            `KOCertificate`.
+        previous_set : KOCertificateSet, optional
+            The previously-persisted portfolio, used for ISIN-matched calibration/fallback/carry-
+            forward. If None, every certificate is treated as brand-new.
+        abs_base_price_change_per_annum : float, optional
+            Passed to brand-new certificates' `KOCertificate` constructor (single-point fallback
+            slope). Defaults to 0.03 to preserve the established production assumption
+            (`workflow.py`'s prior fixed-3%-per-annum behaviour), not the class default of 0.02 (§5.4).
+        stammdaten_fallback : bool, optional
+            If False, never attempts a per-ISIN Stammdaten fetch even when the algebraic derivation
+            looks implausible -- implausible certificates fall straight to carry-forward/drop. Mainly
+            useful for tests that must not hit the network. Defaults to True.
+        subscription_ratio_tolerance : float, optional
+            Relative-difference tolerance for the algebraic-vs-Stammdaten cross-check (§4.4). Defaults
+            to 0.05 (5%).
+        issue_date_offset_days : int, optional
+            Every certificate's `issue_date` is set to `now - issue_date_offset_days`, preserving
+            production's existing behaviour of never using the real scraped issue date (§5.4 -- found
+            to be already unused in production).
+
+        Returns
+        -------
+        (KOCertificateSet, ScrapeReport)
+            The rebuilt set, and a report of what happened this run (feeds §6's logging/alerting
+            directly, not via any global).
+
+        Notes
+        -----
+        Certificates in `previous_set` but absent from `onvista_frame` this run are kept unchanged
+        (their `date_base_price_tuple`/2 continue extrapolating from whatever anchors they already
+        had) and counted in `ScrapeReport.n_carried_forward_missing`.
+
+        Field-level fallback order per certificate, per run (§4.3): algebraic derivation (§4.2) is
+        always attempted first; if implausible (non-finite, `subscription_ratio` outside
+        `[1e-6, 100]`, or `abs(risk_premium) > ask_price`), a per-ISIN Stammdaten fetch is attempted
+        (only if `stammdaten_fallback`); if that also fails/returns `None`, this ISIN's previous
+        `subscription_ratio`/`risk_premium` (and, if onvista's own `base_price` was also missing this
+        run, its previous base-price calibration too) are carried forward; if the certificate has no
+        prior history at all, it is dropped from this cycle (`ScrapeReport.n_failed`) -- it reappears
+        automatically once a later run succeeds for it, since it is re-discovered from onvista's table
+        every time.
+        """
+        previous_by_isin = previous_set.by_isin if previous_set is not None else {}
+        underlying_price = float(underlying_price_series.iloc[-1])
+        today_str = datetime.today().strftime('%Y-%m-%d')
+        issue_date = datetime.now() - pd.Timedelta(days=issue_date_offset_days)
+
+        n_success = n_partial = n_failed = 0
+        failed_isins, stammdaten_fallback_isins, tolerance_warnings = [], [], []
+        new_certs = []
+        seen_isins = set()
+
+        for _, row in onvista_frame.iterrows():
+            isin = row.get('isin')
+            direction = row.get('direction')
+            if isin is None or (isinstance(isin, float) and np.isnan(isin)):
+                continue  # defensive: a row with no recoverable ISIN should never reach this far
+            seen_isins.add(isin)
+            prev_cert = previous_by_isin.get(isin)
+
+            onvista_base_price = _finite_or_none(row.get('base_price'))
+            leverage = _finite_or_none(row.get('leverage'))
+            ask_price = _finite_or_none(row.get('ask_price'))
+
+            # --- §4.2 algebraic derivation (always attempted first) ---
+            subscription_ratio_alg = risk_premium_alg = None
+            if onvista_base_price is not None and leverage is not None and ask_price is not None and underlying_price:
+                subscription_ratio_alg = leverage * ask_price / underlying_price
+                intrinsic_value_alg = abs(underlying_price - onvista_base_price) * subscription_ratio_alg
+                risk_premium_alg = ask_price - intrinsic_value_alg
+
+            # --- §4.3.2 plausibility check ---
+            plausible = (
+                subscription_ratio_alg is not None and np.isfinite(subscription_ratio_alg)
+                and 1e-6 <= subscription_ratio_alg <= 100
+                and risk_premium_alg is not None and np.isfinite(risk_premium_alg)
+                and (ask_price is None or abs(risk_premium_alg) <= ask_price)
+            )
+
+            stammdaten_result = None
+            if not plausible and stammdaten_fallback:
+                stammdaten_fallback_isins.append(isin)
+                try:
+                    stammdaten_result = webint.fetch_stammdaten_from_deutsche_boerse(isin)
+                except RuntimeError:
+                    stammdaten_result = None  # total per-ISIN fetch failure -- fall through the chain (§4.5)
+
+            base_price_this_cycle = onvista_base_price  # primary source for base_price is always onvista, direct (§4.1)
+            outcome = None
+
+            if plausible:
+                subscription_ratio, risk_premium = subscription_ratio_alg, risk_premium_alg
+                outcome = 'success'
+            elif stammdaten_result is not None and stammdaten_result.get('subscription_ratio') is not None \
+                    and stammdaten_result.get('risk_premium') is not None:
+                subscription_ratio = stammdaten_result['subscription_ratio']
+                risk_premium = stammdaten_result['risk_premium']
+                if base_price_this_cycle is None and stammdaten_result.get('base_price') is not None:
+                    base_price_this_cycle = stammdaten_result['base_price']
+                # §4.4 cross-validation tolerance, opportunistic (both sources happen to be available here):
+                if subscription_ratio_alg is not None and np.isfinite(subscription_ratio_alg) and subscription_ratio:
+                    rel_diff = abs(subscription_ratio_alg - subscription_ratio) / subscription_ratio
+                    if rel_diff > subscription_ratio_tolerance:
+                        tolerance_warnings.append(
+                            f"{isin}: algebraic subscription_ratio={subscription_ratio_alg:.6f} vs "
+                            f"Stammdaten={subscription_ratio:.6f} (relative diff {rel_diff:.2%} > "
+                            f"{subscription_ratio_tolerance:.0%} tolerance)")
+                outcome = 'success'
+            elif prev_cert is not None:
+                subscription_ratio = prev_cert.subscription_ratio
+                risk_premium = prev_cert.risk_premium
+                outcome = 'partial'
+            else:
+                n_failed += 1
+                failed_isins.append(isin)
+                continue  # brand-new AND both sources failed -> drop this cycle (§4.3 step 6)
+
+            # --- §5.3 base-price two-point calibration ---
+            if base_price_this_cycle is not None:
+                new_real = (today_str, base_price_this_cycle)
+                if prev_cert is not None and prev_cert.last_scrape_date is not None \
+                        and prev_cert.last_scrape_base_price is not None:
+                    date_base_price_tuple = (prev_cert.last_scrape_date, prev_cert.last_scrape_base_price)
+                    date_base_price_tuple2 = new_real
+                else:
+                    date_base_price_tuple = new_real
+                    date_base_price_tuple2 = None
+                last_scrape_date, last_scrape_base_price = new_real
+            elif prev_cert is not None:
+                # base_price itself unresolved this cycle (onvista's own was missing and Stammdaten
+                # either wasn't tried or didn't supply one either) -- carry forward whatever
+                # calibration anchors the certificate already had, same spirit as §4.3 step 5 (this
+                # specific case -- base_price itself needing carry-forward while ratios were
+                # resolvable -- is not spelled out verbatim in §4.1's table; documented here as the
+                # resolution chosen for it):
+                date_base_price_tuple = prev_cert.date_base_price_tuple
+                date_base_price_tuple2 = prev_cert.date_base_price_tuple2
+                last_scrape_date = prev_cert.last_scrape_date
+                last_scrape_base_price = prev_cert.last_scrape_base_price
+                outcome = 'partial'
+            else:
+                # brand-new certificate with resolvable ratios but no base_price at all -- cannot be
+                # priced without a base_price anchor, so treat like any other total failure for it:
+                n_failed += 1
+                failed_isins.append(isin)
+                continue
+
+            if outcome == 'success':
+                n_success += 1
+            else:
+                n_partial += 1
+
+            new_certs.append(KOCertificate(
+                underlying_price_series=underlying_price_series,
+                isin=isin,
+                risk_premium=risk_premium,
+                subscription_ratio=subscription_ratio,
+                date_base_price_tuple=date_base_price_tuple,
+                date_base_price_tuple2=date_base_price_tuple2,
+                abs_base_price_change_per_annum=abs_base_price_change_per_annum,
+                issue_date=issue_date,
+                direction=direction,
+                scrape_data_if_possible=False,
+                last_scrape_date=last_scrape_date,
+                last_scrape_base_price=last_scrape_base_price,
+            ))
+
+        # certificates present before but absent from this run's onvista_frame: kept unchanged (§7.1):
+        n_carried_forward_missing = 0
+        for isin, prev_cert in previous_by_isin.items():
+            if isin not in seen_isins:
+                new_certs.append(prev_cert)
+                n_carried_forward_missing += 1
+
+        report = ScrapeReport(
+            n_total_candidates=len(onvista_frame),
+            n_success=n_success,
+            n_partial=n_partial,
+            n_carried_forward_missing=n_carried_forward_missing,
+            n_failed=n_failed,
+            failed_isins=failed_isins,
+            stammdaten_fallback_isins=stammdaten_fallback_isins,
+            tolerance_warnings=tolerance_warnings,
+        )
+        return cls(ko_certificates=new_certs), report
 
     def plot_leverages(self, plot_size=(15, 10), leverage_lim=(0, 10), show_legend=False):
         """
