@@ -23,14 +23,26 @@ per-fold record (`FoldResult`), fold aggregation (`aggregate_folds`), fold runne
 (no torch/predictors cost for the diagnostics above) and to avoid the `predictors -> evaluation` import
 cycle, `torch` and `src.pipeline.predictors` are imported lazily *inside* the harness functions, never
 at module level.
+
+Stage D -- transaction-cost-aware evaluation (PHASE2_IMPLEMENTATION_AGENDA.md item 2.4, §5) also lives
+here: `derive_premium_curve`, `premium_for_leverage`, `evaluate_signal_after_costs`, and
+`transaction_cost_report`. Per §5a this is standalone analysis code that answers "is this signal worth
+anything after realistic trading costs?" directly from a predictor's or Stage C fold's
+predictions/targets arrays -- it never touches `RLTradingEnv`/`MultiProductAgent` (that would be
+simulating the agent/portfolio, not scoring the signal). `src.pipeline.financial_products` is imported
+lazily inside `derive_premium_curve` for the same import-light reason as the Stage C imports above;
+`scipy.stats.norm` is a light, non-torch dependency and is imported at module level (scipy is listed in
+environment.yml).
 """
 import json
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy.stats import norm as _norm
 
 
 def direction_auc(scores: np.ndarray, labels: np.ndarray) -> float:
