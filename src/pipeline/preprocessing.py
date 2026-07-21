@@ -12,6 +12,7 @@ from alpha_vantage.timeseries import TimeSeries
 
 import src.utils.file_management as filemgmt
 import src.pipeline.web_interaction as webinteraction
+from src.utils.function_decorators import retry_decorator
 
 
 class Normaliser():
@@ -548,6 +549,19 @@ class StockPriceDataManager:
         self.download_new_data()
         print(f"now ranges from\t\t\t\t{self.downloaded_data_time_range[0]} to {self.downloaded_data_time_range[1]}")
 
+        # Phase 3.1 -- intraday archive refresh, independently caught: a yfinance outage must never
+        # abort the rest of update()'s existing, working AlphaVantage + interpolation flow below, which
+        # stays behaviourally identical on failure (PHASE3_1_INTRADAY_DATA_AGENDA.md §6.2):
+        intraday_result = None
+        if self.intraday_download_dir is not None:
+            try:
+                _download_new_intraday_data_with_retry(self)
+                intraday_result = 'success'
+            except Exception as e:
+                print(f"WARNING: intraday archive refresh failed: {e!r}")
+                intraday_result = repr(e)
+        self._last_intraday_update_result = intraday_result   # read by workflow.py's logging step (§6.3)
+
         # if provided, overwrite include_scraped_downloads temporarily
         if force_include_scraped is not None:
             old_include_scraped = self.include_scraped_downloads; self.include_scraped_downloads = force_include_scraped
@@ -557,6 +571,31 @@ class StockPriceDataManager:
 
         # reset custom_include_scraped
         if force_include_scraped is not None: self.include_scraped_downloads = old_include_scraped
+
+
+@retry_decorator(exceptions=(Exception,), retries=4, delay=60)
+def _download_new_intraday_data_with_retry(data_manager: "StockPriceDataManager"):
+    """
+    Retry-wrapped call to StockPriceDataManager.download_new_intraday_data (Phase 3.1,
+    PHASE3_1_INTRADAY_DATA_AGENDA.md §6.1). Reuses the existing retry_decorator as-is (no new
+    decorator); exceptions=(Exception,) is a deliberate broadening from retry_decorator's narrower
+    default list, since yfinance's actual rate-limit/network exception type is version-dependent and
+    not independently verified in this pass -- catching broadly and bounding via retries=4 is the
+    honest choice over guessing a class name.
+
+    Caveat, stated plainly (per the agenda): retry_decorator's delay is flat, not exponential
+    (time.sleep(delay), same value every attempt) -- delay=60 here is a fixed one-minute pause between
+    the 4 attempts, not true backoff. Judged adequate for a once-daily cron-scheduled download.
+
+    Deviation from the agenda's literal §6.1 snippet: on_error_callback is left at retry_decorator's
+    own default (print), not `chatter` -- `chatter` is a workflow.py chatbot instance, and
+    preprocessing.py cannot import it without a circular import (workflow.py already imports
+    StockPriceDataManager from this module). preprocessing.py has no chatbot dependency anywhere
+    else today; per-attempt retry noise goes to the console log instead, and user-facing alerting is
+    still guaranteed via workflow.py's log_intraday_download_result (§6.3), which chatters after 3
+    consecutive failed update() cycles regardless of how many retries happened within each cycle.
+    """
+    data_manager.download_new_intraday_data()
 
 
 ### Data manipulation functions

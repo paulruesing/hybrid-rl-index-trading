@@ -367,6 +367,73 @@ def describe_predictors_to_include():
     return intro + '\n\n' + recommendation
 
 
+# Phase 3.1 -- intraday archive download reliability tracking (PHASE3_1_INTRADAY_DATA_AGENDA.md §6.3),
+# mirroring SCRAPER_MIGRATION_AGENDA.md §6's "never fail silently again" pattern:
+def evaluate_intraday_download_streak(succeeded: bool, prev_consecutive_failures: int) -> (int, bool):
+    """
+    Pure function, no I/O -- unit-testable without a real download or log file.
+
+    Parameters
+    ----------
+    succeeded : bool
+        Whether the most recent intraday archive refresh succeeded.
+    prev_consecutive_failures : int
+        Consecutive failure count going into this evaluation.
+
+    Returns
+    -------
+    (int, bool)
+        (updated consecutive-failure count, whether to alert -- True once that count reaches 3).
+    """
+    consecutive = 0 if succeeded else prev_consecutive_failures + 1
+    return consecutive, consecutive >= 3
+
+
+def log_intraday_download_result(data_manager) -> None:
+    """
+    Appends one row to INTRADAY_TRACKING/intraday_download_log.csv describing the outcome of the most
+    recent data_manager.update() call's intraday archive refresh, and chatters an alert once 3
+    consecutive refreshes have failed.
+
+    Called at the end of every data_manager.update() call site (fine_tune_predictors and
+    predict_and_trade already call update() -- this hooks in once, at each call site, not inside
+    update() itself, to keep preprocessing.py free of workflow-level chatter/logging concerns).
+    """
+    log_path = INTRADAY_TRACKING / "intraday_download_log.csv"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    succeeded = (data_manager._last_intraday_update_result == 'success')
+    prev = 0
+    if log_path.exists():
+        prev_df = pd.read_csv(log_path)
+        if len(prev_df) > 0: prev = int(prev_df.iloc[-1]['consecutive_failures'])
+    consecutive, should_alert = evaluate_intraday_download_streak(succeeded, prev)
+    row = pd.DataFrame([{'run_timestamp': pd.Timestamp.now(), 'succeeded': succeeded,
+                         'result': data_manager._last_intraday_update_result,
+                         'consecutive_failures': consecutive, 'alerted': should_alert}])
+    row.to_csv(log_path, mode='a', header=not log_path.exists(), index=False)
+    if should_alert:
+        chatter(f"*INTRADAY ARCHIVE ALERT*: yfinance intraday refresh has failed for {consecutive} "
+               f"consecutive runs. b1/b2 training is degrading to synthetic data (§3.2) until this "
+               f"is fixed -- see PHASE3_1_INTRADAY_DATA_AGENDA.md §6.")
+
+
+def describe_intraday_status(n_tail: int = 10) -> str:
+    """
+    Formatted tail of INTRADAY_TRACKING/intraday_download_log.csv -- read-only, mirrors
+    describe_best_backtests/describe_predictors_to_include's role for the new intraday archive.
+    """
+    log_path = INTRADAY_TRACKING / "intraday_download_log.csv"
+    if not log_path.exists():
+        return "No intraday download log yet -- the archive hasn't been refreshed (via data_manager.update()) since this feature landed."
+    log_df = pd.read_csv(log_path).tail(n_tail)
+    output_str = f"Last {len(log_df)} intraday archive download result(s):\n\n"
+    for _, row in log_df.iterrows():
+        output_str += (f"- {row['run_timestamp']}: {'OK' if row['succeeded'] else 'FAILED'} "
+                       f"(consecutive failures: {row['consecutive_failures']})"
+                       f"{' ' + str(row['result']) if not row['succeeded'] else ''}\n")
+    return output_str
+
+
 ###################### WORKFLOW FUNCTIONS ######################
 # SATURDAYS
 @timed_callback_decorator(callback=chatter)
@@ -374,6 +441,7 @@ def describe_predictors_to_include():
 def fine_tune_predictors(patience_tuple: [int] = (10,), presets_to_include: [str] = ("b1", "b2", "c1", "c2", "d1", "d2", "d3")):
     # reinitialise predictor manager with larger not_older_than_n_days
     data_manager.update()
+    log_intraday_download_result(data_manager)  # Phase 3.1 (agenda §6.3)
     temp_pred_manager = PredictorManager(data_manager=data_manager, initialisation_dir=SAVED_MODELS, recursive=True,
                                          not_older_than_n_days=60,  # models of last two month
                                          )
@@ -551,6 +619,7 @@ def predict_and_trade(add_missing_isins: bool = False):
     ### scrape and update price data
     # update interpolated data with scraping:
     data_manager.update(force_include_scraped=True)
+    log_intraday_download_result(data_manager)  # Phase 3.1 (agenda §6.3)
     env.price_series = data_manager.env_interp_prices
     portfolio.update_all_price_series(data_manager.non_etf_env_interp_prices)
 
@@ -751,6 +820,7 @@ request_map = {
     "describe best predictors": describe_best_predictors,
     "describe best backtests": describe_best_backtests,
     "describe predictors to include": describe_predictors_to_include,
+    "describe intraday status": describe_intraday_status,
     "do update environment": update_env_from_scrape,
     "do update environment predictors": update_env_predictors,
     "do step environment": predict_and_trade,
