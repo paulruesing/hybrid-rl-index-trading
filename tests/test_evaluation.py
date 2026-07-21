@@ -266,6 +266,245 @@ def test_aggregate_folds_ensemble_matches_direct_call():
     assert abs(agg['fold_dir_aucs'][0] - 0.875) < 1e-12
 
 
+# ---------------------------------------------------------------------------------------------------
+# Stage D -- transaction-cost-aware evaluation (PHASE2_IMPLEMENTATION_AGENDA.md item 2.4, §5)
+# ---------------------------------------------------------------------------------------------------
+
+def test_derive_premium_curve_real_portfolios_spot_check():
+    """
+    §5 Verification 1: run derive_premium_curve on the REAL data/portfolios/ directory and hand-verify
+    the two agenda spot-check certificates (§5b): DE000TT2CH77 (leverage ~2.3, premium ~0.11% of price)
+    and DE000TT0ZP72 (leverage ~1.6, premium ~0.66% of price). No real DAX-interpolated price series is
+    checked into this environment (data/interpolated_prices_dax/ is gitignored, populated only by a live
+    Alpha Vantage pull) -- a flat ~24,000 synthetic underlying series is used instead, matching the
+    agenda's own "DAX ~24,000" hand-calculation baseline. Because both certificates' base prices are
+    ~9,000-13,500 with DAX several thousand points higher, a flat 24,000 series reproduces the agenda's
+    numbers almost exactly (see the module's Stage D docstring for the price/leverage formulas).
+
+    The spot-check ISINs (per §5b) only sit at the exact premium the agenda cites in the snapshot dated
+    2025-11-28; only ONE real snapshot ("2025-10-02 ... Scraped Certificate Set.csv") is committed to
+    git today (data/portfolios/ otherwise holds locally-scraped, uncommitted daily snapshots) -- if a
+    fresh checkout is missing the 2025-11-28 file, the spot-check half of this test is skipped (printed,
+    not silently passed) while the directory-level curve assertions above still run against whatever
+    real snapshot(s) are present.
+    """
+    portfolio_dir = Path(__file__).resolve().parents[1] / "data" / "portfolios"
+    idx = pd.date_range('2025-07-01', '2026-03-15', freq='D') + pd.Timedelta(hours=12)
+    underlying = pd.Series(24000.0, index=idx)
+
+    curve = ev.derive_premium_curve(portfolio_dir, underlying)
+    assert not curve.empty
+    assert curve['n'].sum() > 0
+
+    from src.pipeline.financial_products import KOCertificateSet
+    f = portfolio_dir / "2025-11-28 16_01_28 Scraped Certificate Set.csv"
+    if not f.exists():
+        print("  (skipping DE000TT2CH77/DE000TT0ZP72 spot-check: 2025-11-28 snapshot not present "
+             "in this checkout)")
+        return
+    cert_set = KOCertificateSet.load_from_csv(str(f), underlying_price_series=underlying)
+    scrape_ts = pd.Timestamp('2025-11-28 16:01:28')
+    by_isin = {p.isin: p for p in cert_set.ko_certificates}
+
+    tt2ch77 = by_isin['DE000TT2CH77']
+    price = tt2ch77.price_series.asof(scrape_ts)
+    leverage = tt2ch77.leverage_series.asof(scrape_ts)
+    rel_premium = tt2ch77.risk_premium / price
+    assert 2.2 < leverage < 2.4, leverage                    # agenda: leverage ~= 2.3
+    assert 0.0009 < rel_premium < 0.0013, rel_premium        # agenda: premium ~= 0.11% of price
+
+    tt0zp72 = by_isin['DE000TT0ZP72']
+    price = tt0zp72.price_series.asof(scrape_ts)
+    leverage = tt0zp72.leverage_series.asof(scrape_ts)
+    rel_premium = tt0zp72.risk_premium / price
+    assert 1.5 < leverage < 1.75, leverage                   # agenda: leverage ~= 1.6
+    assert 0.006 < rel_premium < 0.007, rel_premium           # agenda: premium ~= 0.66% of price
+
+
+def test_derive_premium_curve_skips_artificial_set():
+    # the Artificial Certificate Set has synthetic (non-real) premiums and must never enter the curve.
+    portfolio_dir = Path(__file__).resolve().parents[1] / "data" / "portfolios"
+    artificial_files = list(portfolio_dir.glob("*Artificial*.csv"))
+    assert artificial_files, "expected at least one Artificial Certificate Set fixture"
+    # a directory containing ONLY the artificial file must yield an empty curve.
+    import tempfile, shutil
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        shutil.copy(artificial_files[0], tmp / artificial_files[0].name)
+        idx = pd.date_range('2020-01-01', '2026-01-01', freq='D') + pd.Timedelta(hours=12)
+        underlying = pd.Series(24000.0, index=idx)
+        curve = ev.derive_premium_curve(tmp, underlying)
+        assert curve.empty
+
+
+def test_derive_premium_curve_empty_dir_no_crash():
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        idx = pd.date_range('2020-01-01', '2021-01-01', freq='D')
+        curve = ev.derive_premium_curve(Path(tmp), pd.Series(24000.0, index=idx))
+        assert curve.empty
+        assert list(curve.columns) == ['leverage_bucket', 'n', 'median_rel_premium',
+                                       'mean_rel_premium', 'p90_rel_premium']
+
+
+def test_premium_for_leverage_none_curve_is_zero():
+    assert ev.premium_for_leverage(None, 3.0) == 0.0
+    empty = pd.DataFrame(columns=['leverage_bucket', 'n', 'median_rel_premium',
+                                  'mean_rel_premium', 'p90_rel_premium'])
+    assert ev.premium_for_leverage(empty, 3.0) == 0.0
+
+
+def test_premium_for_leverage_fallback_to_nearest_populated_bucket():
+    bins = pd.IntervalIndex.from_breaks([1, 2, 3, 4, 5, 7, 10])
+    curve = pd.DataFrame({
+        'leverage_bucket': bins,
+        'n': [10, 0, 8, 0, 0, 0],
+        'median_rel_premium': [0.001, np.nan, 0.003, np.nan, np.nan, np.nan],
+        'mean_rel_premium': [0.001, np.nan, 0.003, np.nan, np.nan, np.nan],
+        'p90_rel_premium': [0.002, np.nan, 0.004, np.nan, np.nan, np.nan],
+    })
+    # L=9 falls in the empty (7,10] bucket -> nearest populated bucket by midpoint is (2,3] (mid 2.5).
+    assert ev.premium_for_leverage(curve, 9.0) == 0.003
+    # L=1.5 falls in the populated (1,2] bucket directly.
+    assert ev.premium_for_leverage(curve, 1.5) == 0.001
+
+
+def test_ko_touch_probability_sanity_anchors():
+    # §5e: P_KO(1, any) ~= 0 (100% buffer to the base price).
+    assert ev._ko_touch_probability(1.0, 42, 0.01) < 1e-10
+    # §5e: P_KO(5, 42) at daily_sigma=1%/day ~= 2*Phi(-0.2/0.0648) ~= 0.002.
+    p_ko = ev._ko_touch_probability(5.0, 42, 0.01)
+    assert abs(p_ko - 0.00203) < 2e-4, p_ko
+    # degenerate inputs never raise and return exactly 0.0:
+    assert ev._ko_touch_probability(0.0, 42, 0.01) == 0.0
+    assert ev._ko_touch_probability(5.0, 0, 0.01) == 0.0
+    assert ev._ko_touch_probability(5.0, 42, 0.0) == 0.0
+    assert ev._ko_touch_probability(5.0, 42, None) == 0.0
+
+
+def test_business_days_per_step_legacy_and_stage_c_names():
+    assert ev._business_days_per_step('c1') == 1.0
+    assert ev._business_days_per_step('c2') == 1.0
+    assert ev._business_days_per_step('d3') == 5.0
+    assert abs(ev._business_days_per_step('b1') - 60 / (60 * 14)) < 1e-12
+    # Stage C candidate names route through the same category-letter lookup:
+    assert ev._business_days_per_step('c_b2_winner') == 1.0
+    assert ev._business_days_per_step('d1_incumbent') == 5.0
+    try:
+        ev._business_days_per_step('x1')
+        assert False, "expected ValueError for an unknown category letter"
+    except ValueError:
+        pass
+
+
+def test_evaluate_signal_after_costs_pinned_zero_cost():
+    """§5 Verification 2, first pin: predictions all-up, targets +1%, L=2, zero costs."""
+    n = 50
+    predictions = np.full((n, 1), 1.02)
+    targets = np.full((n, 1), 1.01)
+    report = ev.evaluate_signal_after_costs(
+        predictions, targets, preset_type='c1', leverage_categories=(2.0,),
+        premium_curve=None, daily_sigma=0.0, commission_rate=0.0, financing_rate_pa=0.0)
+    row = report[(report['L'] == 2.0) & (report['direction'] == 'long')].iloc[0]
+    assert row['n_signals'] == n
+    assert abs(row['p'] - 1.0) < 1e-12
+    assert abs(row['W'] - 0.02) < 1e-12
+    assert row['Lo'] == 0.0
+    assert abs(row['expected_net_per_trade'] - 0.02) < 1e-12
+    assert abs(row['p_breakeven'] - 0.0) < 1e-12
+    assert row['edge'] == row['p'] - row['p_breakeven']
+    assert row['tradeable'] == True
+    # pooled must equal long exactly here (no short signals at all):
+    pooled = report[(report['L'] == 2.0) & (report['direction'] == 'pooled')].iloc[0]
+    assert abs(pooled['expected_net_per_trade'] - 0.02) < 1e-12
+    short = report[(report['L'] == 2.0) & (report['direction'] == 'short')].iloc[0]
+    assert short['n_signals'] == 0 and np.isnan(short['p_breakeven'])
+
+
+def test_evaluate_signal_after_costs_pinned_with_cost():
+    """§5 Verification 2, second pin: same setup, C=0.005 (via commission_rate=0.0025, round trip)."""
+    n = 50
+    predictions = np.full((n, 1), 1.02)
+    targets = np.full((n, 1), 1.01)
+    report = ev.evaluate_signal_after_costs(
+        predictions, targets, preset_type='c1', leverage_categories=(2.0,),
+        premium_curve=None, daily_sigma=0.0, commission_rate=0.0025, financing_rate_pa=0.0)
+    row = report[(report['L'] == 2.0) & (report['direction'] == 'long')].iloc[0]
+    assert abs(row['spread_cost'] - 0.005) < 1e-12
+    assert abs(row['expected_net_per_trade'] - 0.015) < 1e-12
+    assert abs(row['p_breakeven'] - 0.25) < 1e-12
+    assert abs(row['edge'] - 0.75) < 1e-12
+    assert row['tradeable'] == True
+
+
+def test_evaluate_signal_after_costs_all_flat_no_division_errors():
+    """§5 Verification 3: all-flat signals (predictions == 1.0 exactly) -> n_signals=0 everywhere."""
+    n = 30
+    predictions = np.ones((n, 1))
+    targets = 1.0 + np.linspace(-0.01, 0.01, n).reshape(-1, 1)
+    report = ev.evaluate_signal_after_costs(predictions, targets, preset_type='c1',
+                                            leverage_categories=(1.0, 3.0))
+    assert (report['n_signals'] == 0).all()
+    assert report['p'].isna().all() and report['p_breakeven'].isna().all()
+    assert (report['tradeable'] == False).all()
+    assert len(report) == 2 * 3   # 2 leverages x 3 directions, no crash, no missing rows
+
+
+def test_evaluate_signal_after_costs_lo_zero_is_finite_not_nan():
+    """§5 Verification 3: Lo=0 (no losing samples) -> p_breakeven finite (C/W), not NaN."""
+    n = 40
+    predictions = np.full((n, 1), 1.01)               # all long signals
+    targets = 1.0 + np.abs(np.linspace(0.001, 0.02, n)).reshape(-1, 1)   # always positive move -> no losses
+    report = ev.evaluate_signal_after_costs(predictions, targets, preset_type='c1',
+                                            leverage_categories=(1.0,), daily_sigma=0.0,
+                                            commission_rate=0.001, financing_rate_pa=0.0)
+    row = report[(report['L'] == 1.0) & (report['direction'] == 'long')].iloc[0]
+    assert row['Lo'] == 0.0
+    assert not np.isnan(row['p_breakeven'])
+    assert abs(row['p_breakeven'] - row['spread_cost'] / row['W']) < 1e-9
+
+
+def test_evaluate_signal_after_costs_l1_matches_rl_env_commission_convention():
+    """
+    §5 Verification 4: at L=1, round_trip_cost ~= 2*commission_rate + premium, consistent with
+    RLTradingEnv applying commission_rate on BOTH the buy leg (price*(1+commission_rate), L501) and the
+    sell leg (price*(1-commission_rate), L561) -- i.e. exactly two commission_rate applications per
+    round trip, and zero financing drag (financing scales with (L-1), which is 0 at L=1).
+    """
+    n = 20
+    rng = np.random.default_rng(0)
+    predictions = 1.0 + rng.normal(0, 0.01, (n, 1))
+    targets = 1.0 + rng.normal(0, 0.01, (n, 1))
+    report = ev.evaluate_signal_after_costs(predictions, targets, preset_type='c1',
+                                            leverage_categories=(1.0,), premium_curve=None,
+                                            daily_sigma=0.0, commission_rate=0.001,
+                                            financing_rate_pa=0.03)
+    row = report[(report['L'] == 1.0) & (report['direction'] == 'pooled')].iloc[0]
+    assert abs(row['spread_cost'] - 0.002) < 1e-12          # 2 * 0.001 + premium(None) == 0
+    assert row['financing_cost'] == 0.0                     # (L - 1) == 0
+
+
+def test_evaluate_signal_after_costs_shape_mismatch_raises():
+    try:
+        ev.evaluate_signal_after_costs(np.ones((5, 2)), np.ones((5, 3)), preset_type='c1')
+        assert False, "expected ValueError on shape mismatch"
+    except ValueError:
+        pass
+
+
+def test_transaction_cost_report_concatenates_and_skips_arrayless_presets():
+    n = 10
+    predictions = np.full((n, 1), 1.02)
+    targets = np.full((n, 1), 1.01)
+    fr_with_arrays = _fold_result_with_arrays(0, 0, predictions, targets, dir_auc=0.6, pred_std_ratio=0.3)
+    fr_without_arrays = _fold_result(0)   # predictions_val/targets_val default to None
+    fold_results_per_preset = {'c1': [fr_with_arrays], 'c2': [fr_without_arrays]}
+    report = ev.transaction_cost_report(fold_results_per_preset, leverage_categories=(2.0,),
+                                        daily_sigma=0.0, commission_rate=0.0, financing_rate_pa=0.0)
+    assert set(report['preset'].unique()) == {'c1'}         # c2 skipped (no arrays), no crash
+    assert len(report) == 3                                 # 1 leverage x 3 directions for c1 alone
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_') and callable(v)]
     failed = 0
