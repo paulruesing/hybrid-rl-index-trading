@@ -89,6 +89,10 @@ data_manager = StockPriceDataManager(ticker_symbol='DAX',
                                                                ('2026-06-15 16:00:00', 25068.37)],
                                     include_scraped_downloads=False, #(scenario == "deployment"),
                                      scrape_raw_download_dir=SCRAPED_RAW_DOWNLOADS,
+                                    intraday_download_dir=INTRADAY_PRICE_DOWNLOADS,  # Phase 3.1: start accumulating
+                                                                                     # the real intraday archive now
+                                                                                     # (intraday_ticker/duration_days
+                                                                                     # left at their defaults)
                                     )
 
 pred_manager = PredictorManager(data_manager=data_manager, initialisation_dir=SAVED_MODELS, recursive=True,
