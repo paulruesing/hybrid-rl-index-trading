@@ -2169,7 +2169,16 @@ class PredictorManager:
         if self.data_manager is None: raise ValueError(
             "self.data_manager required to resolve a price series.")
         if preset_category == 'b':
-            return self.data_manager.b_interp_prices
+            # Phase 3.1: prefer the real intraday archive once it exists; fall back to the synthetic
+            # interpolation only while the archive is still empty/too young (see
+            # PHASE3_1_INTRADAY_DATA_AGENDA.md §7's commissioning period). This fallback is
+            # deliberately loud, not silent (agenda §6's "never fail silently" rule):
+            try:
+                return self.data_manager.b_real_intraday_prices
+            except ValueError:
+                print("WARNING: intraday archive empty/unavailable -- b1/b2 falling back to synthetic "
+                      "60min-interpolated data (PHASE3_1_INTRADAY_DATA_AGENDA.md §3.2, §7).")
+                return self.data_manager.b_interp_prices
         elif preset_category == 'c':
             return self.data_manager.c_interp_prices
         elif preset_category == 'd':
