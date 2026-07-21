@@ -1192,7 +1192,7 @@ class KOCertificateSet:
             else:
                 n_partial += 1
 
-            new_certs.append(KOCertificate(
+            new_cert = KOCertificate(
                 underlying_price_series=underlying_price_series,
                 isin=isin,
                 risk_premium=risk_premium,
@@ -1205,7 +1205,25 @@ class KOCertificateSet:
                 scrape_data_if_possible=False,
                 last_scrape_date=last_scrape_date,
                 last_scrape_base_price=last_scrape_base_price,
-            ))
+            )
+            if new_cert.date_base_price_tuple2 is None:
+                # brand-new certificate, single real point only (§5.3's else branch): accessing
+                # base_price_series is what lazily synthesizes and caches the second calibration
+                # point from abs_base_price_change_per_annum -- merely reading the
+                # date_base_price_tuple2 *property* does not trigger this side effect. Force it now
+                # so KOCertificateSet.save_to_csv (which reads date_base_price_tuple2 directly,
+                # without ever touching base_price_series first) never sees None.
+                #
+                # Pre-existing class quirk (not introduced by this migration, but newly triggered by
+                # constructing with date_base_price_tuple set and date_base_price_tuple2=None at the
+                # same time): the date_base_price_tuple2 setter unconditionally resets
+                # _base_price_change_per_annum back to None whenever date_base_price_tuple is already
+                # set, discarding the abs_base_price_change_per_annum just passed to the constructor
+                # above -- re-set it explicitly before the lazy synthesis reads it, or
+                # base_price_change_per_annum raises ValueError instead of using the intended default.
+                new_cert.base_price_change_per_annum = abs_base_price_change_per_annum
+                _ = new_cert.base_price_series
+            new_certs.append(new_cert)
 
         # certificates present before but absent from this run's onvista_frame: kept unchanged (§7.1):
         n_carried_forward_missing = 0
