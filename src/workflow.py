@@ -37,6 +37,11 @@ ROOT = Path().resolve().parent
 
 DATA = ROOT / "data"
 DOWNLOADED_PRICES = DATA / "minutely_price_downloads"
+INTRADAY_PRICE_DOWNLOADS = DATA / "intraday_price_downloads_dax"   # NEW -- yfinance ^GDAXI intraday archive,
+                                                                    # kept separate from DOWNLOADED_PRICES to
+                                                                    # avoid a file-title substring collision
+                                                                    # (PHASE3_1_INTRADAY_DATA_AGENDA.md §2.1)
+INTRADAY_TRACKING = DATA / "intraday_tracking"   # NEW -- intraday download success/failure log (agenda §6.3)
 INTERPOLATED_PRICES = DATA / "interpolated_prices_dax"
 SCRAPED_RAW_DOWNLOADS = DATA / "scraped_raw_downloads_archive"
 
