@@ -46,6 +46,7 @@ SAVED_TF_MODELS = SAVED_MODELS / "transformer"
 WORKING_DIR_PREDICTORS = SAVED_MODELS / "working_dir_pred_manager"
 
 SAVED_PORTFOLIOS = DATA / "portfolios"
+SCRAPE_TRACKING = DATA / "scrape_tracking"  # SCRAPER_MIGRATION_AGENDA.md §6.1
 
 SAVED_BACKTESTS = DATA / "backtests"
 
@@ -358,6 +359,40 @@ def describe_predictors_to_include():
     return intro + '\n\n' + recommendation
 
 
+def describe_scrape_status(n_last_runs: int = 5) -> str:
+    """
+    Returns a formatted tail of `scrape_run_log.csv` (SCRAPER_MIGRATION_AGENDA.md §6.4) -- read-only,
+    mirrors the role of a "describe drift status"-style command.
+
+    Parameters
+    ----------
+    n_last_runs : int, optional
+        Number of most recent logged `update_portfolio` runs to describe. Defaults to 5.
+
+    Returns
+    -------
+    str
+        A formatted summary of the most recent portfolio-scrape runs, or a notice if no run has been
+        logged yet.
+    """
+    log_file_path = SCRAPE_TRACKING / "scrape_run_log.csv"
+    if not log_file_path.exists():
+        return "No portfolio scrape run has been logged yet."
+
+    log_frame = pd.read_csv(log_file_path)
+    if len(log_frame) == 0:
+        return "No portfolio scrape run has been logged yet."
+
+    recent = log_frame.tail(n_last_runs)
+    output_str = f"Last {len(recent)} portfolio scrape run(s):\n\n"
+    for _, row in recent.iterrows():
+        output_str += (f"- {row['run_timestamp']}: {row['n_success']}/{row['n_total_candidates']} clean, "
+                       f"{row['n_partial']} partial, {row['n_carried_forward_missing']} carried-forward-missing, "
+                       f"{row['n_failed']} failed (consecutive zero-success runs: "
+                       f"{row['consecutive_zero_success_runs']}, alerted: {row['alerted']})\n")
+    return output_str
+
+
 ###################### WORKFLOW FUNCTIONS ######################
 # SATURDAYS
 @timed_callback_decorator(callback=chatter)
@@ -463,38 +498,139 @@ def back_test_predictors(presets_to_consider: [str] = ("b1", "b2", "c1", "c2", "
     chatter(describe_best_backtests(not_older_than=pd.Timestamp.now() - pd.Timedelta(days=2)))
 
 
-@timed_callback_decorator(callback=chatter)
-@retry_decorator(on_error_callback=chatter)
-def update_portfolio(issue_date_offset_days:int = 50) -> None:
+###################### SCRAPE FAILURE MONITORING (SCRAPER_MIGRATION_AGENDA.md §6) ######################
+def evaluate_scrape_streak(n_success: int, prev_consecutive_zero_success: int) -> tuple[bool, int, bool]:
     """
-    Updates the portfolio with new issue dates from web and saves the adjusted portfolio to a CSV file.
+    Pure function, no I/O -- factored out exactly so it is unit-testable without a real scrape or a
+    real log file (SCRAPER_MIGRATION_AGENDA.md §6.2).
+
+    Parameters
+    ----------
+    n_success : int
+        Number of certificates successfully updated this run (via algebraic derivation or a
+        successful Stammdaten fallback).
+    prev_consecutive_zero_success : int
+        The previous run's consecutive all-failure streak count (0 if there is no prior logged run).
+
+    Returns
+    -------
+    tuple[bool, int, bool]
+        ``(all_failed_this_run, new_consecutive_count, should_alert)``. Alerting fires only on the
+        3rd consecutive all-failure run, not every failed run.
+    """
+    all_failed = (n_success == 0)
+    consecutive = prev_consecutive_zero_success + 1 if all_failed else 0
+    return all_failed, consecutive, consecutive >= 3
+
+
+def log_scrape_run(report, log_file_path: Path = None) -> None:
+    """
+    Appends one row to `scrape_run_log.csv` summarising a `KOCertificateSet.from_onvista_scrape` run,
+    evaluates the failure streak (`evaluate_scrape_streak`, §6.2), and sends chatter alerts/summaries
+    per §6.3. The file *is* the state -- no separate state object persisted anywhere else.
+
+    Parameters
+    ----------
+    report : financial_products.ScrapeReport
+        Result of a `KOCertificateSet.from_onvista_scrape` call.
+    log_file_path : Path, optional
+        Defaults to `SCRAPE_TRACKING / "scrape_run_log.csv"`.
+    """
+    if log_file_path is None:
+        log_file_path = SCRAPE_TRACKING / "scrape_run_log.csv"
+    log_file_path.parent.mkdir(parents=True, exist_ok=True)
+
+    # first-ever run with no prior log row: treat prev_consecutive_zero_success = 0 (§6.2):
+    prev_consecutive = 0
+    file_already_exists = log_file_path.exists()
+    if file_already_exists:
+        try:
+            prior_log = pd.read_csv(log_file_path)
+            if len(prior_log) > 0:
+                prev_consecutive = int(prior_log.iloc[-1]['consecutive_zero_success_runs'])
+        except (pd.errors.EmptyDataError, KeyError):
+            prev_consecutive = 0
+
+    all_failed, consecutive, should_alert = evaluate_scrape_streak(report.n_success, prev_consecutive)
+
+    # semicolon-joined, truncated (mirrors the sidecar-repr truncation convention elsewhere in this repo):
+    failed_isins_str = ";".join(report.failed_isins[:20]) + ("; ..." if len(report.failed_isins) > 20 else "")
+
+    new_row = pd.DataFrame([{
+        'run_timestamp': datetime.now(),
+        'n_total_candidates': report.n_total_candidates,
+        'n_success': report.n_success,
+        'n_partial': report.n_partial,
+        'n_carried_forward_missing': report.n_carried_forward_missing,
+        'n_failed': report.n_failed,
+        'failed_isins': failed_isins_str,
+        'consecutive_zero_success_runs': consecutive,
+        'alerted': should_alert,
+    }])
+    new_row.to_csv(log_file_path, mode='a', header=not file_already_exists, index=False)
+
+    # §6.3 alert/summary messages -- always logged above regardless, only sometimes chattered:
+    if should_alert:
+        chatter(f"*SCRAPE ALERT*: zero successful certificate updates for {consecutive} consecutive "
+               f"scheduled runs (this run: {report.n_total_candidates} onvista candidates, {report.n_failed} failed/unmatched). "
+               f"Check onvista/deutsche-boerse page structure and the Playwright/Chromium install "
+               f"(playwright install chromium) -- see SCRAPER_MIGRATION_AGENDA.md.")
+    elif report.n_failed + report.n_partial > 0:
+        chatter(f"Portfolio scrape: {report.n_success}/{report.n_total_candidates} certificates updated cleanly, "
+               f"{report.n_partial} via carried-forward ratios, {report.n_failed} failed: "
+               f"{report.failed_isins[:10]}{'...' if len(report.failed_isins) > 10 else ''}")
+
+
+@timed_callback_decorator(callback=chatter)
+def update_portfolio(issue_date_offset_days: int = 50) -> None:
+    """
+    Full-portfolio rebuild from a bulk onvista scrape, merged against the previous saved
+    'Scraped Certificate Set' CSV (SCRAPER_MIGRATION_AGENDA.md §7). Replaces the old
+    per-certificate Selenium loop; a single onvista failure no longer silently drops the whole run
+    (the old bare except-continue is gone -- failures are now counted, logged, and alerted on).
 
     Parameters
     ----------
     issue_date_offset_days : int, optional
-        Number of days subtracted from the current date to set as the issue date for the products.
+        Number of days subtracted from the current date to set as the synthetic issue date for every
+        certificate (production has never used the real scraped issue date, SCRAPER_MIGRATION_AGENDA.md
+        §5.4 -- this preserves that existing behaviour).
+
+    Notes
+    -----
+    `@retry_decorator` is deliberately dropped here (unlike other scheduled functions in this file):
+    retrying a whole-portfolio bulk rebuild on a transient error would risk double-counting a run in
+    `scrape_run_log.csv`; the try/except around the onvista call already degrades gracefully to an
+    all-carried-forward run, which is the correct behaviour for a bulk scrape (§7.2).
     """
     global portfolio  # to use and later overwrite global var
 
-    chatter("Fetching updated product data from boerse-frankfurt.")
-    for product in portfolio.ko_certificates:
-        try:
-            product.update_product_details_from_scrape(use_as_2nd_base_price=False)  # update product details from boerse-fra
-        except (WebDriverException, KeyError):
-            chatter(f"Couldn't update {product.isin}, will keep old information.")
-            continue
-        product.date_base_price_tuple2 = None
-        product.enforce_base_price_increase_per_annum(abs_increase_pa=.03)
-        product.issue_date = datetime.now() - pd.Timedelta(days=issue_date_offset_days)  # very short issue date
+    chatter("Fetching updated certificate data from onvista (primary) / deutsche-boerse (fallback).")
 
-    # save adjusted portfolio:
-    portfolio.save_to_csv(SAVED_PORTFOLIOS / filemgmt.file_title("Scraped Certificate Set", ".csv"))
+    try:
+        onvista_frame = webinteraction.fetch_ko_certificates_from_onvista()
+    except Exception as e:   # total scrape failure -- log a full-failure run, don't crash the schedule
+        chatter(f"onvista scrape failed entirely: {e}")
+        onvista_frame = pd.DataFrame(columns=[
+            'isin', 'wkn', 'direction', 'base_price', 'ko_threshold', 'valuation_date', 'bid_price',
+            'ask_price', 'leverage', 'spread_pct', 'issuer', 'features_raw', 'scrape_timestamp',
+        ])   # empty -> every previously-known cert becomes carried-forward
 
-    # save to CSV
+    new_portfolio, report = KOCertificateSet.from_onvista_scrape(
+        onvista_frame=onvista_frame,
+        underlying_price_series=data_manager.non_etf_env_interp_prices,
+        previous_set=portfolio,
+        issue_date_offset_days=issue_date_offset_days,
+    )
+
+    log_scrape_run(report, SCRAPE_TRACKING / "scrape_run_log.csv")   # §6.1-6.3, inline, no separate schedule entry
+
+    new_portfolio.save_to_csv(SAVED_PORTFOLIOS / filemgmt.file_title("Scraped Certificate Set", ".csv"))
     portfolio = KOCertificateSet.load_from_csv(
         file_path=filemgmt.most_recent_file(SAVED_PORTFOLIOS, ".csv", ["Scraped"]),
         underlying_price_series=data_manager.non_etf_env_interp_prices, )
-    chatter("Successfully updated portfolio.")
+    chatter(f"Portfolio scrape complete: {report.n_success}/{report.n_total_candidates} clean, "
+           f"{report.n_partial} partial, {report.n_failed} failed.")
 
 
 @timed_callback_decorator(callback=chatter)
@@ -742,6 +878,7 @@ request_map = {
     "describe best predictors": describe_best_predictors,
     "describe best backtests": describe_best_backtests,
     "describe predictors to include": describe_predictors_to_include,
+    "describe scrape status": describe_scrape_status,
     "do update environment": update_env_from_scrape,
     "do update environment predictors": update_env_predictors,
     "do step environment": predict_and_trade,
