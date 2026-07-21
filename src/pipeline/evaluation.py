@@ -953,3 +953,407 @@ def run_stage_c_validation(data_manager,
     summary_frame = pd.DataFrame(summary_rows)
     summary_frame.to_csv(summary_csv_path, index=False)
     return per_run_frame, summary_frame
+
+
+# ---------------------------------------------------------------------------------------------------
+# Stage D -- transaction-cost-aware evaluation (PHASE2_IMPLEMENTATION_AGENDA.md item 2.4, §5)
+# ---------------------------------------------------------------------------------------------------
+#
+# Cost model decided in §5b -- restated here because it is the one place the original roadmap turned
+# out to be wrong: the roadmap wanted empirical bid/ask spreads from the scraped portfolio CSVs
+# (data/portfolios/*Scraped Certificate Set*.csv). Those columns do not exist. What the CSVs DO carry,
+# via KOCertificate, is `risk_premium` -- the issuer's constant absolute markup over intrinsic value
+# (`price_series = intrinsic_value_series + risk_premium`, financial_products.py's `price_series`
+# property). That premium is real money, paid on entry and not recovered at exit or knock-out -- a
+# genuine holding cost -- but it is NOT the bid-ask spread. Extending
+# `web_interaction.fetch_future_info_from_boerse_fra` to scrape true spreads would upgrade this proxy;
+# it is a deliberate follow-up (§7), not built here. The per-round-trip cost used below is therefore:
+#   2 * commission_rate                                  (RLTradingEnv's own friction floor: buys at
+#                                                          `price * (1 + commission_rate)` L501, sells
+#                                                          at `price * (1 - commission_rate)` L561)
+# + premium_for_leverage(curve, L)                        (the leverage-scaling component, from
+#                                                          derive_premium_curve)
+# + financing_rate_pa * (L - 1) * h / 365                 (financing drag, derived below)
+# + P_KO(L, h)                                             (knock-out risk, §5e)
+
+_PREMIUM_OUTLIER_GUARD = 0.10   # rel_premium above this is a bad-scrape guard, not a real cost (§5c.3).
+_BUSINESS_DAY_MINUTES = 60 * 14   # 14h trading day (8:00-22:00) -- matches predictors.py's preset tables.
+
+
+def derive_premium_curve(portfolio_dir: Path, underlying_price_series: pd.Series,
+                         leverage_bins=(1, 2, 3, 4, 5, 7, 10)) -> pd.DataFrame:
+    """
+    Empirical, leverage-bucketed KO-certificate issuer-premium curve from scraped portfolio snapshots.
+
+    For every ``"...Scraped Certificate Set...csv"`` file in ``portfolio_dir`` (the
+    ``filemgmt.file_title`` naming convention -- ``"YYYY-MM-DD HH_MM_SS <title>.csv"``; the
+    ``"Artificial"`` set from ``KOCertificateSet.initialise_products_from_leverage`` is skipped, it has
+    no real premium), loads the certificates via ``KOCertificateSet.load_from_csv`` and reads off each
+    certificate's leverage and relative premium (``risk_premium / price``) AT the scrape timestamp
+    parsed from the filename (nearest-prior lookup via ``Series.asof``, since the underlying price
+    series need not carry the exact scrape instant).
+
+    Caveat (§5b -- the reason this function exists instead of a bid/ask lookup): the roadmap originally
+    wanted real bid/ask spreads from these CSVs. They are not present -- only ``risk_premium``, the
+    issuer's constant absolute markup over intrinsic value. That IS a real, paid-once holding cost
+    (entry premium is not recovered at exit or knock-out), which is why it is used here as the
+    leverage-scaling cost component -- but it is NOT the bid-ask spread; true-spread scraping is a
+    deliberate follow-up (§7), not built here.
+
+    Parameters
+    ----------
+    portfolio_dir : Path
+        Directory to glob (``data/portfolios/`` in production).
+    underlying_price_series : pd.Series
+        Index-scaled underlying price series (same scale as the certificates' stored base prices) --
+        e.g. ``data_manager.non_etf_env_interp_prices``, exactly as ``workflow.py`` loads it for the
+        same ``KOCertificateSet.load_from_csv`` call. Must cover, by EXACT label, every certificate's
+        ``date_base_price_tuple``/``date_base_price_tuple2`` anchor dates (``KOCertificate.
+        base_price_series`` looks these up via ``date_index.get_loc``, which requires an exact match),
+        and must extend at least up to each file's scrape timestamp for the ``asof`` price/leverage
+        lookup.
+    leverage_bins : tuple of float, default (1, 2, 3, 4, 5, 7, 10)
+        Bucket edges for ``pd.cut`` (right-closed, e.g. ``(1, 2]``).
+
+    Returns
+    -------
+    pd.DataFrame
+        One row per leverage bucket (including empty ones, so thin buckets stay visible to the
+        operator): columns ``leverage_bucket`` (``pd.Interval``), ``n``, ``median_rel_premium``,
+        ``mean_rel_premium``, ``p90_rel_premium``. If no files match or no points survive the filters,
+        returns a zero-row frame with the same columns.
+
+    Notes
+    -----
+    Per-certificate filters (§5c.3), applied before bucketing: knocked-out certificates (``leverage ==
+    0``, per ``KOCertificate.leverage_series``'s ``is_ko_series`` zeroing) and ``rel_premium >
+    0.10`` (bad-scrape guard) are dropped. The median is the curve ``premium_for_leverage`` reads
+    downstream -- scrapes contain outliers, and premium is expected to *increase* with leverage
+    (roughly constant in absolute terms while price shrinks as leverage grows).
+    """
+    portfolio_dir = Path(portfolio_dir)
+    underlying_price_series = underlying_price_series.sort_index()
+    columns = ['leverage_bucket', 'n', 'median_rel_premium', 'mean_rel_premium', 'p90_rel_premium']
+
+    records = []
+    for file in sorted(portfolio_dir.glob("*Scraped Certificate Set*.csv")):
+        if "Artificial" in file.name:
+            continue
+        try:
+            scrape_ts = pd.Timestamp(datetime.strptime(file.name[:19], '%Y-%m-%d %H_%M_%S'))
+        except ValueError:
+            print(f"Warning: {file.name!r} does not match the filemgmt.file_title timestamp "
+                 f"convention -- skipping.")
+            continue
+
+        from src.pipeline.financial_products import KOCertificateSet   # import-light (§ module docstring)
+        try:
+            cert_set = KOCertificateSet.load_from_csv(str(file),
+                                                      underlying_price_series=underlying_price_series)
+        except Exception as e:
+            print(f"Warning: could not load {file.name!r}: {e!r} -- skipping.")
+            continue
+
+        for product in cert_set.ko_certificates:
+            try:
+                price = product.price_series.asof(scrape_ts)
+                leverage = product.leverage_series.asof(scrape_ts)
+            except Exception as e:
+                print(f"Warning: {file.name!r} isin={product.isin!r}: {e!r} -- skipping certificate.")
+                continue
+            if price is None or leverage is None or pd.isna(price) or pd.isna(leverage):
+                continue
+            if leverage == 0:                                      # KO breached (§5c.3)
+                continue
+            rel_premium = product.risk_premium / price
+            if rel_premium > _PREMIUM_OUTLIER_GUARD:                # bad-scrape guard (§5c.3)
+                continue
+            records.append({'leverage': float(leverage), 'rel_premium': float(rel_premium)})
+
+    if not records:
+        return pd.DataFrame(columns=columns)
+
+    points = pd.DataFrame.from_records(records)
+    points['leverage_bucket'] = pd.cut(points['leverage'], bins=leverage_bins)
+    grouped = points.groupby('leverage_bucket', observed=False)['rel_premium']
+    curve = grouped.agg(n='count', median_rel_premium='median', mean_rel_premium='mean',
+                        p90_rel_premium=lambda s: s.quantile(0.90)).reset_index()
+    return curve[columns]
+
+
+def premium_for_leverage(curve: pd.DataFrame, L: float) -> float:
+    """
+    Bucket-median relative premium for leverage ``L``, falling back to the nearest populated bucket.
+
+    §5c.5: the live portfolio is concentrated at low leverage, so high-leverage buckets may be thin or
+    empty; rather than returning NaN (which would silently zero out the cost term downstream), fall back
+    to the closest bucket (by interval midpoint) that has at least one point.
+
+    Parameters
+    ----------
+    curve : pd.DataFrame or None
+        Output of ``derive_premium_curve``. ``None`` or empty returns ``0.0`` -- the explicit "no
+        premium data available" case, under which the caller's cost model degrades to commission +
+        financing + KO only.
+    L : float
+        Leverage to look up.
+
+    Returns
+    -------
+    float
+        Relative premium (fraction of certificate price), or ``0.0`` if no bucket has any data.
+    """
+    if curve is None or curve.empty:
+        return 0.0
+    populated = curve[(curve['n'] > 0) & curve['median_rel_premium'].notna()]
+    if populated.empty:
+        return 0.0
+    for _, row in populated.iterrows():
+        if L in row['leverage_bucket']:
+            return float(row['median_rel_premium'])
+    mids = populated['leverage_bucket'].apply(lambda iv: iv.mid)
+    nearest = (mids - L).abs().idxmin()
+    return float(populated.loc[nearest, 'median_rel_premium'])
+
+
+def _business_days_per_step(preset_type: str) -> float:
+    """
+    Business days spanned by ONE forecast-horizon column, from a preset/candidate name's category.
+
+    Looks up the category letter's ``sampling_rate_minutes`` from ``predictors.STAGE_B_CATEGORY_FRAME``
+    (imported lazily, § module docstring) rather than duplicating the constant, and divides by
+    ``_BUSINESS_DAY_MINUTES``. Keyed on the leading category letter alone (constant within a category
+    regardless of RW/FH), which lets one lookup serve both legacy preset labels (``'c1'``, ``'d3'``, ...)
+    and Stage C candidate names (``'c_b2_winner'``, ``'d3_incumbent'``, ...) -- both start with their
+    category letter.
+    """
+    if not preset_type:
+        raise ValueError("preset_type must be a non-empty string starting with 'b', 'c', or 'd'.")
+    from src.pipeline.predictors import STAGE_B_CATEGORY_FRAME
+    category = preset_type.strip().lower()[0]
+    if category not in STAGE_B_CATEGORY_FRAME:
+        raise ValueError(f"preset_type {preset_type!r} must start with one of "
+                         f"{sorted(STAGE_B_CATEGORY_FRAME)} (the category letter); got {category!r}.")
+    sampling_rate_minutes, _ = STAGE_B_CATEGORY_FRAME[category]
+    return sampling_rate_minutes / _BUSINESS_DAY_MINUTES
+
+
+def _ko_touch_probability(L: float, h: float, daily_sigma: float) -> float:
+    """
+    Reflection-principle touch probability (§5e): P(driftless random walk touches ``-1/L`` within ``h``
+    days) = ``2 * Phi(-(1/L) / (daily_sigma * sqrt(h)))``.
+
+    A KO certificate at leverage ``L`` is knocked out when the underlying touches the base price -- a
+    drawdown of ``1/L`` from entry (exactly, at zero premium: ``L = U / price ~= U / ((U-B)) => distance
+    = (U-B)/U = 1/L``). This proxy only needs the driftless-random-walk + reflection-principle
+    assumption; it is not a pricing model.
+
+    Returns 0.0 for degenerate inputs (``L <= 0``, ``h <= 0``, or ``daily_sigma <= 0`` -- the last is
+    also the documented "no volatility assumed => no knock-out risk priced" escape hatch).
+
+    Sanity anchors (pinned in tests/test_evaluation.py): ``P_KO(1, h)`` ~= 0 for any reasonable ``h``
+    (100% buffer to the base price); ``P_KO(5, 42)`` at ``daily_sigma=0.01`` ~= 0.002 (small for c-preset
+    horizons, material only for d3's ~6-week horizon at higher leverage).
+    """
+    if L is None or L <= 0 or h <= 0 or daily_sigma is None or daily_sigma <= 0:
+        return 0.0
+    z = -(1.0 / L) / (daily_sigma * np.sqrt(h))
+    return float(2.0 * _norm.cdf(z))
+
+
+def evaluate_signal_after_costs(predictions: np.ndarray, targets: np.ndarray,
+                                preset_type: str,
+                                leverage_categories=(1., 2., 3., 4., 5.),
+                                premium_curve: pd.DataFrame = None,
+                                daily_sigma: float = None,
+                                commission_rate: float = 0.001,
+                                financing_rate_pa: float = 0.03,
+                                ) -> pd.DataFrame:
+    """
+    Per-trade P&L simulation in ratio space, scored against the break-even hit rate (§5d-§5f).
+
+    All quantities are per unit stake, ratio space (post Phase 1: ``targets[:, -1]`` is the realised
+    end-of-horizon ratio, ``predictions[:, -1]`` the predicted one). Per sample ``i`` and leverage ``L``::
+
+        u_i     = targets[i, -1] - 1                     # realised underlying return over the horizon
+        s_i     = sign(predictions[i, -1] - 1)            # signal direction (s_i == 0 samples are
+                                                          #  excluded from every direction, incl. pooled)
+        gross_i = clip(L * s_i * u_i, min=-1.0)           # leveraged return; floored at -100% (the KO
+                                                          #  structure caps loss at the stake -- losses
+                                                          #  beyond that are priced separately below)
+        net_i   = gross_i - round_trip_cost(L) - ko_cost(L)
+
+    with ``round_trip_cost(L) = 2*commission_rate + premium_for_leverage(curve, L) +
+    financing_rate_pa*(L-1)*h/365`` and ``ko_cost(L) = P_KO(L, h)`` (§5e -- knock-out is total loss of
+    stake, so the touch probability doubles as the cost in ratio units).
+
+    Financing term derivation (grounded, not hand-waved -- §5d): the issuer raises the base price by
+    ``financing_rate_pa`` p.a. (``KOCertificate.enforce_base_price_increase_per_annum``, the
+    ``abs_increase_pa=.03`` production call in workflow.py), so the certificate loses ``dB * ratio`` of
+    value per unit time; relative to the certificate price ``(U-B)*ratio`` with ``B = U*(1-1/L)``, that
+    is ``financing_rate_pa*(L-1)/365`` per day.
+
+    ``h`` -- the holding horizon -- is ``predictions.shape[1]`` (the forecast-horizon column count)
+    converted to business days via the preset/candidate's category cadence (see
+    ``_business_days_per_step``: c-category steps are 1 business day each, d-category 5, b-category
+    1/14). Per §5d this is used directly as "days" in both the financing and KO terms (the roadmap's own
+    accepted simplification -- business-day count instead of calendar-day count; the term is small at
+    these horizons either way).
+
+    ``daily_sigma`` caveat: §5e's derivation assumes a caller with access to the underlying price series
+    ("std of daily log returns over the trailing 60 trading days of the c-series"), but this function's
+    normative signature (deliberately, per the agenda) takes no price series -- only predictions/targets.
+    When ``daily_sigma`` is ``None`` this function therefore falls back to a per-business-day sigma
+    implied by ``targets`` itself: the flattened step-to-step log return across every sample and step
+    (same log-step convention as ``realized_vol_target``), rescaled from per-step to per-business-day via
+    the category cadence (variance scales with time under the random-walk assumption ``_ko_touch_
+    probability`` already uses). This is a conservative, self-contained proxy -- callers that have a
+    fold-appropriate trailing realised vol (the walk-forward harness does) should pass it explicitly.
+
+    Parameters
+    ----------
+    predictions, targets : np.ndarray
+        Ratio-space, shape ``(N, forecast_horizon)``. Only the final column is used (the resolved,
+        final-step move -- Phase 1's convention throughout this module).
+    preset_type : str
+        A legacy preset label (``'b1'`` ... ``'d3'``) or a Stage C candidate name (``'c_b2_winner'``,
+        ...) -- only its leading category letter is used (see ``_business_days_per_step``).
+    leverage_categories : tuple of float, default (1., 2., 3., 4., 5.)
+        Leverage values to simulate a round trip at.
+    premium_curve : pd.DataFrame, optional
+        Output of ``derive_premium_curve``. ``None`` => zero premium cost (documented caveat).
+    daily_sigma : float, optional
+        Trailing realised daily (business-day) volatility of log returns. ``None`` => the ``targets``-
+        implied fallback above.
+    commission_rate : float, default 0.001
+        Matches ``RLTradingEnv``'s convention exactly (buy at ``price*(1+commission_rate)``, sell at
+        ``price*(1-commission_rate)`` -- rl_environments.py); round trip is ``2*commission_rate``.
+    financing_rate_pa : float, default 0.03
+        Matches the production ``enforce_base_price_increase_per_annum(abs_increase_pa=.03)`` call.
+
+    Returns
+    -------
+    pd.DataFrame
+        One row per (leverage, direction in {'long', 'short', 'pooled'}) -- ``leverage_categories`` rows
+        times 3. Columns: ``preset, L, direction, n_signals, p, W, Lo, spread_cost, financing_cost,
+        ko_prob, expected_net_per_trade, p_breakeven, edge, tradeable``. ``p`` is the leveraged hit rate
+        (``mean(gross_i > 0)`` -- leverage does not change sign, so this equals the directional hit
+        rate); ``W``/``Lo`` are win/loss magnitudes; ``p_breakeven = (Lo + C) / (W + Lo)`` with
+        ``C = spread_cost + financing_cost + ko_prob``; ``edge = p - p_breakeven``;
+        ``tradeable = edge > 0``. A direction with zero surviving signals (``n_signals == 0`` -- e.g. an
+        all-flat predictor) reports ``NaN`` for every derived metric and ``tradeable = False``, never a
+        division error. ``Lo == 0`` (no losing samples in the subset) is a legitimate, finite case:
+        ``p_breakeven`` reduces to ``C / W``.
+
+    Notes
+    -----
+    **Interpretation guard**: ``expected_net_per_trade`` here is per-signal-per-horizon and assumes ONE
+    round trip per signal at full stake; the live agent trades thresholds and partial positions, so this
+    is a *signal quality* metric, not a portfolio P&L forecast. Its job is exactly the roadmap's: "this
+    preset needs > p_breakeven hit rate to be worth trading after costs" -- compare against the
+    walk-forward ``hit_rate_mean``/``hit_rate_lower_bound`` per preset (``aggregate_folds``), which is
+    the single most decision-relevant table Phase 2 produces.
+    """
+    predictions = np.atleast_2d(np.asarray(predictions, dtype=float))
+    targets = np.atleast_2d(np.asarray(targets, dtype=float))
+    if predictions.shape != targets.shape:
+        raise ValueError(f"predictions {predictions.shape} and targets {targets.shape} must have the "
+                         f"same shape.")
+
+    business_days_per_step = _business_days_per_step(preset_type)
+    h = predictions.shape[1] * business_days_per_step
+
+    if daily_sigma is None:
+        # targets-implied fallback -- see the docstring caveat above.
+        step_log_returns = np.diff(np.log(np.clip(targets, 1e-6, None)), axis=1, prepend=0.0)
+        step_sigma = float(np.std(step_log_returns))
+        daily_sigma = step_sigma / np.sqrt(business_days_per_step) if business_days_per_step > 0 \
+            else step_sigma
+
+    u = targets[:, -1] - 1.0
+    s = np.sign(predictions[:, -1] - 1.0)
+
+    rows = []
+    for L in leverage_categories:
+        gross = np.clip(L * s * u, a_min=-1.0, a_max=None)
+        spread_cost = 2.0 * commission_rate + premium_for_leverage(premium_curve, L)
+        financing_cost = financing_rate_pa * (L - 1.0) * h / 365.0
+        ko_prob = _ko_touch_probability(L, h, daily_sigma)
+        round_trip_cost = spread_cost + financing_cost
+        total_cost = round_trip_cost + ko_prob * 1.0
+        net = gross - total_cost
+
+        for direction, mask in (('long', s > 0), ('short', s < 0), ('pooled', s != 0)):
+            n_signals = int(mask.sum())
+            if n_signals == 0:
+                p = w = lo = expected_net = p_breakeven = edge = np.nan
+                tradeable = False
+            else:
+                g = gross[mask]
+                win, loss = g > 0, g <= 0
+                p = float(win.mean())
+                w = float(g[win].mean()) if win.any() else np.nan
+                lo = float(-g[loss].mean()) if loss.any() else 0.0   # Lo=0 (no losses) is finite, §5f.3
+                expected_net = float(net[mask].mean())
+                denom = w + lo
+                if not np.isnan(denom) and denom != 0:
+                    p_breakeven = float((lo + total_cost) / denom)
+                    edge = p - p_breakeven
+                    tradeable = bool(edge > 0)
+                else:
+                    p_breakeven = edge = np.nan
+                    tradeable = False
+
+            rows.append({
+                'preset': preset_type, 'L': L, 'direction': direction, 'n_signals': n_signals,
+                'p': p, 'W': w, 'Lo': lo, 'spread_cost': spread_cost,
+                'financing_cost': financing_cost, 'ko_prob': ko_prob,
+                'expected_net_per_trade': expected_net, 'p_breakeven': p_breakeven,
+                'edge': edge, 'tradeable': tradeable,
+            })
+
+    return pd.DataFrame(rows, columns=['preset', 'L', 'direction', 'n_signals', 'p', 'W', 'Lo',
+                                       'spread_cost', 'financing_cost', 'ko_prob',
+                                       'expected_net_per_trade', 'p_breakeven', 'edge', 'tradeable'])
+
+
+def transaction_cost_report(fold_results_per_preset: dict, **kwargs) -> pd.DataFrame:
+    """
+    Convenience driver: runs ``evaluate_signal_after_costs`` on walk-forward fold predictions per preset.
+
+    Parameters
+    ----------
+    fold_results_per_preset : dict
+        ``{preset_label: [FoldResult, ...]}`` -- e.g. one list of ``walk_forward_validate`` results per
+        Stage C candidate or legacy preset. Each preset's fold predictions/targets are concatenated
+        across folds (more OOS samples across regimes, per §5a) before the per-trade simulation.
+    **kwargs
+        Forwarded to ``evaluate_signal_after_costs`` (``leverage_categories``, ``premium_curve``,
+        ``daily_sigma``, ``commission_rate``, ``financing_rate_pa``).
+
+    Returns
+    -------
+    pd.DataFrame
+        The concatenated per-(preset, L, direction) report across all presets. Also printed in full
+        (§5f: "the quarterly operator may paste the summary into the chat manually" -- no chatbot wiring
+        here, no cron). Presets whose folds carry no ``predictions_val``/``targets_val`` (the optional,
+        default-``None`` ``FoldResult`` fields) are skipped with a warning rather than crashing the
+        whole report.
+    """
+    reports = []
+    for preset, fold_results in fold_results_per_preset.items():
+        usable = [fr for fr in fold_results
+                 if getattr(fr, 'predictions_val', None) is not None
+                 and getattr(fr, 'targets_val', None) is not None]
+        if not usable:
+            print(f"Warning: preset {preset!r} has no fold predictions_val/targets_val available -- "
+                 f"skipping.")
+            continue
+        predictions = np.concatenate([np.atleast_2d(fr.predictions_val) for fr in usable], axis=0)
+        targets = np.concatenate([np.atleast_2d(fr.targets_val) for fr in usable], axis=0)
+        reports.append(evaluate_signal_after_costs(predictions, targets, preset_type=preset, **kwargs))
+
+    report = pd.concat(reports, ignore_index=True) if reports else pd.DataFrame()
+    with pd.option_context('display.max_rows', None, 'display.width', 160):
+        print(report.to_string(index=False))
+    return report
