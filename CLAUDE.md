@@ -25,6 +25,9 @@ python src/workflow.py
 
 # Development: use Jupyter notebooks in notebooks/
 jupyter notebook
+
+# Dashboard (read-only, localhost-only, independent of the two processes above):
+streamlit run src/dashboard/app.py --server.address=127.0.0.1
 ```
 
 ## Architecture
@@ -63,6 +66,7 @@ The system has a pipeline architecture orchestrated by `src/workflow.py`:
 - `data/interpolated_prices_dax/` — Resampled price data at various intervals
 - `data/portfolios/` — Certificate portfolio CSVs
 - `output/` — Backtest result plots and RL training logs
+- `src/dashboard/` — Read-only, localhost-only Streamlit ops dashboard (Stage B/C sweep leaderboards, backtest leaderboard, portfolio snapshot, prediction plot gallery, model checkpoint inventory). Reads files off disk only; not wired into `workflow.py`'s process pair.
 
 ## Conventions
 

@@ -25,3 +25,4 @@ dependencies:
       - alpha_vantage
       - flask
       - python-dotenv
+      - streamlit
