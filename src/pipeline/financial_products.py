@@ -1112,11 +1112,19 @@ class KOCertificateSet:
                 risk_premium_alg = ask_price - intrinsic_value_alg
 
             # --- §4.3.2 plausibility check ---
+            # risk_premium_alg = ask_price - intrinsic_value_alg is a difference of two terms of
+            # similar magnitude (real premiums are ~0.1-0.7% of price, per PHASE2_IMPLEMENTATION_
+            # AGENDA.md's spot checks) -- a small staleness/precision error in `underlying_price`
+            # gets amplified into a large relative error (even a sign flip) in this residual, while
+            # leaving it well inside a loose "<= ask_price" bound. Found live this session: 2/5
+            # real ISINs cross-checked against Stammdaten had a sign-flipped algebraic risk_premium
+            # that this bound did not catch. Tightened to the same 5% tolerance already used for
+            # the subscription_ratio cross-check (§4.4), rather than the full price.
             plausible = (
                 subscription_ratio_alg is not None and np.isfinite(subscription_ratio_alg)
                 and 1e-6 <= subscription_ratio_alg <= 100
                 and risk_premium_alg is not None and np.isfinite(risk_premium_alg)
-                and (ask_price is None or abs(risk_premium_alg) <= ask_price)
+                and (ask_price is None or abs(risk_premium_alg) <= subscription_ratio_tolerance * ask_price)
             )
 
             stammdaten_result = None
