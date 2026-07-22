@@ -69,6 +69,76 @@ class TradeImplementor:
         self.action_log[today] = {"isin": isin, "amount": amount, "action": action, "completed": False}
 
 
+def _compute_daily_step_dates(price_series: pd.Series, daily_prediction_hours) -> [str]:
+    """
+    Compute the per-(day, prediction-hour) date-string sequence underlying a daily step schedule.
+
+    Extracted verbatim (no behavioural change) from `RLTradingEnv.step_dates_list`'s body
+    (previously inlined in that property) so it can be shared between the property itself and
+    `compute_daily_step_timestamps` below, without duplicating the grouping/trimming logic.
+
+    Parameters
+    ----------
+    price_series : pd.Series
+        Datetime-indexed price series to derive per-day step dates from.
+    daily_prediction_hours : set of int
+        Distinct prediction hours stepped through for every day in `price_series`.
+
+    Returns
+    -------
+    list of str
+        One `"{year}-{month}-{day}"` entry per (day, prediction hour) combination, with the final
+        day's entries dropped if that day lacks data up to the maximum prediction hour.
+    """
+    grouped = price_series.groupby(
+        by=[price_series.index.year, price_series.index.month, price_series.index.day]).min()
+
+    # multiple entries for each distinct prediction hour:
+    step_dates_list = [f"{year}-{month}-{day}" for (year, month, day), pred_hour in
+                       product(grouped.index, daily_prediction_hours)]
+
+    # if last date doesn't have entries until highest daily_prediction_hour, remove last day from list:
+    if price_series[step_dates_list[-1]].index.hour.max() < np.max(list(daily_prediction_hours)).item():
+        step_dates_list = step_dates_list[:-(len(daily_prediction_hours))]
+    return step_dates_list
+
+
+def compute_daily_step_timestamps(price_series: pd.Series, daily_prediction_hours) -> [pd.Timestamp]:
+    """
+    Compute the per-trading-day timestamp sequence for a price series and set of prediction hours.
+
+    Extracted verbatim (no behavioural change) from `RLTradingEnv.step_dates_list`/
+    `step_timestamp_list`'s combined logic, so `RLTradingEnv` and any external, price-history-holding
+    agent (e.g. `MovingAverageAgent`, `rl_agents.py`) derive an IDENTICAL per-trading-day timestamp
+    sequence from the same (price_series, daily_prediction_hours) inputs -- by construction, not by
+    two independently-written loops that happen to agree today and could silently drift later.
+
+    Parameters
+    ----------
+    price_series : pd.Series
+        Datetime-indexed price series to step through.
+    daily_prediction_hours : set of int
+        Distinct prediction hours stepped through for every day in `price_series`.
+
+    Returns
+    -------
+    list of pd.Timestamp or None
+        One entry per (day, prediction hour) combination. `None` at spots where no price data
+        exists for that exact timestamp.
+    """
+    step_dates_list = _compute_daily_step_dates(price_series, daily_prediction_hours)
+
+    temp_list = []
+    # iterate over all pred_hour step_dates combinations
+    for step_date, pred_hour in product(step_dates_list, daily_prediction_hours):
+        time_str = f"{step_date} {f'0{pred_hour}' if pred_hour < 10 else pred_hour}"
+        try:  # if no data is present for that timestamp-str
+            temp_list.append(price_series[time_str].iloc[0:1].index.item())
+        except:  # nan for empty spots
+            temp_list.append(None)
+    return temp_list
+
+
 class RLTradingEnv(gym.Env):
     """
     A reinforcement learning environment for trading using structured price data and predictive signals.
@@ -774,32 +844,14 @@ class RLTradingEnv(gym.Env):
     def step_dates_list(self) -> [str]:
         """ Dates for each day in the price series at each distinct prediction hour. """
         if self._step_dates_list is None:
-            grouped = self.price_series.groupby(
-                by=[self.price_series.index.year, self.price_series.index.month, self.price_series.index.day]).min()
-
-            # multiple entries for each distinct prediction hour:
-            self._step_dates_list = [f"{year}-{month}-{day}" for (year, month, day), pred_hour in
-                                     product(grouped.index, self.daily_prediction_hours)]
-
-            # if last date doesn't have entries until highest daily_prediction_hour, remove last day from list:
-            if self.price_series[self.step_dates_list[-1]].index.hour.max() < np.max(
-                    list(self.daily_prediction_hours)).item():
-                self._step_dates_list = self.step_dates_list[:-(len(self.daily_prediction_hours))]
+            self._step_dates_list = _compute_daily_step_dates(self.price_series, self.daily_prediction_hours)
         return self._step_dates_list
 
     @property
     def step_timestamp_list(self) -> [pd.Timestamp]:
         """ Timestamps for each day in the price series at each distinct prediction hour. Has nan values for spots without data. """
         if self._step_timestamp_list is None:
-            temp_list = []
-            # iterate over all pred_hour step_dates combinations
-            for step_date, pred_hour in product(self.step_dates_list, self.daily_prediction_hours):
-                time_str = f"{step_date} {f'0{pred_hour}' if pred_hour < 10 else pred_hour}"
-                try:  # if no data is present for that timestamp-str
-                    temp_list.append(self.price_series[time_str].iloc[0:1].index.item())
-                except:  # nan for empty spots
-                    temp_list.append(None)
-            self._step_timestamp_list = temp_list
+            self._step_timestamp_list = compute_daily_step_timestamps(self.price_series, self.daily_prediction_hours)
         return self._step_timestamp_list
 
     @property
