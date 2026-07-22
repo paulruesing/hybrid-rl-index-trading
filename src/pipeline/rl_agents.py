@@ -1,5 +1,7 @@
-from typing import Literal
+from pathlib import Path
+from typing import Literal, Union
 import numpy as np
+import pandas as pd
 
 
 class MultiProductAgent:
@@ -261,3 +263,302 @@ class MultiProductAgent:
         return self.get_decision(potential_estimates=potential_estimates, tendency_estimates=tendency_estimates,
                                  cash=cash,
                                  holding=holding), np.nan  # return NaN at second pos because commonly DQN agents return also next state
+
+
+class MovingAverageAgent:
+    """
+    Technical moving-average-crossover baseline agent, directly comparable to `MultiProductAgent`.
+
+    Built by **composition**, not subclassing: it holds a private `MultiProductAgent` instance purely
+    to reuse its production threshold-to-action table (`lower_thresholds`/`actions`/`get_decision`) --
+    guaranteeing bit-for-bit the same action-space encoding as the ML-based agent it is meant to be
+    benchmarked against, rather than a parallel reimplementation that could drift. It never calls the
+    inner agent's `predict()` (that method's horizon-rescaling is real-predictor-specific and doesn't
+    apply to an already-scaled moving-average signal) -- only `get_decision` directly.
+
+    Unlike `MultiProductAgent`, this agent needs its own, independent access to price history and to
+    "what day it is" (the observation vector `RLTradingEnv` hands to `predict()` carries neither). It
+    derives its own per-trading-day timestamp sequence via `rl_environments.compute_daily_step_timestamps`
+    -- the exact same helper `RLTradingEnv` uses internally -- so its sequence is, by construction,
+    identical to the paired environment's own `step_timestamp_list` whenever both are built from the
+    same (price_series, daily_prediction_hour) inputs. Lock-step with the environment is then
+    established via an explicit `align_to()` handshake (called by the comparison driver immediately
+    after `env.reset()`, using `env.current_step_timestamp` as the anchor) rather than by assuming a
+    shared starting index -- a private, independently-incrementing step counter would silently desync
+    from the environment the first time `step_timestamp_list` skips a gap (a `None` entry; see
+    `rl_environments.py`'s `current_step_timestamp` property and `RLTradingEnv.step`).
+    """
+
+    def __init__(self,
+                 price_series: pd.Series = None,
+                 price_csv_path: Union[str, Path] = None,
+                 price_column: str = 'close',
+                 date_column: str = 'date',
+                 daily_prediction_hour: int = 16,
+                 short_window_days: int = 20,
+                 long_window_days: int = 60,
+                 n_moving_averages: Literal[2, 3] = 2,
+                 mid_window_days: int = None,
+                 signal_scale: float = 1.0,
+                 n_leverage_categories: int = 5,
+                 include_open_leverage_category: bool = False,
+                 abs_potential_threshold_steps: (float, float, float) = (.0025, .0075, .015),
+                 potential_treshold_horizon_days: int = 90,
+                 ):
+        """
+        Initialize a MovingAverageAgent instance.
+
+        Parameters
+        ----------
+        price_series : pd.Series, optional
+            Datetime-indexed price series this agent computes its own crossover signal from. Either
+            this or `price_csv_path` must be provided. Should be the SAME price series (or an
+            identical one) as the paired environment's, for a fair comparison (agenda §4.3).
+        price_csv_path : Union[str, Path], optional
+            Path to a CSV file containing price data, used if `price_series` is not provided directly.
+        price_column : str, default 'close'
+            Column name to read as price, if loading from `price_csv_path`.
+        date_column : str, default 'date'
+            Column name to read as the datetime index, if loading from `price_csv_path`.
+        daily_prediction_hour : int, default 16
+            Hour of day this agent "predicts" at -- must match the paired environment's anchor
+            predictor's own `daily_prediction_hour` for the two per-day timestamp sequences to agree.
+        short_window_days : int, default 20
+            Length (in trading days) of the short moving-average window.
+        long_window_days : int, default 60
+            Length (in trading days) of the long moving-average window (and hence of the trailing
+            price window this agent slices per prediction).
+        n_moving_averages : {2, 3}, default 2
+            Whether to use a plain short/long crossover (2) or an additional mid_window_days leg (3).
+        mid_window_days : int, optional
+            Required iff `n_moving_averages == 3`. Length (in trading days) of the mid window.
+        signal_scale : float, default 1.0
+            Multiplier calibrating the raw crossover gap into
+            `potential_treshold_horizon_days`-return units, matching what `get_decision` expects.
+        n_leverage_categories : int, default 5
+            Passed straight through to the private, action-space-only `MultiProductAgent` instance.
+        include_open_leverage_category : bool, default False
+            Passed straight through to the private, action-space-only `MultiProductAgent` instance.
+        abs_potential_threshold_steps : tuple of float, default (.0025, .0075, .015)
+            Passed straight through to the private, action-space-only `MultiProductAgent` instance.
+        potential_treshold_horizon_days : int, default 90
+            Passed straight through to the private, action-space-only `MultiProductAgent` instance.
+
+        Raises
+        ------
+        ValueError
+            If neither `price_series` nor `price_csv_path` is provided, if `n_moving_averages == 3`
+            without `mid_window_days`, or if the window lengths aren't strictly increasing.
+        """
+        if price_series is None and price_csv_path is None:
+            raise ValueError("Either price_series or price_csv_path must be provided.")
+
+        if price_series is None:
+            price_file = pd.read_csv(price_csv_path).dropna(axis=0)
+            price_file[date_column] = pd.to_datetime(price_file[date_column])
+            price_series = price_file.set_index(date_column)[price_column].astype(float)
+
+        # clean and sort (mirrors KOCertificate's own de-duplication approach, financial_products.py):
+        price_series = price_series[~price_series.index.duplicated(keep='first')].sort_index()
+        self.price_series = price_series
+
+        if n_moving_averages not in (2, 3):
+            raise ValueError("n_moving_averages must be 2 or 3.")
+        if n_moving_averages == 3 and mid_window_days is None:
+            raise ValueError("mid_window_days is required when n_moving_averages == 3.")
+        if n_moving_averages == 3 and not (short_window_days < mid_window_days < long_window_days):
+            raise ValueError("Windows must satisfy short_window_days < mid_window_days < long_window_days.")
+        if n_moving_averages == 2 and not (short_window_days < long_window_days):
+            raise ValueError("Windows must satisfy short_window_days < long_window_days.")
+
+        self.daily_prediction_hour = daily_prediction_hour
+        self.short_window_days = short_window_days
+        self.long_window_days = long_window_days
+        self.n_moving_averages = n_moving_averages
+        self.mid_window_days = mid_window_days
+        self.signal_scale = signal_scale
+
+        # private, action-space-only agent: constructed purely to reuse its lower_thresholds/actions/
+        # get_decision (the exact production threshold-to-action table) -- its own predict() is never
+        # called (observation_types/observation_horizons_minute below are dummies, only read by
+        # MultiProductAgent.__init__'s own validation, never exercised through predict()).
+        self._threshold_agent = MultiProductAgent(
+            observation_types=['potential'], observation_horizons_minute=[1],
+            n_leverage_categories=n_leverage_categories,
+            include_open_leverage_category=include_open_leverage_category,
+            abs_potential_threshold_steps=abs_potential_threshold_steps,
+            potential_treshold_horizon_days=potential_treshold_horizon_days,
+        )
+
+        # deferred import to avoid a circular import at module-load time (rl_environments.py imports
+        # MultiProductAgent from this module at its own top level; importing rl_environments back at
+        # THIS module's top level would deadlock the import graph either way round). By construction-
+        # time (i.e. here, inside __init__, not at module scope), both modules are always either fully
+        # loaded already or in the process of being loaded by a caller that will finish loading this
+        # module first -- either way this local import resolves cleanly.
+        from src.pipeline.rl_environments import compute_daily_step_timestamps
+        self._step_timestamp_list = compute_daily_step_timestamps(self.price_series, {daily_prediction_hour})
+
+        # one price observation per trading day (at daily_prediction_hour), keyed by timestamp --
+        # this IS the "trailing N-day window" this agent's *_window_days parameters refer to. Reusing
+        # the same per-day timestamp sequence used for alignment guarantees the two never disagree
+        # about what a "day" is.
+        valid_timestamps = [ts for ts in self._step_timestamp_list if ts is not None]
+        self._daily_price_series = self.price_series.loc[valid_timestamps]
+
+        self._step_ind = None  # unset until align_to() is called by the comparison driver
+
+    def align_to(self, start_timestamp: pd.Timestamp) -> None:
+        """
+        Align this agent's internal step cursor to the paired environment's current timestamp.
+
+        Locates `start_timestamp` in `self._step_timestamp_list` and sets the internal cursor there.
+        This is what actually guarantees lock-step with the environment -- not a shared starting
+        INDEX (the two agents' own "window ready" starting points can differ arbitrarily; only the
+        calendar timestamp at each step must match). Called by the comparison driver immediately after
+        `env.reset()`, using `env.current_step_timestamp` as the anchor.
+
+        Parameters
+        ----------
+        start_timestamp : pd.Timestamp
+            The environment's current step timestamp (`env.current_step_timestamp`) to align to.
+
+        Raises
+        ------
+        ValueError
+            If `start_timestamp` is not found in this agent's own timestamp sequence -- signals a
+            misconfiguration (e.g. mismatched price_series or daily_prediction_hour between this
+            agent and the paired environment), not silently tolerated.
+        """
+        self._step_ind = self._step_timestamp_list.index(start_timestamp)
+
+    def _compute_signal(self, today: pd.Timestamp) -> float:
+        """
+        Compute the moving-average crossover signal for the trailing window ending at `today`.
+
+        Parameters
+        ----------
+        today : pd.Timestamp
+            The trading day (present in `self._daily_price_series`) to compute the signal for.
+
+        Returns
+        -------
+        float
+            Crossover signal in `potential_treshold_horizon_days`-return units (matching what
+            `get_decision` expects).
+        """
+        pos = self._daily_price_series.index.get_loc(today)
+        window = self._daily_price_series.iloc[pos - self.long_window_days + 1: pos + 1]
+        if len(window) < self.long_window_days:
+            raise ValueError(
+                f"Not enough trailing daily history ({len(window)} available) for "
+                f"long_window_days={self.long_window_days} at {today}.")
+
+        short_ma = window.iloc[-self.short_window_days:].mean()
+        long_ma = window.mean()  # window itself is long_window_days long
+
+        if self.n_moving_averages == 2:
+            signal = self.signal_scale * (short_ma - long_ma) / long_ma
+        else:  # n_moving_averages == 3: average the (short, mid) and (mid, long) gap signals.
+            # documented extension point (agenda §3.4) -- not the primary benchmark arm.
+            mid_ma = window.iloc[-self.mid_window_days:].mean()
+            signal = self.signal_scale * .5 * (((short_ma - mid_ma) / mid_ma) + ((mid_ma - long_ma) / long_ma))
+
+        return float(signal)
+
+    def predict(self, observation: np.ndarray) -> (int, float):
+        """
+        Compute the action to take based on the current observation.
+
+        Extracts cash/holding from the last two entries of `observation` (mirroring
+        `MultiProductAgent.predict`'s own parsing -- `current_observation`'s shape is
+        `[...potentials..., cash, holding]` regardless of which agent consumes it), computes this
+        agent's own crossover-derived signal from its private price window, and delegates to
+        `get_decision` directly (bypassing `MultiProductAgent.predict`'s horizon-rescaling, which is
+        real-predictor-specific and does not apply to this already-scaled signal).
+
+        Parameters
+        ----------
+        observation : np.ndarray
+            A vector of features as handed out by `RLTradingEnv.current_observation` (potentials,
+            cash, holding). This agent reads only the last two entries; the potentials are ignored.
+
+        Returns
+        -------
+        tuple of (int, float)
+            Action index and NaN placeholder, matching `MultiProductAgent.predict`'s return
+            convention (for interchangeability with `RLTradingEnv.run_env_backtest`).
+
+        Raises
+        ------
+        RuntimeError
+            If `align_to()` has not been called yet (no defined "today" to compute a signal for).
+        """
+        if self._step_ind is None:
+            raise RuntimeError("MovingAverageAgent.predict() called before align_to() -- the comparison "
+                              "driver must call align_to(env.current_step_timestamp) right after "
+                              "env.reset(), before the first predict() call (agenda §3.3).")
+
+        cash = observation[-2]
+        holding = observation[-1]
+
+        today = self._step_timestamp_list[self._step_ind]
+        signal = self._compute_signal(today)
+        action = self._threshold_agent.get_decision(potential_estimates=[signal], tendency_estimates=None,
+                                                    cash=cash, holding=holding)
+
+        # advance own cursor exactly like RLTradingEnv.current_step_timestamp does (rl_environments.py):
+        # a plain +=1, then skip any None entries (spots with no data for that day/hour combination).
+        self._step_ind += 1
+        while self._step_ind < len(self._step_timestamp_list) and self._step_timestamp_list[self._step_ind] is None:
+            self._step_ind += 1
+
+        return action, np.nan
+
+    def __call__(self, observation: np.ndarray):
+        """
+        Make the agent callable, mirroring `MultiProductAgent.__call__`.
+
+        Parameters
+        ----------
+        observation : np.ndarray
+            Observation vector as handed out by `RLTradingEnv.current_observation`.
+
+        Returns
+        -------
+        tuple of (int, float)
+            The selected action and a placeholder (NaN) for compatibility with DQN agents.
+        """
+        return self.predict(observation)
+
+    @property
+    def lower_thresholds(self) -> np.ndarray:
+        """ np.ndarray : Delegates to the private threshold agent's lower_thresholds (agenda §3.2). """
+        return self._threshold_agent.lower_thresholds
+
+    @property
+    def actions(self) -> np.ndarray:
+        """ np.ndarray : Delegates to the private threshold agent's actions (agenda §3.2). """
+        return self._threshold_agent.actions
+
+    def describe(self) -> str:
+        """
+        Describe this agent's moving-average configuration and delegated threshold-action mapping.
+
+        Returns
+        -------
+        str
+            Human-readable summary.
+        """
+        windows = f"short={self.short_window_days}d, long={self.long_window_days}d"
+        if self.n_moving_averages == 3:
+            windows += f", mid={self.mid_window_days}d"
+        intro_str = (f"------------------- MovingAverageAgent Instance -------------------\n\n"
+                    f"Crossover windows ({windows}), signal_scale={self.signal_scale}\n\n")
+        return intro_str + self._threshold_agent.describe()
+
+    def __repr__(self) -> str:
+        return self.describe()
+
+    def __str__(self) -> str:
+        return self.describe()
