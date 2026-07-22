@@ -2608,18 +2608,31 @@ class ReplayPredictor:
         Raises
         ------
         ValueError
-            If input_values.index[-1] has no stitched prediction (before coverage_start -- the
-            walk-forward burn-in period -- or after coverage_end -- the tail-truncation gap).
-            Deliberately the same exception type RLTradingEnv.get_predictor_input raises for
+            If input_values.index[-1] is before coverage_start (the walk-forward burn-in period) or
+            after coverage_end (the tail-truncation gap) -- i.e. outside the stitched series' range
+            entirely. Deliberately the same exception type RLTradingEnv.get_predictor_input raises for
             rolling-window infeasibility, so the same try/except pattern handles both uniformly.
+
+        Notes
+        -----
+        Lookup is as-of (last known value at or before `today`), NOT an exact-date match. This matters
+        for the d-category presets (weekly-cadence val samples, agenda §1.9's table): RLTradingEnv
+        steps DAILY regardless of a predictor's own category cadence (a real LSTMPredictor's rolling
+        window re-slices off `self.price_series` at any "today", refreshing daily even though its
+        *training* series was weekly-sampled) -- discovered live, this session, when an exact-match
+        lookup silently dropped a d-category ReplayPredictor from the ensemble on ~80% of daily steps
+        (only the weekly val dates matched exactly), desyncing the ensemble's observation length. As-of
+        lookup replays "the most recently walk-forward-retrained fold's own stance, held until the next
+        fold's validation sample supersedes it" -- the closest available reconstruction given
+        walk_forward_validate discards each fold's trained model after scoring it (only
+        predictions_val/dates_val survive), not a full re-inference at every calendar day.
         """
         today = pd.Timestamp(input_values.index[-1])
-        try:
-            ratio = self._potential_series.loc[today] + 1.0
-        except KeyError:
+        if today < self.coverage_start or today > self.coverage_end:
             raise ValueError(
                 f"ReplayPredictor {self.name!r}: no stitched walk-forward prediction for {today} "
                 f"(coverage: {self.coverage_start} to {self.coverage_end}).")
+        ratio = self._potential_series.asof(today) + 1.0
         reference_price = float(input_values.iloc[-1])
         final_price = reference_price * ratio
         # ONLY the final element is ever read by compute_predicted_potentials (prices.iloc[-1]) --
