@@ -2558,6 +2558,16 @@ class PredictorManager:
     forecast horizon size, and preset_type (e.g., B1, C2) from the file title when adding predictors.
     """
 
+    # Plausibility ceiling for a checkpoint's validation hit rate (2026-07-22 finding): this project's
+    # own literature calibration (DIRECTION_SIGNAL_INVESTIGATION.md) puts the honest ceiling for
+    # price-only next-step direction prediction at ~0.53-0.70 ValHR; anything above is a red flag for
+    # leakage, not skill. Found live via a checkpoint directory (working_dir_pred_manager) that had
+    # been pruned of 95 pre-Phase-1-leakage-fix checkpoints (ValHR 0.85-1.00) getting silently
+    # repopulated by iCloud Drive sync restoring a stale cloud copy -- directory hygiene alone is not
+    # durable in an iCloud-synced repo, so this check exists to make checkpoint loading itself robust
+    # to that regardless of what ends up sitting in the directory.
+    IMPLAUSIBLE_VAL_HR_THRESHOLD = 0.75
+
     def __init__(self, data_manager: StockPriceDataManager = None, initialisation_dir: Path = None, **initialisation_kwargs):
         """
         Initializes the PredictorManager with an optional data manager.
@@ -2641,6 +2651,17 @@ class PredictorManager:
 
         # Extract training hit rate and validation hit rate
         train_hr, val_hr = self._extract_hit_rates(file_name)
+
+        # Defensive skip: a checkpoint with an implausibly high validation hit rate is a leakage/
+        # contamination red flag, not a genuinely skilled model (see IMPLAUSIBLE_VAL_HR_THRESHOLD's
+        # docstring for the incident that motivated this). Skip rather than silently let it dominate
+        # any downstream ranking/backtest -- directory hygiene (e.g. pruning old artifacts) is not a
+        # durable substitute for this check in an iCloud-synced repo.
+        if val_hr is not None and val_hr > self.IMPLAUSIBLE_VAL_HR_THRESHOLD:
+            print(f"Skipping {file_name}: ValHR {val_hr:.4f} exceeds the "
+                 f"{self.IMPLAUSIBLE_VAL_HR_THRESHOLD} plausibility ceiling (likely leakage-era "
+                 f"checkpoint, not genuine skill).")
+            return
 
         # Extract rolling window size and forecast horizon size from the file name
         sr_minutes, rw_size, fh_size = self._extract_sr_rw_fh(file_name)
