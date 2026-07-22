@@ -313,6 +313,9 @@ class FoldResult:
     predictions_val: 'np.ndarray' = field(repr=False, default=None)
     targets_val: 'np.ndarray' = field(repr=False, default=None)
     reference_prices_val: 'np.ndarray' = field(repr=False, default=None)
+    dates_val: 'np.ndarray' = field(repr=False, default=None)  # per-sample as-of date
+                                                                 # (X_dates_val[:, -1]),
+                                                                 # WALKFORWARD_RETRAIN_BENCHMARK_AGENDA.md §1.3
 
 
 def _across_std(values) -> float:
@@ -663,7 +666,8 @@ def walk_forward_validate(config: dict,
             n_epochs_ran=int(predictor.n_train_epochs), best_epoch=int(predictor.best_epoch),
             runtime_s=time.perf_counter() - t0,
             predictions_val=predictions_val, targets_val=targets_val,
-            reference_prices_val=np.asarray(predictor.X_reference_prices_val, dtype=float))
+            reference_prices_val=np.asarray(predictor.X_reference_prices_val, dtype=float),
+            dates_val=np.asarray(predictor.X_dates_val[:, -1]))
 
     results = []
     intended_val_starts, intended_val_ends = [], []
