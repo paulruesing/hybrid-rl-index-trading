@@ -3,6 +3,7 @@ import src.utils.file_management as filemgmt
 
 from typing import Union
 import time
+import re
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
@@ -11,9 +12,302 @@ from selenium.webdriver.support.select import Select
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.common.exceptions import ElementClickInterceptedException
 
+from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
+
 from pathlib import Path
+import numpy as np
 import pandas as pd
 
+###################### PLAYWRIGHT SCRAPING FUNCTIONS (SCRAPER_MIGRATION_AGENDA.md) ######################
+# New functions live alongside the Selenium ones (see §2 of the agenda for why this is not a silent
+# in-place swap): fetch_stammdaten_from_deutsche_boerse is the secondary/fallback per-ISIN source,
+# fetch_ko_certificates_from_onvista is the primary bulk source.
+
+def fetch_stammdaten_from_deutsche_boerse(isin: str, timeout_ms: int = 8000) -> dict:
+    """
+    Secondary/optional per-ISIN source (live.deutsche-boerse.com Stammdaten tab,
+    SCRAPER_MIGRATION_AGENDA.md §1.2.2-3, §3.1).
+
+    Parameters
+    ----------
+    isin : str
+        The ISIN of the certificate to fetch Stammdaten for.
+    timeout_ms : int, optional
+        Timeout in milliseconds for the "total failure" navigation/tab-click points. Defaults to 8000.
+
+    Returns
+    -------
+    dict
+        ``{'risk_premium': float|None, 'subscription_ratio': float|None, 'base_price': float|None,
+        'issue_date': str|None}`` -- each key is independently ``None`` if that field's row/cell could
+        not be located or parsed. A missing ``Ausgabedatum`` must never block ``Basispreis`` (§4.5).
+
+    Raises
+    ------
+    RuntimeError
+        Only for TOTAL page failure: navigation timeout, or the "Stammdaten" tab button/table itself
+        not found/clickable/rendered -- a different failure mode than "found the page, one field's row
+        moved" (§4.3's fallback chain distinguishes the two).
+
+    Notes
+    -----
+    ``issue_date`` is returned as the raw string, deliberately NOT run through
+    ``str_to_float`` -- that function mangles date strings like ``'20.05.20'`` into ``200520.0``
+    by stripping dots as thousands separators (§1.2.3).
+    """
+    result = {'risk_premium': None, 'subscription_ratio': None, 'base_price': None, 'issue_date': None}
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page()
+        try:
+            try:
+                page.goto(f"https://live.deutsche-boerse.com/zertifikat/{isin.lower()}",
+                         wait_until="domcontentloaded", timeout=timeout_ms)
+            except PlaywrightTimeoutError as e:
+                raise RuntimeError(f"Stammdaten fetch for {isin}: page navigation timed out ({e})")
+
+            try:
+                page.get_by_role("button", name="Akzeptieren").click(timeout=3000)
+            except PlaywrightTimeoutError:
+                pass  # cookie banner didn't appear this time -- not an error
+
+            try:  # interstitial ad overlay, observed once, not reliably reproducible (§1.2.3)
+                page.locator('[data-test-id="interactive-frame"]').get_by_role("button", name="Close").click(timeout=2000)
+            except PlaywrightTimeoutError:
+                pass
+
+            try:
+                page.get_by_role("button", name="Stammdaten").click(timeout=timeout_ms)
+                # explicit condition wait (§3.3) replacing the illustrative page.wait_for_timeout(1500):
+                page.get_by_role("row").filter(has_text="Basispreis").first.wait_for(state="visible", timeout=5000)
+            except PlaywrightTimeoutError as e:
+                raise RuntimeError(
+                    f"Stammdaten fetch for {isin}: 'Stammdaten' tab not found/clickable, or its table "
+                    f"never rendered ({e})")
+
+            def _fetch_field(label: str, target_key: str, is_numeric: bool = True):
+                try:
+                    row = page.get_by_role("row").filter(has_text=label).first
+                    raw = row.get_by_role("cell").nth(1).inner_text(timeout=2000)
+                    result[target_key] = strconv.str_to_float(raw) if is_numeric else raw
+                except (PlaywrightTimeoutError, ValueError):
+                    pass  # this field's row moved/vanished -- leave None, do not touch the others
+
+            _fetch_field("Aufgeld absolut", "risk_premium")
+            _fetch_field("Bezugsverhältnis", "subscription_ratio")
+            _fetch_field("Basispreis", "base_price")
+            _fetch_field("Ausgabedatum", "issue_date", is_numeric=False)   # raw string, NOT str_to_float (§1.2.3)
+        finally:
+            browser.close()
+    return result
+
+
+# Confirmed onvista finder-table header order (SCRAPER_MIGRATION_AGENDA.md §1.2.4):
+# WKN, Basispreis, K.O.-Schwelle, Bewertungstag, Geld Kurs, Brief Kurs, Hebel (Brief), Spread,
+# Merkmale, Emittent, Info, Einstellungen.
+# Column positions are re-derived from the header row at scrape time (never hardcoded), so a future
+# column reorder is *detected* (missing key in the map, field degrades to NaN) rather than silently
+# mis-mapped (§3.2).
+_ONVISTA_COLUMN_SPECS = [
+    ('wkn', ('WKN',), False),
+    ('base_price', ('Basispreis',), True),
+    ('ko_threshold', ('K.O.-Schwelle', 'KO-Schwelle'), True),
+    ('valuation_date', ('Bewertungstag',), False),
+    ('bid_price', ('Geld Kurs', 'Geld'), True),
+    ('ask_price', ('Brief Kurs', 'Brief'), True),
+    ('leverage', ('Hebel',), True),
+    ('spread_pct', ('Spread',), True),
+    ('features_raw', ('Merkmale',), False),
+    ('issuer', ('Emittent',), False),
+]
+_ONVISTA_ISIN_RE = re.compile(r'DE000[A-Z0-9]{6}[0-9]')
+
+
+def _map_onvista_header_columns(header_row) -> dict:
+    """
+    Reads the finder table's header row and returns ``{column_name: cell_index}``, matching each
+    expected column by substring against the header's own text rather than a hardcoded position.
+    Tries ``role="cell"`` first (matching the data-row extraction pattern), falls back to
+    ``role="columnheader"`` -- confirmed live that the header row's cells are plain ``<th>``
+    elements exposing an *implicit* ARIA ``columnheader`` role (no explicit ``role`` attribute), so
+    a CSS attribute-selector fallback would silently find nothing; ``get_by_role`` resolves the
+    implicit role correctly and must be used instead.
+    """
+    header_cells = header_row.get_by_role("cell")
+    if header_cells.count() == 0:
+        header_cells = header_row.get_by_role("columnheader")
+    n_header_cells = header_cells.count()
+    header_texts = []
+    for i in range(n_header_cells):
+        try:
+            header_texts.append(header_cells.nth(i).inner_text(timeout=1000))
+        except PlaywrightTimeoutError:
+            header_texts.append("")
+
+    column_index_map = {}
+    for col_name, match_substrings, _ in _ONVISTA_COLUMN_SPECS:
+        for i, text in enumerate(header_texts):
+            if any(sub in text for sub in match_substrings):
+                column_index_map[col_name] = i
+                break
+    return column_index_map
+
+
+def fetch_ko_certificates_from_onvista(underlying_name: str = "DAX",
+                                       directions: tuple = ("long", "short"),
+                                       timeout_ms: int = 15000) -> pd.DataFrame:
+    """
+    Bulk primary source (SCRAPER_MIGRATION_AGENDA.md §1.2.4, §3.2): scrapes onvista's KO-certificate
+    finder table for the given underlying. One page load for the default (long) view; if 'short' is
+    requested, additionally clicks the Short filter (``aria-label="Short,false,false"``) and
+    re-scrapes -- NOT independently confirmed to correctly re-render the table (§9.2 smoke test), so
+    this function raises if a subsequent direction's recovered ISIN set is identical to the
+    immediately preceding direction's (i.e. the toggle looks like a no-op), rather than silently
+    returning a zero-short-products / duplicated-long-products result.
+
+    Parameters
+    ----------
+    underlying_name : str, optional
+        Name of the underlying as it appears in onvista's URL scheme. Defaults to "DAX".
+    directions : tuple, optional
+        Which directions to scrape, in order. Defaults to ``("long", "short")``.
+    timeout_ms : int, optional
+        Timeout in milliseconds for the page-navigation total-failure point. Defaults to 15000.
+
+    Returns
+    -------
+    pd.DataFrame
+        One row per certificate x per requested direction, columns: ``isin, wkn, direction
+        ('long'/'short'), base_price, ko_threshold, valuation_date, bid_price, ask_price, leverage,
+        spread_pct, issuer, features_raw, scrape_timestamp``. Per-field extraction is independently
+        try/except-guarded -- a broken column must not drop the row (§4.5); missing fields are NaN.
+        Ad/non-product rows (no ISIN recoverable from the row's href) are filtered out, not raised on.
+
+    Raises
+    ------
+    RuntimeError
+        If the table itself (role="row" locator) cannot be found at all for a direction (total
+        page-structure failure), or if the Short-filter toggle appears to be a no-op (§9.2).
+    """
+    rows_out = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page()
+        try:
+            try:
+                page.goto(f"https://www.onvista.de/derivate/Knock-Outs/Knock-Outs-auf-{underlying_name}",
+                         wait_until="domcontentloaded", timeout=timeout_ms)
+            except PlaywrightTimeoutError as e:
+                raise RuntimeError(f"onvista finder table: page navigation timed out ({e})")
+
+            try:  # cookie consent lives inside an iframe on THIS page (§1.2.4) -- different pattern than the Stammdaten fetcher
+                page.locator('iframe[title="Iframe title"]').content_frame.get_by_role(
+                    "button", name="Akzeptieren").click(timeout=3000)
+            except (PlaywrightTimeoutError, AttributeError):
+                pass
+
+            # explicit condition wait: the finder table is client-rendered, so domcontentloaded alone
+            # does not guarantee it is present yet -- wait for at least one row before ever evaluating
+            # "no rows found" as a total-failure condition:
+            try:
+                page.get_by_role("row").first.wait_for(state="visible", timeout=timeout_ms)
+            except PlaywrightTimeoutError as e:
+                raise RuntimeError(f"onvista finder table: no rows ever appeared after page load ({e})")
+
+            # NOT documented in the agenda: a HubSpot marketing popup (role="dialog", containing an
+            # iframe with data-test-id="interactive-frame", same test-id pattern as §1.2.3's
+            # deutsche-boerse interstitial) appears ~1s after load and covers the whole page with a
+            # click-intercepting overlay (#hs-interactives-modal-overlay) -- this blocks the Short
+            # filter click below if not dismissed first. Confirmed live this session; handle
+            # defensively, same as the deutsche-boerse interstitial.
+            try:
+                page.locator('[data-test-id="interactive-frame"]').content_frame.get_by_role(
+                    "button", name="Close").click(timeout=3000)
+            except (PlaywrightTimeoutError, AttributeError):
+                pass
+
+            previous_direction_name = None
+            previous_direction_isins = None
+            for direction in directions:
+                if direction == "short":
+                    prior_row_count = page.get_by_role("row").count()
+                    # the HubSpot popup above can (re-)appear during the preceding direction's scrape
+                    # (observed live: it re-covers the page again after the first dismissal, likely a
+                    # retriggered/looping widget) and would otherwise block this click -- retry the
+                    # same defensive dismissal immediately before clicking:
+                    try:
+                        page.locator('[data-test-id="interactive-frame"]').content_frame.get_by_role(
+                            "button", name="Close").click(timeout=2000)
+                    except (PlaywrightTimeoutError, AttributeError):
+                        pass
+                    page.get_by_label("Short,false,false").click(timeout=5000)   # §9.2: verify this actually re-renders
+                    # explicit condition wait (§3.3) replacing the illustrative page.wait_for_timeout(1000):
+                    # poll the row count for a change instead of a fixed delay
+                    deadline = time.time() + 5.0
+                    while time.time() < deadline and page.get_by_role("row").count() == prior_row_count:
+                        page.wait_for_timeout(250)
+
+                table_rows = page.get_by_role("row")   # total-failure point if this locator finds nothing at all
+                n = table_rows.count()
+                if n == 0:
+                    raise RuntimeError(f"onvista finder table: no rows found for direction={direction}")
+
+                # (re-)derive the column mapping from the header row every direction pass, since the
+                # Short toggle re-renders the table and could, in principle, change its structure too:
+                column_index_map = _map_onvista_header_columns(table_rows.nth(0))
+
+                direction_isins = set()
+                for i in range(1, n):  # row 0 is the header row
+                    row = table_rows.nth(i)
+                    try:
+                        href = row.locator("a").first.get_attribute("href", timeout=1000) or ""
+                        isin_match = _ONVISTA_ISIN_RE.search(href)
+                        if isin_match is None: continue   # ad row / non-product row, not a product
+                        isin = isin_match.group(0)
+                    except PlaywrightTimeoutError:
+                        continue  # can't even get an ISIN -> not a usable row, skip (does not raise)
+
+                    record = {'isin': isin, 'direction': direction, 'scrape_timestamp': pd.Timestamp.now()}
+                    cells = row.get_by_role("cell")
+                    for col_name, _, is_numeric in _ONVISTA_COLUMN_SPECS:
+                        col_idx = column_index_map.get(col_name)
+                        if col_idx is None:
+                            record[col_name] = np.nan  # column not found in header this run -- degrade, don't crash (§4.5)
+                            continue
+                        try:
+                            raw = cells.nth(col_idx).inner_text(timeout=1000)
+                            # strconv.str_to_float only drops alphabetic characters, not '%' (which is
+                            # neither a letter nor part of its GER-format handling) -- 'Spread' is
+                            # rendered as e.g. '0,01 %', so it must be stripped here or every spread_pct
+                            # value silently comes back NaN via the except-guard below:
+                            record[col_name] = strconv.str_to_float(raw.replace('%', '')) if is_numeric else raw
+                        except (PlaywrightTimeoutError, ValueError):
+                            record[col_name] = np.nan   # this field alone is missing -- row still usable (§4.5)
+
+                    rows_out.append(record)
+                    direction_isins.add(isin)
+
+                # Short-toggle correctness self-check (§9.2, unconfirmed live behaviour): a genuinely
+                # re-rendered table must recover a materially different ISIN set from the direction
+                # that preceded it -- otherwise treat this half of the scrape as a total failure
+                # rather than silently double-counting long products as short.
+                if previous_direction_isins is not None and direction_isins == previous_direction_isins:
+                    raise RuntimeError(
+                        f"onvista finder table: direction={direction} recovered the exact same ISIN set as "
+                        f"direction={previous_direction_name} -- the Short-filter toggle appears to be a "
+                        f"no-op (§9.2 unconfirmed behaviour); treating this half of the scrape as a total "
+                        f"failure rather than silently double-counting products.")
+                previous_direction_name = direction
+                previous_direction_isins = direction_isins
+        finally:
+            browser.close()
+    return pd.DataFrame(rows_out)
+
+
+# DEPRECATED (SCRAPER_MIGRATION_AGENDA.md §2): superseded by Playwright's bundled/auto-managed
+# Chromium, which needs no equivalent driver-options object; scheduled for removal once the
+# Playwright path has run in production for >= 2 consecutive weeks without a fallback to this
+# function being needed.
 def get_driver_options(raw_download_dir: Union[Path, str] = None) -> webdriver.ChromeOptions:
     """
     Configures and returns ChromeDriver options, allowing customization for download directory, headless execution, and other browser settings.
@@ -47,6 +341,9 @@ def get_driver_options(raw_download_dir: Union[Path, str] = None) -> webdriver.C
     return chrome_options
 
 
+# DEPRECATED (SCRAPER_MIGRATION_AGENDA.md §2): superseded by fetch_stammdaten_from_deutsche_boerse;
+# scheduled for removal once the Playwright path has run in production for >= 2 consecutive weeks
+# without a fallback to this function being needed.
 def fetch_future_info_from_boerse_fra(isin: str, driver_executable_path: str):
     """
     Fetches and extracts details about a financial product from the Börse Frankfurt website using
@@ -230,6 +527,10 @@ def fetch_price_from_comdirect(raw_download_dir: Path,
     price_series = formatted_frame.set_index('datetime')['price']
     return price_series.sort_index()
 
+# DEPRECATED (SCRAPER_MIGRATION_AGENDA.md §2): superseded by Playwright's built-in auto-waiting
+# click behavior (locators retry/scroll-into-view automatically); still reused by the Wikifolio
+# functions (§3.4), so cannot be removed yet; scheduled for removal once the Playwright path has run
+# in production for >= 2 consecutive weeks without a fallback to this function being needed.
 def safe_click_element(driver: webdriver.Chrome, element):
     """
     Attempts to safely click on a web element by scrolling it into view and retrying up to three times
@@ -261,6 +562,11 @@ def safe_click_element(driver: webdriver.Chrome, element):
     # otherwise raise error:
     raise ElementClickInterceptedException("Failed to click element.")
 
+# DEPRECATED (SCRAPER_MIGRATION_AGENDA.md §2): superseded by Playwright's built-in locator/
+# auto-waiting API (no separate explicit-wait-then-locate step is needed); still reused by the
+# Wikifolio functions (§3.4), so cannot be removed yet; scheduled for removal once the Playwright
+# path has run in production for >= 2 consecutive weeks without a fallback to this function being
+# needed.
 def wait_for_then_locate_element(driver: webdriver.Chrome, xpath: str = None, id: str = None, timeout: int = 20):
     """
     Waits for an element to become present in the DOM and then locates it using either its

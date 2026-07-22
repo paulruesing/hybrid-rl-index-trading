@@ -25,3 +25,4 @@ dependencies:
       - alpha_vantage
       - flask
       - python-dotenv
+      - playwright        # also requires a one-time `python -m playwright install chromium`

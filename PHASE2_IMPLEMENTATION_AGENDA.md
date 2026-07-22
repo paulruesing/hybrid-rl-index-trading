@@ -291,7 +291,7 @@ Phase 1 §7's `train_fresh_predictors` bootstrap (run once after the normalisati
 
 ---
 
-## 3. Item 2.2 — Temporal (recency) loss weighting
+## 3. Item 2.2 — Loss design: temporal weighting, regularisation, and a directionally meaningful objective
 
 ### 3a. Decisions being encoded (from roadmap R5, verified)
 
@@ -375,6 +375,30 @@ Notes:
 2. Dataset: instantiate a c1 predictor with `recency_half_life_days=182.5` on a 365-day slice; assert `dataset_train[0]` is a 3-tuple, weights are monotonically ordered by `Y_dates_train[:, -1]` (newest ≈ largest), `weights.mean() ≈ 1.0`, and `max/min ≈ 4` (2 half-lives across the window after the gap trims the newest… note: the *train* block is the chronologically older ~60% of the window, so the realised max/min within train is nearer `exp(ln2·(train_span/182.5))` — compute from actual dates, don't hardcode 4).
 3. Training loop: one epoch with weighting on — no shape errors on either architecture (the Transformer's 3-tuple unpack is the likely typo site); validation epoch still runs 2-tuples.
 4. Regression: `recency_half_life_days=None` ⇒ `dataset_train[0]` is a 2-tuple and a short training run is bit-comparable in structure (same code path as pre-2.2).
+
+### 3f. Beyond recency — regularisation and a directionally meaningful objective
+
+**Motivating evidence (from the Phase 1 bootstrap run, not hypothetical):** across all 7 freshly-bootstrapped presets, validation loss barely beats the naive "no-change" baseline for b/c (0.2–1.3% better) and is **worse than naive for all three d-presets** (e.g. d3: model 16.70 vs naive 15.63), while validation hit-rate sits at a real, honest 54–69% — clearly above the 50% coin-flip. This is the textbook MSE-rewards-timidity pathology: squared error is minimised by predicting close to the unconditional mean (≈ no change), which looks identical, on the loss alone, to "the model learned nothing." Since the deployed agent (`MultiProductAgent`) acts on the **direction and magnitude of potential**, not on raw MSE, plain MSE is not a great proxy for what the model is actually being asked to produce. The recency weighting above (3a–3e) reweights *which* samples matter; it does not address *what property of the prediction* the loss rewards. Two independent, additive fixes, plus one higher-risk option to gate behind validation:
+
+1. **Directional-agreement auxiliary term.** In ratio space (reference = 1.0), add a hinge-style penalty that is zero when prediction and target agree in sign and grows when they don't, independent of magnitude accuracy. **Scale-corrected (Fable-flagged, see `STAGE_B_VALIDATION_AGENDA.md` §1b):** the raw ratio-space hinge is ~1e-4 in magnitude while the post-Phase-1 MSE (with `target_scale=100`) is ~0.2-17 — combining them at face value makes `lambda_dir` in the "0.1-1.0x MSE scale" range below meaningless (it would need to be ~1e4-1e6 to matter, defeating the point of a human-interpretable tunable). The penalty must get the same `target_scale` treatment as the MSE term:
+   ```python
+   def directional_penalty(predictions: torch.Tensor, targets: torch.Tensor, target_scale: float = 100.0) -> torch.Tensor:
+       # sign(pred - 1) should match sign(target - 1); penalise disagreement, ignore magnitude.
+       # scaled by target_scale**2 so it sits on the same numeric footing as the (scaled) MSE term.
+       return torch.mean(torch.relu(-(predictions - 1.0) * (targets - 1.0))) * (target_scale ** 2)
+   ```
+   Combine as `train_loss = RecencyWeightedMSELoss(...) + lambda_dir * directional_penalty(...)`. With the scaling fix, `lambda_dir` of order 0.1-1.0 now actually sits on the same footing as the MSE term, matching the original intent. Don't guess the exact value — tune it via the same honest walk-forward comparison as everything else, see below. This directly optimises the metric the agent consumes, rather than hoping MSE produces good direction as an emergent side-effect.
+
+2. **Weight decay** (the original audit's still-unimplemented recommendation). Add `weight_decay=1e-4` (modest starting point) to the `Adam` optimiser in `run_training` (`optim.Adam(self.nn_model.parameters(), lr=self.initial_lr, betas=(0.9, 0.98), eps=1e-9)`). Standard L2 regularisation on the weights, complements Phase 1.6's gradient clipping, doesn't interact with anything else in this section — cheapest of the three to add.
+
+3. **Difficulty-aware reweighting (optional, higher-risk, gate behind validation).** Ratio targets cluster tightly near 1.0, so the *many* small, low-information near-zero-move samples numerically dominate a plain mean-MSE loss, diluting gradient signal from the *few* larger, more tradeable moves. A focal-loss-style down-weight of "easy" samples (e.g. weight ∝ `|target − 1|^p` for small `p`) could refocus training on the moves that actually matter for P&L. Unlike recency weighting (which reweights by *when*, an input-independent fact), this reweights by the *target itself* — it can reward the model for chasing outliers/noise in large moves if not checked. **Do not ship this on a single honest split; gate it behind Stage C's walk-forward fold-variance check.**
+
+**Composition and ordering:** items 1 and 3 sit inside the loss function (compose with §3d's `RecencyWeightedMSELoss`); item 2 (weight decay) is set on the optimiser, independent of the loss. Validation/early-stopping/checkpointing stay on the plain unweighted `WeightedMSELoss` per the existing §3a decision — for a second reason beyond "comparability of best-epoch across runs": **the directional penalty is trivially zero for the naive prediction** (`sign(1−1) = 0` ⇒ `relu(0) = 0` always), so a validation metric that included it would make the naive baseline look artificially unbeatable on that term. Never include the directional penalty in anything compared against the naive-baseline diagnostic (Phase 1 §1.1's `naive_loss_val`/`naive_hit_rate_val`) — that comparison must stay on plain MSE + hit-rate to mean what it says.
+
+**Verification (3f), folds into the Stage-B sweep rather than being a separate pass:**
+1. Confirm `naive_loss_val`/`hit_rate_val` diagnostics (Phase 1 §1.1) remain computed on plain `WeightedMSELoss`, uncontaminated by `lambda_dir` or the difficulty weighting, regardless of what the *training* objective uses.
+2. Ablate on one preset where the naive-baseline problem was worst (d1 or d3): compare val hit-rate and val loss with/without the directional term and with/without weight decay, same fixed temporal split, before rolling out to all presets.
+3. Run this ablation as an additional axis of the Stage-B hyperparameter sweep (window/horizon/architecture-size), not a separate pass — both are answering "which honest-metric configuration is actually better," and Stage B already builds the comparison harness this needs.
 
 ---
 
