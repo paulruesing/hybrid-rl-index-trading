@@ -1,0 +1,43 @@
+{
+  "_harness_settings": {
+    "base_seed": 0,
+    "n_repeats_by_category": {
+      "c": 1,
+      "d": 1
+    },
+    "save_fold_predictions": true,
+    "walk_forward_overrides": {
+      "n_folds": 1
+    }
+  },
+  "_candidates": {
+    "c_h256_l4": {
+      "category": "c",
+      "role": "candidate",
+      "rolling_window_size": 90,
+      "forecast_horizon": 8,
+      "hidden_lstm_layer_size": 256,
+      "n_lstm_layers": 4,
+      "input_representation": "returns",
+      "dropout": 0.0,
+      "lambda_cls": 0.0,
+      "class_balanced": true,
+      "lambda_dir": 0.0,
+      "weight_decay": 0.0
+    },
+    "d_h256_l4": {
+      "category": "d",
+      "role": "candidate",
+      "rolling_window_size": 56,
+      "forecast_horizon": 6,
+      "hidden_lstm_layer_size": 256,
+      "n_lstm_layers": 4,
+      "input_representation": "returns",
+      "dropout": 0.0,
+      "lambda_cls": 0.0,
+      "class_balanced": true,
+      "lambda_dir": 0.0,
+      "weight_decay": 0.0
+    }
+  }
+}

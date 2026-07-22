@@ -3,6 +3,8 @@ private/
 input/
 data/interpolated_prices_dax/
 data/minutely_price_downloads/
+data/intraday_price_downloads_dax/
+data/intraday_tracking/
 output/prediction_plots/
 .claude/
 .idea/
