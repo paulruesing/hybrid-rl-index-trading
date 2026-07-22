@@ -309,3 +309,143 @@ Phase 4 (Architecture)
 
 Deferred: RL & reward shaping, fundamental/cyclical overlay
 ```
+
+---
+
+## Agent Benchmark Results — full-history synthetic-certificate run (2026-07-22)
+
+**Context.** `AGENT_BENCHMARK_AGENDA.md` designed a `weighting_scheme` axis on `MultiProductAgent`, a new
+`MovingAverageAgent` technical baseline, and a numeric decision gate (`evaluate_agent_benchmark_gate`)
+comparing the two. That agenda cites a prior "~321-day, 22/29-configs-identical, mean alpha
++0.043%/month" result at `RESEARCH_ROADMAP.md` L211-212 as the reason this benchmark exists — that
+specific entry could not be located in this file's actual history (`git log --all -- RESEARCH_ROADMAP.md`
+shows no such commit); it may have been produced by a session/branch that was never merged. This entry is
+the first dated agent-benchmark result actually recorded here, and stands on its own regardless.
+
+This pass added two "patience mechanisms" to reduce decision whipsaw without RL: `signal_smoothing_halflife_days`
+(EMA-smooths the resolved, already-averaged potential before threshold lookup) and `min_holding_days`
+(suppresses a long<->short reversal for N days/calls after the last entry) on both `MultiProductAgent`
+and `MovingAverageAgent`, plus a synthetic, full-history (2014-10-23 to 2025-10-01, ~11 years) certificate
+benchmark to escape the real scraped portfolio's ~321-day coverage window — far too short for the
+`MovingAverageAgent`'s slow (120-250 trading day) end to produce a statistically meaningful number of
+independent trend segments (the exact caveat `AGENT_BENCHMARK_AGENDA.md` §3.4 flagged).
+
+**Setup.** Full DAX price history interpolated locally (no network) from the existing raw daily download
+(`data/minutely_price_downloads/`) at 15-min/business-hours resolution (159,836 rows). A synthetic,
+in-memory `KOCertificateSet` was built via `KOCertificateSet(underlying_price_series=..., base_price_inference_timestamps=[...12 yearly generations...], n_products_per_direction=5, lowest_leverage=1.0, highest_leverage=5.0)`
+(120 certificates total) — **not** written to `data/portfolios/` (a research artifact only, kept clearly
+separate from the real `Scraped`/`Artificial` CSVs `workflow.py` reads). Leverage availability across the
+full window: 97.7%/86.4%/48.4%/31.5% for long >1x/2x/3x/4x, 100%/97.7%/90.5%/77.0% for short (lower at
+the highest leverage tiers, especially long, since the underlying grew ~2.3x over 11 years and older
+certificate generations drift out of range faster on the long side — `take_action`'s existing
+next-smaller-leverage fallback absorbs most of this). The 7 honest (2026-07-05, post-leakage-fix)
+predictor checkpoints were used, matching `AGENT_BENCHMARK_AGENDA.md` §1.7 exactly.
+
+**Honest limitation, stated plainly.** The synthetic certificates carry **zero issuer premium/spread**:
+`initialise_products_from_leverage` constructs each `KOCertificate` with `scrape_data_if_possible=False`
+and does not override `risk_premium` (default `0`) or `subscription_ratio` (default `1`) — confirmed by
+reading `KOCertificate.__init__`/`price_series`, which computes price as `intrinsic_value + risk_premium`
+with `risk_premium=0`. This answers "does the momentum/direction signal itself have legs over 11 years,"
+**not** "what would real trading costs have been" — real scraped certificates carry a time-varying,
+leverage-dependent premium this synthetic set does not. Both agents pay the same `commission_rate=0.001`
+env-level cost, so the ML-vs-MA *comparison* is fair; the absolute return numbers are not directly
+comparable to a real-cert backtest.
+
+**Two operational bugs found and fixed before the numbers below could be trusted** (both root-caused via
+direct instrumentation, not assumed):
+1. Every `MovingAverageAgent` config initially crashed with "Not enough trailing daily history (0
+   available)". Root cause: `ma_agent_parametrisation_loop`'s `env.reset()` → `init_start_step()` only
+   accounts for the **anchor predictor's** own rolling-window warm-up (`MovingAverageAgent` isn't itself
+   a registered predictor, so its `long_window_days` need is invisible to it). A small-window anchor let
+   the env start far too early in the 11-year series for a 60/120/250-day MA window to have any trailing
+   data. Fixed by anchoring on the `d3` checkpoint (largest available warm-up, 48 weeks = 240 trading
+   days), pushing the env's start to ~336 calendar days in, and capping `long_window_days` at 200 (margin
+   under d3's 240-day requirement). This is a real, reusable-elsewhere gap in the already-merged driver,
+   not something specific to this run — worth flagging for any future sweep with MA windows > ~230 days.
+2. The first `MultiProductAgent` sweep produced byte-identical results across all 16 configs
+   (`weighting_scheme`, smoothing, holding all varied; results didn't). Verified this is **not** a wiring
+   bug: constructing two agents with `weighting_scheme='equal'` vs `'skill'` and an identical
+   `potential_estimates` vector gives different `_predictor_weights` and a different resolved
+   `avg_potential` (0.003024 vs 0.003231). Instrumenting the *real* backtest's per-step action sequence
+   directly (a `Counter` over all 2,615 trading-day steps) showed the agent picks **one single action for
+   the entire 11-year backtest**, because the 7 honest predictors' averaged potential is essentially
+   constant over time (per-predictor std/mean ratios of ~0.001-0.03, sampled quarterly across all 11
+   years) — a direct, far-longer-horizon re-confirmation of this project's own already-documented
+   "bias-only constant emitter" finding (§2.2 above / `DIRECTION_SIGNAL_INVESTIGATION.md` F1). The
+   originally-tested threshold tuples both happened to place that constant above their own top
+   threshold, pinning identical behaviour under both. Fixed by widening one grid arm to straddle the
+   constant's actual magnitude, so the results below show it landing in genuinely different (each
+   internally static) zones instead of masking the finding.
+
+**Grid actually run** (trimmed from a maximal design — a single-config timing probe measured ~30s/config
+for `MultiProductAgent`, dominated by predictor NN forward passes recomputed per grid point — to keep
+wall-clock time reasonable): `MultiProductAgent`, 16 configs (`abs_potential_threshold_steps` in
+`{(.0025,.0075,.015), (.02,.075,.35)}` × `weighting_scheme` in `{equal, skill}` ×
+`signal_smoothing_halflife_days` in `{None, 30}` × `min_holding_days` in `{0, 10}`); `MovingAverageAgent`,
+24 valid configs (`short_window_days` in `{10, 20}` × `long_window_days` in `{60, 120, 200}` ×
+`signal_smoothing_halflife_days` in `{None, 30}` × `min_holding_days` in `{0, 10}`).
+
+**Results.**
+- `MultiProductAgent`: the 8 configs at the tight threshold tuple all give mean alpha -0.82%/period,
+  Sharpe -0.015 (a real, if unprofitable, static max-leverage-long position held for all 11 years); the 8
+  configs at the wide threshold tuple all give mean alpha -0.83%/period, Sharpe **-inf** (a degenerate,
+  never-trading config — the constant lands in a sell-short "unwind" zone with nothing to unwind).
+  `weighting_scheme`/`signal_smoothing_halflife_days`/`min_holding_days` have **zero effect** on outcome
+  within either threshold tuple — confirmed correctly wired but inert, because there is no time-varying
+  signal for them to act on with this predictor pool.
+- `MovingAverageAgent`: genuine variation across all 24 configs, Sharpe ranging -0.140 to **+0.041**. Best
+  config (`short_window_days=10`, `long_window_days=200`, no smoothing, `min_holding_days=10`): mean alpha
+  **+0.13%/period**, Sharpe **+0.041** — modestly positive, but the best of 24 configs tried (a real
+  multiple-comparisons caveat), with many neighbouring configs negative. This should be read as
+  suggestive, not conclusive, of a small full-history momentum edge — not as a validated strategy.
+- **Gate verdict: `fail`.** ML best mean alpha (-0.82%) does not clear MA best mean alpha (+0.13%) by the
+  required 2x cross-config margin — it is worse, not just short of the margin (gap -0.95pp vs. required
+  +1.62pp). ML best Sharpe (-0.015) likewise fails to clear MA best Sharpe (+0.041) by the required margin
+  (gap -0.057 vs. required +0.125). Both conditions fail cleanly (not ambiguous).
+
+**Critical methodological caveat — read before drawing any conclusion from this result.** The 7
+checkpoints used here were **fine-tuned on a recent window only**, per this project's own two-stage
+training design (§2.1 above: pretrain on full history, then fine-tune on a recent window — up to ~18
+months for b/c-presets, up to 5 years for d-presets — `PHASE2_IMPLEMENTATION_AGENDA.md` §2.1). Stage C's
+real, fold-validated Dir AUC of ~0.58-0.60 for these presets (cited in `AGENT_BENCHMARK_AGENDA.md` §1.6)
+is a statement about their skill **in that recent-data regime**, not across the full 2014-2025 span this
+benchmark runs them over. Feeding an 11-year history to a model fine-tuned on its last ~1.5-5 years pushes
+most of that history far outside the distribution it was ever actually trained or validated on. This
+session's own "near-constant averaged potential over 11 years" finding (above) is **fully consistent with
+an out-of-distribution symptom** — a model reverting to something close to its bias/prior on inputs unlike
+anything in its fine-tuning window — and is not, by itself, proof that the underlying recent-regime skill
+Stage C measured is illusory.
+
+**Read this benchmark's result as:** *"these specific checkpoints, each fine-tuned on one recent vintage,
+do not generalize to the full 11-year span they were never trained or validated on"* — a real and useful
+finding about a real limitation of applying a fixed recent-vintage checkpoint far outside its own regime —
+**not** as *"the ML/predictor approach is worse than momentum in general"*, and **not** as contradicting
+or superseding the earlier, Stage-C-validated recent-regime Dir AUC result. Those are two different
+claims about two different regimes, and this pass only speaks to the second (full-history) one. The gate's
+literal "fail" verdict is accurate for the specific comparison run (a fixed recent-vintage `MultiProductAgent`
+ensemble vs. a `MovingAverageAgent` baseline, both over the full 2014-2025 window) — it should not be read
+as a verdict on the predictor approach's viability within its own native, recent-data regime, which remains
+whatever Stage C already found it to be.
+
+Consistent with, and now extending over the *full* 11-year history (not just a ~321-day window), the
+narrower, correctly-scoped finding: a fixed, recent-vintage predictor pool run far outside its fine-tuning
+window carries no usable directional edge over that longer span. The new patience mechanisms (EMA
+smoothing, min-holding-period) are implemented and verified correct in isolation, but cannot help a
+decision layer whose upstream signal doesn't move — regardless of whether that flatness is genuine
+lack-of-skill or an out-of-distribution artifact, the mechanism-level finding (correctly wired, inert here)
+holds either way. The `MovingAverageAgent` baseline's own best config is weakly positive but not put
+through the same scrutiny (cost-realism calibration, statistical significance across independent trend
+segments) a "pass" verdict would warrant.
+
+**Open questions before merge:** (1) whether to re-run with the full (untrimmed) grid now that both
+operational bugs are fixed, given the ~30s/config cost is now a known, bounded quantity; (2) whether the
+`ma_agent_parametrisation_loop` anchor-warm-up gap (bug 1 above) is worth a small, separate fix (e.g.
+letting the driver check `long_window_days` against the anchor's own warm-up and raise loudly if
+insufficient, rather than a config author having to discover it via a spray of `Not enough trailing daily
+history` exceptions) — left unfixed here since `AGENT_BENCHMARK_AGENDA.md`/this task's own non-goals
+scope this pass to reusing the existing driver, not redesigning it; (3) **flagged as a follow-up, not
+designed or started now**: whether re-running this same full-history MA-vs-ML comparison with predictors
+fine-tuned/rolled specifically *within* each historical era (a proper walk-forward-style full-history ML
+backtest matching each period's own model, rather than one fixed recent-vintage checkpoint applied
+uniformly across 11 years) would change the verdict — this is a materially larger undertaking (repeated
+fine-tuning across many historical windows) than this pass, and is left open rather than attempted here.
