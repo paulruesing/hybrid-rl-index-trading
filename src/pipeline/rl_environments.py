@@ -751,8 +751,14 @@ class RLTradingEnv(gym.Env):
         step_too_small = True
         while step_too_small:
             try:
-                # try to get predictor input:
-                _ = [self.get_predictor_input(predictor) for predictor in self.predictor_instances]
+                # try to get predictor input AND run predict() -- widened (backward-compatibly) so a
+                # ReplayPredictor's coverage gap (WALKFORWARD_RETRAIN_BENCHMARK_AGENDA.md §2.1's
+                # walk-forward burn-in period) is also skipped over during warm-up, exactly the way a
+                # real predictor's rolling-window infeasibility already is. For a real predictor this
+                # adds one extra live forward pass per warm-up step (negligible cost, already-loaded
+                # model) -- a harmless generalisation, not a behaviour change.
+                _ = [predictor.predict(self.get_predictor_input(predictor), dtype='numpy')
+                    for predictor in self.predictor_instances]
                 step_too_small = False  # if successful, step is sufficient
             except ValueError:  # if current step too small for rolling window view, increase by 1
                 self.current_step += 1
@@ -1013,12 +1019,22 @@ class RLTradingEnv(gym.Env):
         """
         pred_feature_target_dict = {}
         for predictor in self.predictor_instances:
+            # widened (backward-compatibly) to also catch a ValueError raised by predictor.predict()
+            # itself -- not just get_predictor_input -- so a ReplayPredictor's tail-truncation gap
+            # (WALKFORWARD_RETRAIN_BENCHMARK_AGENDA.md §4.2) is handled uniformly with rolling-window
+            # infeasibility. This must not be relied on as THE mechanism that handles the tail-
+            # truncation gap (it would silently shrink current_potential_estimates for one step,
+            # desyncing position-based predictor_weights/predictor_names) -- the real fix is the
+            # replay driver ending its backtest at min(coverage_end) across the ensemble, asserted
+            # before the run starts. A real LSTMPredictor.predict() never raises ValueError under
+            # normal operation, so this is a no-op for every existing real-predictor caller.
             try:
                 predictor_input = self.get_predictor_input(predictor, custom_timestamp=custom_timestamp)
+                prices, dates = predictor.predict(predictor_input, dtype='numpy')
             except ValueError:
-                continue  # happens if step is too low for rolling window
+                continue  # happens if step is too low for rolling window, or (ReplayPredictor only)
+                          # outside the stitched series' coverage range
 
-            prices, dates = predictor.predict(predictor_input, dtype='numpy')
             pred_feature_target_dict[predictor.name] = (predictor_input,
                                                         pd.Series(data=prices, index=dates))
         return pred_feature_target_dict
