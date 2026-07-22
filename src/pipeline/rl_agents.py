@@ -18,6 +18,10 @@ class MultiProductAgent:
                  include_open_leverage_category: bool = False,
                  abs_potential_threshold_steps: (float, float, float) = (.0025, .0075, .015),
                  potential_treshold_horizon_days: int = 90,
+                 weighting_scheme: Literal['equal', 'explicit', 'skill'] = 'equal',
+                 predictor_weights: [float] = None,
+                 predictor_names: [str] = None,
+                 predictor_skill_scores: dict = None,
                  ):
         """
         Initialize a MultiProductAgent instance.
@@ -44,6 +48,25 @@ class MultiProductAgent:
             Thresholds unit is expected return on investment over next 30 days.
         potential_treshold_horizon_days : int, default is 90
             Days corresponding to defined potential tresholds. Environment observations will be scaled to such.
+        weighting_scheme : {'equal', 'explicit', 'skill'}, default 'equal'
+            How `get_decision` averages `potential_estimates` across predictors.
+            - 'equal': plain, unweighted mean (byte-identical to the historical `np.mean` behaviour).
+            - 'explicit': weighted average using the caller-supplied `predictor_weights` vector.
+            - 'skill': weighted average using per-predictor weights resolved from
+              `predictor_skill_scores`, ordered according to `predictor_names`.
+        predictor_weights : list of float, optional
+            Required iff `weighting_scheme == 'explicit'`. Averaging weights, in the same order as
+            the 'potential'-typed entries of `observation_types`.
+        predictor_names : list of str, optional
+            Required iff `weighting_scheme == 'skill'`. Names of the predictors backing the
+            'potential'-typed entries of `observation_types`, in the same order -- used to look up
+            each predictor's weight in `predictor_skill_scores`. Must be unique (agenda §1.2: a
+            duplicate name would silently misalign weights against `potential_estimates`).
+        predictor_skill_scores : dict, optional
+            Required iff `weighting_scheme == 'skill'`. `{predictor_name: positive float}` mapping,
+            caller-resolved from whichever source it trusts (e.g. `PredictorManager`'s
+            `validation_hit_rate`, or a manually-verified Stage C Dir AUC mapping). Not resolved
+            inside this class -- `rl_agents.py` stays decoupled from `predictors.py`.
         """
         self.observation_types = observation_types
         self.observation_horizons_minute = observation_horizons_minute
@@ -80,6 +103,30 @@ class MultiProductAgent:
         self.lower_thresholds = np.concat(
             [[-np.inf], buy_short_thresholds, sell_long_thresholds, sell_short_thresholds, buy_long_thresholds])
         self.actions = np.concat([buy_short_actions, sell_long_actions, [0], sell_short_actions, buy_long_actions])
+
+        # initialise predictor weighting scheme:
+        self.weighting_scheme = weighting_scheme
+        if weighting_scheme == 'equal':
+            self._predictor_weights = None  # np.average(x, weights=None) == np.mean(x): byte-identical
+        elif weighting_scheme == 'explicit':
+            if predictor_weights is None:
+                raise ValueError("weighting_scheme='explicit' requires predictor_weights.")
+            self._predictor_weights = np.asarray(predictor_weights, dtype=float)
+        elif weighting_scheme == 'skill':
+            if predictor_names is None or predictor_skill_scores is None:
+                raise ValueError("weighting_scheme='skill' requires both predictor_names and predictor_skill_scores.")
+            if len(set(predictor_names)) != len(predictor_names):
+                raise ValueError("predictor_names must be unique -- a duplicate name would silently misalign "
+                                 "weights against potential_estimates (agenda §1.2).")
+            missing = [n for n in predictor_names if n not in predictor_skill_scores]
+            if missing:
+                raise ValueError(f"predictor_skill_scores missing entries for: {missing}")
+            raw = np.array([predictor_skill_scores[n] for n in predictor_names], dtype=float)
+            if not np.all(np.isfinite(raw)) or np.any(raw <= 0):
+                raise ValueError("predictor_skill_scores must be finite and strictly positive (they are averaging weights).")
+            self._predictor_weights = raw
+        else:
+            raise ValueError(f"Unknown weighting_scheme: {weighting_scheme}")
 
     def describe(self) -> str:
         """
@@ -159,8 +206,13 @@ class MultiProductAgent:
         int
             Encoded action index indicating the type and direction of trade.
         """
-        # average estimates: (todo: consider weighting here)
-        avg_potential = np.mean(potential_estimates)
+        # average estimates, weighted according to self.weighting_scheme (see __init__):
+        if self._predictor_weights is not None and len(potential_estimates) != len(self._predictor_weights):
+            raise ValueError(
+                f"potential_estimates has {len(potential_estimates)} entries but predictor_weights/"
+                f"predictor_names resolved to {len(self._predictor_weights)} -- ensemble composition changed "
+                f"without updating the weight vector (agenda §1.2/§2.3).")
+        avg_potential = np.average(potential_estimates, weights=self._predictor_weights)
         # weight by tendency:
         avg_tendency = np.mean(tendency_estimates) if tendency_estimates is not None and len(tendency_estimates) != 0 else 0
 
