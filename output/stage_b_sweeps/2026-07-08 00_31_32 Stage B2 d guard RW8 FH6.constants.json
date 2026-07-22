@@ -1,0 +1,53 @@
+{
+  "_harness_settings": {
+    "predictor_class": "LSTMPredictor",
+    "evaluate_hit_rate": true,
+    "n_train_epochs": 80,
+    "early_stopping_patience": 10,
+    "n_repeats": 5,
+    "base_seed": 0,
+    "record_naive_baseline": true,
+    "record_direction_diagnostics": true,
+    "evaluate_train_metrics": true
+  },
+  "_grid_axes": {
+    "rolling_window_size": [
+      "8"
+    ],
+    "forecast_horizon": [
+      "6"
+    ],
+    "input_representation": [
+      "returns"
+    ],
+    "lambda_cls": [
+      "0.0",
+      "4.0"
+    ],
+    "dropout": [
+      "0.0",
+      "0.3"
+    ],
+    "class_balanced": [
+      "True"
+    ],
+    "lambda_dir": [
+      "0.0"
+    ],
+    "weight_decay": [
+      "0.0"
+    ],
+    "hidden_lstm_layer_size": [
+      "64"
+    ],
+    "n_lstm_layers": [
+      "3"
+    ]
+  },
+  "_constants": {
+    "sampling_rate_minutes": 4200,
+    "daily_prediction_hour": 16,
+    "predict_before_daily_prediction_hour": true,
+    "price_series": "date\n2014-10-23 16:00:00    19.859246\n2014-10-30 16:00:00    20.091760\n2014-11-06 16:00:00    20.223222\n2014-11-13 16:00:00    20.124641\n2014-11-20 16:00:00    20.842466\n                         ...  "
+  }
+}

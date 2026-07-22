@@ -1,0 +1,27 @@
+{
+  "_harness_settings": {
+    "base_seed": 3,
+    "n_repeats_by_category": {
+      "d": 2
+    },
+    "save_fold_predictions": true,
+    "walk_forward_overrides": {}
+  },
+  "_candidates": {
+    "d_winner": {
+      "category": "d",
+      "role": "candidate",
+      "rolling_window_size": 56,
+      "forecast_horizon": 6,
+      "input_representation": "returns",
+      "dropout": 0.0,
+      "lambda_dir": 0.0,
+      "weight_decay": 0.0,
+      "lambda_cls": 0.0,
+      "class_balanced": true,
+      "hidden_lstm_layer_size": 64,
+      "n_lstm_layers": 3,
+      "use_volume_feature": false
+    }
+  }
+}

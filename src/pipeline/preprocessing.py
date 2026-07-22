@@ -12,6 +12,7 @@ from alpha_vantage.timeseries import TimeSeries
 
 import src.utils.file_management as filemgmt
 import src.pipeline.web_interaction as webinteraction
+from src.utils.function_decorators import retry_decorator
 
 
 class Normaliser():
@@ -135,6 +136,15 @@ class StockPriceDataManager:
         Tuple representing manual operating hours (start, end).
     custom_start_h_min_tuple : (int, int)
         Tuple representing custom operating start time (hour, minute).
+    intraday_download_dir : Path or None
+        Directory for the yfinance intraday archive (Phase 3.1). None disables the archive entirely
+        (downloaded_intraday_prices/b_real_intraday_prices/download_new_intraday_data all become
+        unusable; existing behaviour for every caller that omits this parameter is unaffected).
+    intraday_ticker : str
+        yfinance ticker used for the intraday archive, default '^GDAXI' (the true DAX index, not the
+        AlphaVantage ETF proxy used for the daily download).
+    intraday_duration_days : int
+        Rolling-window length (days) requested from yfinance on each intraday archive refresh.
 
     Properties
     ----------
@@ -164,6 +174,11 @@ class StockPriceDataManager:
         Interpolated prices for the c-predictor sampling rate.
     d_interp_prices : pd.Series
         Interpolated prices for the d-predictor sampling rate.
+    downloaded_intraday_prices : pd.Series
+        Most recent yfinance intraday archive series (Phase 3.1), XETRA-hours-filtered.
+    b_real_intraday_prices : pd.Series
+        Real (non-interpolated) hourly price series for b-category presets, sourced from the
+        yfinance intraday archive rather than time_interpolation_new_sampling_rate (Phase 3.1).
     downloaded_price_frame : pd.DataFrame
         Dataframe of the most recently downloaded price data.
     downloaded_prices : pd.Series
@@ -196,6 +211,10 @@ class StockPriceDataManager:
                  download_time_increment: str = "6h",  # for US downloads
                  manual_operating_h_tuple: (int, int) = (8, 22),
                  custom_start_h_min_tuple: (int, int) = (16, 0),
+
+                 intraday_download_dir: Path = None,        # NEW; None => intraday archive disabled (Phase 3.1)
+                 intraday_ticker: str = '^GDAXI',            # NEW; true DAX index (not the AlphaVantage ETF proxy)
+                 intraday_duration_days: int = 60,           # NEW; yfinance's own rolling-window ceiling
                  ):
         self.ticker_symbol = ticker_symbol
         self.scrape_url_comdirect = scrape_url_comdirect
@@ -216,11 +235,19 @@ class StockPriceDataManager:
         self.manual_operating_h_tuple = manual_operating_h_tuple
         self.custom_start_h_min_tuple = custom_start_h_min_tuple
 
+        # Phase 3.1 -- real yfinance intraday archive for b1/b2 training (PHASE3_1_INTRADAY_DATA_AGENDA.md §2.2):
+        self.intraday_download_dir = intraday_download_dir
+        self.intraday_ticker = intraday_ticker
+        self.intraday_duration_days = intraday_duration_days
+
         # placeholders for properties:
         self._non_etf_price_factor = None
 
         # not necesssary, reading out is enough:
         self._present_data_timerange = None
+
+        # read by workflow.py's log_intraday_download_result() after each update() call (agenda §6.2/§6.3):
+        self._last_intraday_update_result = None
 
     #### Amenable Properties ####
     @property
@@ -365,6 +392,114 @@ class StockPriceDataManager:
                                       file_title_keywords=[self.ticker_symbol, self.d_sampling_rate_str, 'volume']),
             date_column='date', price_column='volume')
 
+    ## Phase 3.1: real yfinance intraday archive (b-category training data source, see
+    ## PHASE3_1_INTRADAY_DATA_AGENDA.md §2-§3). Entirely additive; a/c/d and the existing
+    ## (a/b/c/d)_interp_prices properties above are untouched.
+    @property
+    def downloaded_intraday_prices(self) -> pd.Series:
+        """
+        Most recent yfinance intraday archive series (self.intraday_ticker, hourly, XETRA-hours-only).
+
+        Raises
+        ------
+        ValueError
+            Via most_recent_file, if intraday_download_dir is empty/has no archive file yet -- callers
+            (b_real_intraday_prices, PredictorManager._resolve_price_series) must handle this
+            explicitly, not assume a file exists.
+        """
+        # ensure the directory exists so an as-yet-empty archive raises ValueError (handled by callers),
+        # not FileNotFoundError (which most_recent_file would otherwise raise for a missing directory):
+        self.intraday_download_dir.mkdir(parents=True, exist_ok=True)
+        frame = pd.read_csv(
+            filemgmt.most_recent_file(self.intraday_download_dir, suffix_to_consider=".csv",
+                                      file_title_keywords=[self.intraday_ticker]))
+        frame['Datetime'] = pd.to_datetime(frame['Datetime'])
+        frame = frame.set_index('Datetime').sort_index()
+        series = frame[self.price_column.capitalize()].dropna()   # yfinance columns are capitalised (Open/High/Low/Close)
+        series.name = self.price_column; series.index.name = 'date'
+        return series
+
+    def download_new_intraday_data(self):
+        """
+        Refreshes the intraday archive: fetches yfinance's current rolling window
+        (self.intraday_duration_days, default 60d, per yfinance's own rolling-window ceiling),
+        concatenates against the existing archive file (if any), de-duplicates (keep='last' --
+        deliberately the opposite of downloaded_prices' keep='first', since yfinance may revise the
+        most recent, possibly-still-forming hourly bar between two runs), filters to XETRA hours, and
+        saves a new timestamped snapshot -- mirroring download_new_data's "full-history re-save"
+        convention, not a true in-place append.
+
+        Raises whatever get_data_from_yahoo/yfinance raises on total failure (network, rate limit) --
+        callers (StockPriceDataManager.update) are responsible for catching this and degrading
+        gracefully; this method does not swallow errors itself, mirroring download_new_data's own
+        lack of internal error handling.
+        """
+        # ensure the directory exists on a fresh/first-ever run (§2.4: "day one of the archive starts
+        # at day one of real history" -- unlike download_dir, nobody pre-seeds this directory):
+        self.intraday_download_dir.mkdir(parents=True, exist_ok=True)
+
+        new_frame = get_data_from_yahoo(ticker=self.intraday_ticker, duration_days=self.intraday_duration_days,
+                                        sampling_rate_minutes=60, sampling_rate_days=None,   # NOT the default (1)!
+                                        verbose=False, m_avg_days=None,                       # avoid unattended plot() / dead MA cols
+                                        price_column='Close')
+
+        # the installed yfinance version returns MultiIndex columns (('Datetime', ''), ('Close',
+        # '<ticker>'), ...) even for a single-ticker request; get_data_from_yahoo is untouched (out of
+        # scope), so flatten defensively here, at this method's own boundary, before relying on plain
+        # column labels below:
+        if isinstance(new_frame.columns, pd.MultiIndex):
+            new_frame.columns = new_frame.columns.get_level_values(0)
+
+        new_frame['Datetime'] = pd.to_datetime(new_frame['Datetime'])
+        # yfinance intraday timestamps are tz-aware (exchange-local or UTC depending on version); the
+        # rest of this codebase is uniformly tz-naive (downloaded_price_frame, interpolated files) --
+        # normalise here, once, at the archive boundary, rather than leaking tz-awareness downstream:
+        if new_frame['Datetime'].dt.tz is not None:
+            new_frame['Datetime'] = new_frame['Datetime'].dt.tz_convert('Europe/Berlin').dt.tz_localize(None)
+        new_frame = new_frame.set_index('Datetime')
+
+        try:
+            existing = pd.read_csv(
+                filemgmt.most_recent_file(self.intraday_download_dir, ".csv", [self.intraday_ticker]))
+            existing['Datetime'] = pd.to_datetime(existing['Datetime'])
+            existing = existing.set_index('Datetime')
+            combined = pd.concat([existing, new_frame]).sort_index()
+        except ValueError:   # most_recent_file raises ValueError if no matching file exists yet
+            combined = new_frame
+
+        # dedupe keep='last' (opposite of downloaded_prices' keep='first') -- deliberate: yfinance may
+        # revise the most recent, possibly-still-forming hourly bar between two runs, so the NEWER
+        # fetch's value for an overlapping timestamp is more likely to be the settled one. The daily
+        # AlphaVantage path uses keep='first' because get_daily's "compact" tail is a stable, closed
+        # historical record with no such revision concern.
+        combined = combined[~combined.index.duplicated(keep='last')]
+        combined = _filter_to_xetra_hours(combined)
+
+        save_title = filemgmt.file_title(title=f"{self.intraday_ticker} intraday price data "
+                                                f"{combined.index.min().strftime('%Y-%m-%d')} to "
+                                                f"{combined.index.max().strftime('%Y-%m-%d')}",
+                                         dtype_suffix=".csv")
+        combined.reset_index().to_csv(self.intraday_download_dir / save_title, index=False)
+
+    @property
+    def b_real_intraday_prices(self) -> pd.Series:
+        """
+        Real (non-interpolated) hourly DAX price series for the b-category presets, sourced from the
+        yfinance intraday archive rather than time_interpolation_new_sampling_rate.
+
+        Raises
+        ------
+        ValueError
+            Via most_recent_file/downloaded_intraday_prices, if the archive is empty -- callers must
+            not silently fall back to b_interp_prices on this path; see PredictorManager.
+            _resolve_price_series for the one place a controlled fallback IS intended.
+        """
+        series = self.downloaded_intraday_prices
+        # bounded, documented cleaning -- NOT synthetic invention: forward-fill isolated single-bar
+        # gaps only (e.g. one missed hourly print inside an otherwise-observed trading day), capped so
+        # a multi-day gap is never silently smoothed over:
+        return series.asfreq('60min').ffill(limit=1).dropna()
+
     @property
     def downloaded_price_frame(self) -> pd.DataFrame:
         """ Most recent price download dataframe. """
@@ -506,6 +641,19 @@ class StockPriceDataManager:
         self.download_new_data()
         print(f"now ranges from\t\t\t\t{self.downloaded_data_time_range[0]} to {self.downloaded_data_time_range[1]}")
 
+        # Phase 3.1 -- intraday archive refresh, independently caught: a yfinance outage must never
+        # abort the rest of update()'s existing, working AlphaVantage + interpolation flow below, which
+        # stays behaviourally identical on failure (PHASE3_1_INTRADAY_DATA_AGENDA.md §6.2):
+        intraday_result = None
+        if self.intraday_download_dir is not None:
+            try:
+                _download_new_intraday_data_with_retry(self)
+                intraday_result = 'success'
+            except Exception as e:
+                print(f"WARNING: intraday archive refresh failed: {e!r}")
+                intraday_result = repr(e)
+        self._last_intraday_update_result = intraday_result   # read by workflow.py's logging step (§6.3)
+
         # if provided, overwrite include_scraped_downloads temporarily
         if force_include_scraped is not None:
             old_include_scraped = self.include_scraped_downloads; self.include_scraped_downloads = force_include_scraped
@@ -515,6 +663,31 @@ class StockPriceDataManager:
 
         # reset custom_include_scraped
         if force_include_scraped is not None: self.include_scraped_downloads = old_include_scraped
+
+
+@retry_decorator(exceptions=(Exception,), retries=4, delay=60)
+def _download_new_intraday_data_with_retry(data_manager: "StockPriceDataManager"):
+    """
+    Retry-wrapped call to StockPriceDataManager.download_new_intraday_data (Phase 3.1,
+    PHASE3_1_INTRADAY_DATA_AGENDA.md §6.1). Reuses the existing retry_decorator as-is (no new
+    decorator); exceptions=(Exception,) is a deliberate broadening from retry_decorator's narrower
+    default list, since yfinance's actual rate-limit/network exception type is version-dependent and
+    not independently verified in this pass -- catching broadly and bounding via retries=4 is the
+    honest choice over guessing a class name.
+
+    Caveat, stated plainly (per the agenda): retry_decorator's delay is flat, not exponential
+    (time.sleep(delay), same value every attempt) -- delay=60 here is a fixed one-minute pause between
+    the 4 attempts, not true backoff. Judged adequate for a once-daily cron-scheduled download.
+
+    Deviation from the agenda's literal §6.1 snippet: on_error_callback is left at retry_decorator's
+    own default (print), not `chatter` -- `chatter` is a workflow.py chatbot instance, and
+    preprocessing.py cannot import it without a circular import (workflow.py already imports
+    StockPriceDataManager from this module). preprocessing.py has no chatbot dependency anywhere
+    else today; per-attempt retry noise goes to the console log instead, and user-facing alerting is
+    still guaranteed via workflow.py's log_intraday_download_result (§6.3), which chatters after 3
+    consecutive failed update() cycles regardless of how many retries happened within each cycle.
+    """
+    data_manager.download_new_intraday_data()
 
 
 ### Data manipulation functions
@@ -881,6 +1054,32 @@ def read_price_csv(csv_path: str, date_column: str = "date", price_column: str =
         price_file[date_column] = pd.to_datetime(price_file['Unnamed: 0'])
     price_file[price_column] = price_file[price_column].astype(float)
     return price_file.set_index(date_column)[price_column]
+
+
+def _filter_to_xetra_hours(frame: pd.DataFrame) -> pd.DataFrame:
+    """
+    Drops any archive row outside XETRA's 9:00-17:30 CET/CEST trading hours (Phase 3.1 D1,
+    PHASE3_1_INTRADAY_DATA_AGENDA.md §5.2). yfinance's ^GDAXI intraday bars are already close to this
+    window in practice, so this is a defensive filter against stray pre/post-market prints, not a grid
+    construction -- unlike manual_operating_h_tuple's hour-only filter used by
+    time_interpolation_new_sampling_rate, this can and does apply a minute-level bound since it is
+    filtering, not building, a grid. Only used by the new intraday archive; manual_operating_h_tuple
+    and time_interpolation_new_sampling_rate are untouched.
+
+    Parameters
+    ----------
+    frame : pd.DataFrame
+        DataFrame indexed by a (tz-naive) DatetimeIndex.
+
+    Returns
+    -------
+    pd.DataFrame
+        The input frame with rows outside 9:00-17:30 dropped.
+    """
+    idx = frame.index
+    keep = (idx.hour > 9) | ((idx.hour == 9) & (idx.minute >= 0))
+    keep &= (idx.hour < 17) | ((idx.hour == 17) & (idx.minute <= 30))
+    return frame[keep]
 
 
 def get_data_from_yahoo(ticker: str = '^GDAXI', duration_days: int = None, sampling_rate_minutes: int = None,
