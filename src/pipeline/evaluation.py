@@ -497,6 +497,55 @@ def aggregate_folds(fold_results: list) -> dict:
     }
 
 
+def stitch_fold_predictions(fold_results: list) -> pd.Series:
+    """
+    Concatenate one walk_forward_validate() call's FoldResults (single seed, oldest-fold-first --
+    do NOT pass multiple seeds' results here un-averaged; see ensemble_fold_dir_auc for the
+    seed-averaging convention this would need to follow first) into one continuous, time-indexed
+    potential series.
+
+    potential[dates_val[i]] = predictions_val[i, -1] - 1.0 for every sample in every fold
+    (WALKFORWARD_RETRAIN_BENCHMARK_AGENDA.md §1.4's verified equivalence to
+    RLTradingEnv.compute_predicted_potentials' convention), concatenated in fold order. Folds are
+    contiguous by construction (walk_forward_validate's own cross-fold tripwires, above) so no
+    gap-filling is needed -- only an assertion that this holds for the specific fold_results passed
+    in, since this function does not re-derive it.
+
+    Parameters
+    ----------
+    fold_results : list of FoldResult
+        Output of one walk_forward_validate() call (a single seed). Every element must have
+        dates_val/predictions_val populated -- raises AssertionError otherwise, naming the first
+        offending fold, rather than silently producing a shorter series.
+
+    Returns
+    -------
+    pd.Series
+        Index: pd.DatetimeIndex of as-of dates (sorted, strictly increasing -- asserted, not assumed).
+        Values: potential (predictions_val[:, -1] - 1.0), float.
+
+    Raises
+    ------
+    AssertionError
+        If any fold is missing dates_val/predictions_val, or if the concatenated date index is not
+        strictly increasing (would indicate fold_results were not passed in fold order, or came from
+        different walk_forward_validate calls with inconsistent boundaries).
+    """
+    dates, potentials = [], []
+    for i, fr in enumerate(fold_results):
+        assert fr.dates_val is not None and fr.predictions_val is not None, \
+            f"fold {fr.fold} (position {i}): dates_val/predictions_val not populated -- re-run " \
+            f"walk_forward_validate with the FoldResult.dates_val change."
+        dates.append(pd.to_datetime(fr.dates_val))
+        potentials.append(fr.predictions_val[:, -1] - 1.0)
+    all_dates = pd.DatetimeIndex(np.concatenate(dates))
+    all_potentials = np.concatenate(potentials)
+    assert all_dates.is_monotonic_increasing, \
+        "concatenated as-of dates are not strictly increasing -- fold_results not in fold order, " \
+        "or from inconsistent walk_forward_validate calls (WALKFORWARD_RETRAIN_BENCHMARK_AGENDA.md §1.2/§4.2)."
+    return pd.Series(data=all_potentials, index=all_dates, name='potential')
+
+
 # Category defaults for the walk-forward fold scheme (§0c / §3a). c: 8 folds x 182-day val windows
 # (~126 samples each); d: 4 folds x 365-day val windows (~52 samples each); both span the same last
 # ~4 calendar years. Epoch caps match the B2 §2.1 anchors (d-returns best epochs reached 49).
