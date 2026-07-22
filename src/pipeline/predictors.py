@@ -2551,6 +2551,89 @@ class TransformerPredictor(NNPredictor):
         if self.verbose: print(f"Saving Transformer model to {save_path}/{save_title}")
         torch.save(self.transformer_model, save_path / save_title)
 
+
+class ReplayPredictor:
+    """
+    Duck-typed RLTradingEnv predictor substitute (WALKFORWARD_RETRAIN_BENCHMARK_AGENDA.md §1.7's
+    confirmed duck-typing contract: .name, .rolling_window_size, .sampling_rate_minutes,
+    .predict_before_daily_prediction_hour, .forecast_horizon, .daily_prediction_hour,
+    .predict(input_values, dtype=...)) that replays a precomputed, time-indexed potential series
+    (evaluation.stitch_fold_predictions' output) instead of running live NN inference. Backtest-only
+    research tool; never used in production, never imported by workflow.py, never registered with
+    PredictorManager.
+
+    Parameters
+    ----------
+    name : str
+        Must be unique within an ensemble (AGENT_BENCHMARK_AGENDA.md §1.2's dict-key-collision
+        precondition applies identically here).
+    potential_series : pd.Series
+        Output of evaluation.stitch_fold_predictions -- DatetimeIndex, potential = ratio - 1.0.
+    rolling_window_size, sampling_rate_minutes, predict_before_daily_prediction_hour, forecast_horizon,
+    daily_prediction_hour : as the matching real preset's values (agenda §1.9's table) -- these drive
+        RLTradingEnv.get_predictor_input's window-slicing and observation_horizons_minutes/
+        daily_prediction_hours, and must match the config the stitched series was actually produced
+        from, or the "as-of" date convention silently stops lining up (agenda §7 item 7 checks this).
+    """
+
+    def __init__(self, name: str, potential_series: pd.Series,
+                rolling_window_size: int, sampling_rate_minutes: int,
+                forecast_horizon: int, daily_prediction_hour: int,
+                predict_before_daily_prediction_hour: bool = True):
+        self.name = name
+        self._potential_series = potential_series.sort_index()
+        self.rolling_window_size = rolling_window_size
+        self.sampling_rate_minutes = sampling_rate_minutes
+        self.forecast_horizon = forecast_horizon
+        self.daily_prediction_hour = daily_prediction_hour
+        self.predict_before_daily_prediction_hour = predict_before_daily_prediction_hour
+
+    @property
+    def coverage_start(self) -> pd.Timestamp:
+        return self._potential_series.index[0]
+
+    @property
+    def coverage_end(self) -> pd.Timestamp:
+        return self._potential_series.index[-1]
+
+    def predict(self, input_values: pd.Series, input_dates=None, dtype: str = 'numpy',
+               return_tendency: bool = False):
+        """
+        Mirrors NNPredictor.predict's (input_values, dtype) -> (prices, dates) contract closely enough
+        for RLTradingEnv.compute_predicted_prices to consume unchanged. `input_values` is the REAL,
+        price-series-derived trailing window RLTradingEnv.get_predictor_input already sliced (its own
+        values are ignored beyond .iloc[-1], the reference price, and .index[-1], the lookup key --
+        this predictor never runs real inference, it looks up a precomputed answer).
+
+        Raises
+        ------
+        ValueError
+            If input_values.index[-1] has no stitched prediction (before coverage_start -- the
+            walk-forward burn-in period -- or after coverage_end -- the tail-truncation gap).
+            Deliberately the same exception type RLTradingEnv.get_predictor_input raises for
+            rolling-window infeasibility, so the same try/except pattern handles both uniformly.
+        """
+        today = pd.Timestamp(input_values.index[-1])
+        try:
+            ratio = self._potential_series.loc[today] + 1.0
+        except KeyError:
+            raise ValueError(
+                f"ReplayPredictor {self.name!r}: no stitched walk-forward prediction for {today} "
+                f"(coverage: {self.coverage_start} to {self.coverage_end}).")
+        reference_price = float(input_values.iloc[-1])
+        final_price = reference_price * ratio
+        # ONLY the final element is ever read by compute_predicted_potentials (prices.iloc[-1]) --
+        # intermediate steps are a placeholder path, not a real forecast, and must never be read by
+        # any other code path.
+        prices = np.linspace(reference_price, final_price, self.forecast_horizon + 1)[1:]
+        dates = pd.date_range(today + pd.Timedelta(minutes=self.sampling_rate_minutes),
+                              periods=self.forecast_horizon,
+                              freq=f"{self.sampling_rate_minutes}min")
+        if dtype == 'numpy':
+            return prices, np.asarray(dates)
+        return pd.Series(data=prices, index=dates)
+
+
 class PredictorManager:
     """
     A class to manage predictor instances by storing their attributes and related file.
