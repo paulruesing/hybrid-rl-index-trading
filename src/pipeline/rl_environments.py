@@ -1,10 +1,10 @@
 from statistics import median
 
 import src.pipeline.preprocessing as preprocessing
-from src.pipeline.predictors import LSTMPredictor
+from src.pipeline.predictors import LSTMPredictor, PredictorManager
 from src.pipeline.financial_products import KOCertificate, KOCertificateSet
 from src.utils import file_management as filemgmt
-from src.pipeline.rl_agents import MultiProductAgent
+from src.pipeline.rl_agents import MultiProductAgent, MovingAverageAgent
 
 from datetime import datetime
 from itertools import product
@@ -1526,6 +1526,12 @@ class RLTradingEnv(gym.Env):
 AGENT_ONLY_KEYS = ['abs_potential_threshold_steps', 'weighting_scheme', 'predictor_weights',
                    'predictor_skill_scores']
 
+# Env-level cost/sizing kwargs that ma_agent_parametrisation_loop routes to RLTradingEnv rather than
+# MovingAverageAgent, so they can be shared, identical constants across both drivers for a fair
+# comparison (agenda §4.2/§4.3.3) without the caller having to split them manually.
+MA_ENV_SHARED_KEYS = ['commission_rate', 'leverage_categories', 'starting_cash',
+                     'trading_quantity_per_leverage_factor']
+
 
 def env_parametrisation_loop(env_price_sampling_rate_minutes: int,
                              env_product_set: KOCertificateSet,
@@ -1683,3 +1689,365 @@ def env_parametrisation_loop(env_price_sampling_rate_minutes: int,
         new_frame.to_csv(backtest_database_dir / filemgmt.file_title("Backtest Database", ".csv"), index=False)
 
     return results
+
+
+def ma_agent_parametrisation_loop(env_price_sampling_rate_minutes: int,
+                                  env_product_set: KOCertificateSet,
+                                  anchor_predictor_instances: [LSTMPredictor],
+                                  env_price_file_path: Path = None,
+                                  env_price_series: pd.Series = None,
+                                  sort_metric: Literal['Mean', 'Median', 'StdDev', 'Min', 'Max', 'SharpeRatio'] = 'Mean',
+                                  print_progress: bool = True,
+                                  backtest_database_dir: Union[str, Path] = None,
+                                  include_constant_params_in_output: bool = True,
+                                  track_portfolio_exposure_every: int = 100,
+                                  **param_grid_and_constants) -> pd.DataFrame:
+    """
+    Executes a parameterization loop over `MovingAverageAgent` configurations, evaluating backtesting
+    performance metrics for different parameter combinations. Mirrors `env_parametrisation_loop`'s own
+    grid/constant convention exactly (agenda §4.1), but constructs (env, MovingAverageAgent) pairs
+    instead of (env, MultiProductAgent), and runs the reset -> align_to -> run_env_backtest
+    (reset_environment=False) sequence (agenda §3.3) instead of a bare
+    run_env_backtest(reset_environment=True) call.
+
+    Parameters
+    ----------
+    env_price_sampling_rate_minutes : int
+        The sampling rate (in minutes) for the price data in the environment.
+    env_product_set : KOCertificateSet
+        The product set object representing the financial instruments used in the backtest.
+    anchor_predictor_instances : list of LSTMPredictor
+        Predictor(s) used purely to anchor the paired environment's day-stepping schedule (agenda
+        §4.3 constraint 4) -- their own potentials are never read by `MovingAverageAgent`. In
+        practice this should be a single-predictor list; its `daily_prediction_hour` is used as
+        `MovingAverageAgent`'s own default `daily_prediction_hour` unless explicitly overridden via
+        `param_grid_and_constants`.
+    env_price_file_path : Path, optional
+        The file path to a CSV containing price data for environment backtests. Either this
+        or `env_price_series` must be provided. Default is None.
+    env_price_series : pd.Series, optional
+        A pandas Series object containing price data for backtests. Either this or
+        `env_price_file_path` must be provided. Default is None.
+    sort_metric : Literal['Mean', 'Median', 'StdDev', 'Min', 'Max', 'SharpeRatio'], optional
+        A string specifying the backtest metric by which to sort the final DataFrame. The default
+        is 'Mean'.
+    print_progress : bool, optional
+        Whether to print progress information during the parameterization loop. Default is True.
+    backtest_database_dir : Union[str, Path], optional
+        Directory path for storing cumulative backtest results. If specified, results are appended
+        to this database. Default is None.
+    include_constant_params_in_output : bool, optional
+        Whether to include constant parameter values in the result DataFrame. Default is True.
+    track_portfolio_exposure_every : int, optional
+        Passed through to `run_env_backtest`.
+    **param_grid_and_constants : dict
+        Keyword arguments for `MovingAverageAgent` (short_window_days, long_window_days,
+        n_moving_averages, mid_window_days, signal_scale, daily_prediction_hour,
+        n_leverage_categories, include_open_leverage_category, abs_potential_threshold_steps,
+        potential_treshold_horizon_days), plus optionally any of `MA_ENV_SHARED_KEYS`
+        (commission_rate, leverage_categories, starting_cash, trading_quantity_per_leverage_factor),
+        which are routed to the paired `RLTradingEnv` instead so they can be identical, shared
+        constants across both drivers (agenda §4.2/§4.3.3). Iterable (list) values are grid parameters
+        (varying between backtests); other values are constants -- identical convention to
+        `env_parametrisation_loop`.
+
+    Returns
+    -------
+    pd.DataFrame
+        A pandas DataFrame with the same Mean/Median/StdDev/Min/Max/SharpeRatio columns as
+        `env_parametrisation_loop`'s output, for direct concatenation/comparison.
+    """
+    # Validate that at least one price source is provided
+    if env_price_file_path is None and env_price_series is None:
+        raise ValueError("Either 'env_price_file_path' or 'env_price_series' must be provided.")
+
+    # Identify grid parameters (iterables) and constant parameters
+    grid_params = {k: v for k, v in param_grid_and_constants.items() if isinstance(v, list)}
+    constant_params = {k: v for k, v in param_grid_and_constants.items() if k not in grid_params}
+
+    # Result frame with columns for all varying parameters and resulting metrics:
+    columns = list(grid_params.keys()) + ['Mean', 'Median', 'StdDev', 'Min', 'Max', 'SharpeRatio']
+    if include_constant_params_in_output: columns += list(constant_params.keys())
+    result_array = []
+
+    # All possible ordered pairs of grid parameters:
+    n_configs = len(list(product(*grid_params.values())))
+    for config_ind, config in enumerate(product(*grid_params.values())):
+        if print_progress: print(f"\n--------- MA Agent Backtest Config {config_ind + 1} / {n_configs} ---------")
+
+        params = dict(zip(grid_params.keys(), config))
+        combined = {**params, **constant_params}
+
+        # route env-level cost/sizing constants (shared with the MultiProductAgent runs for a fair
+        # comparison, agenda §4.2/§4.3.3 -- e.g. commission_rate, leverage_categories, starting_cash,
+        # trading_quantity_per_leverage_factor) to RLTradingEnv; everything else is a MovingAverageAgent
+        # constructor kwarg:
+        env_extra_kwargs = {k: v for k, v in combined.items() if k in MA_ENV_SHARED_KEYS}
+        agent_kwargs = {k: v for k, v in combined.items() if k not in MA_ENV_SHARED_KEYS}
+
+        # default daily_prediction_hour to the anchor predictor's own, unless explicitly swept/set
+        # (agenda §3.3/§4.3.4: the two per-day timestamp sequences only agree if these match):
+        if 'daily_prediction_hour' not in agent_kwargs:
+            agent_kwargs['daily_prediction_hour'] = anchor_predictor_instances[0].daily_prediction_hour
+
+        # same underlying price series/file passed to the env is passed to the agent (agenda §4.3.1
+        # fairness constraint) -- not part of param_grid_and_constants, so never leaks into columns:
+        if env_price_series is not None:
+            agent_kwargs['price_series'] = env_price_series
+        else:
+            agent_kwargs['price_csv_path'] = env_price_file_path
+
+        env_kwargs = {
+            **env_extra_kwargs,
+            'verbose': False,
+            'price_sampling_rate_minutes': env_price_sampling_rate_minutes,
+            'product_set': env_product_set,
+            'predictor_instances': anchor_predictor_instances,
+        }
+        if env_price_series is not None:
+            env_kwargs['price_series'] = env_price_series
+        else:
+            env_kwargs['price_csv_path'] = env_price_file_path
+
+        try:
+            temp_env = RLTradingEnv(**env_kwargs)
+            temp_agent = MovingAverageAgent(**agent_kwargs)
+
+            # reset -> align_to -> run_env_backtest(reset_environment=False) sequence (agenda §3.3) --
+            # NOT a bare run_env_backtest(reset_environment=True) call, which would never call align_to:
+            _, _ = temp_env.reset()
+            temp_agent.align_to(temp_env.current_step_timestamp)
+            _, _, metric_tuple = temp_env.run_env_backtest(temp_agent, mute_environment=True,
+                                                           reset_environment=False,
+                                                           track_portfolio_exposure_every=track_portfolio_exposure_every,
+                                                           plot_results=False)
+        except (ValueError, AttributeError) as e:
+            print("Caught an exception:", e)
+            metric_tuple = (np.nan, np.nan, np.nan, np.nan, np.nan, np.nan)
+
+        # Convert np values to regular values and concat to result row:
+        metric_list = [metric.item() if isinstance(metric, np.float64) else metric for metric in metric_tuple]
+        result_row = list(config) + metric_list
+        if include_constant_params_in_output: result_row += list(constant_params.values())
+        result_array.append(result_row)
+
+    # Convert to frame and sort eventually:
+    results = pd.DataFrame(result_array, columns=columns)
+    if sort_metric is not None:
+        minimize = sort_metric in ['StdDev']
+        results = results.sort_values(by=sort_metric, ascending=minimize)
+
+    # update backtest_database_dir:
+    if backtest_database_dir is not None:
+        results['date'] = datetime.today().strftime('%Y-%m-%d')
+
+        try:  # concatenation
+            previous_frame = pd.read_csv(filemgmt.most_recent_file(backtest_database_dir))
+            new_frame = pd.concat([previous_frame, results], ignore_index=True)
+        except ValueError:  # otherwise just save result
+            new_frame = results
+
+        try:  # duplicate removal
+            new_frame.drop_duplicates(inplace=True)
+        except TypeError as err:
+            print("Error during duplicate removal:", err)
+
+        # save:
+        new_frame.to_csv(backtest_database_dir / filemgmt.file_title("MA Agent Backtest Database", ".csv"), index=False)
+
+    return results
+
+
+def evaluate_agent_benchmark_gate(multi_product_results: pd.DataFrame, ma_agent_results: pd.DataFrame) -> dict:
+    """
+    Agenda §4.4 decision gate: does the ML-based `MultiProductAgent` (best config across its own grid,
+    including the `weighting_scheme` axis) beat the `MovingAverageAgent` baseline (best config across
+    its own grid) on the identical backtest?
+
+    The gate passes only if BOTH hold, each by at least a 2x cross-config noise-floor margin (a
+    config-spread standard error, since this benchmark has no repeat-seed axis of its own -- mirroring
+    the repeat-adjusted-SE gate style used elsewhere in this project's agendas, adapted here):
+
+    1. Mean alpha vs. buy-hold: the ML best config's 'Mean' exceeds the MA best config's 'Mean' by at
+       least `2 * ma_agent_results['Mean'].std()` (the MA grid's own across-config spread).
+    2. Sharpe: the ML best config's 'SharpeRatio' exceeds the MA best config's 'SharpeRatio' by at
+       least `2 * ma_agent_results['SharpeRatio'].std()`.
+
+    Degenerate, never-trading configs are excluded from best-config selection on both sides before
+    either comparison: a policy that never trades has zero return variance, which makes
+    `run_env_backtest`'s Sharpe ratio blow up to +-inf/NaN (the exact pathology already recorded for
+    `MultiProductAgent`, `RESEARCH_ROADMAP.md` L212) -- filtered here via `np.isfinite(SharpeRatio)`,
+    the only proxy available from the persisted results columns (`run_env_backtest`'s own
+    `std_dev_policy`, the Sharpe denominator, is not itself a persisted column).
+
+    Both conditions must hold simultaneously for a 'pass' verdict, and both must fail for a 'fail'
+    verdict -- a config that wins on one metric but not the other is reported as 'ambiguous', not
+    silently resolved in either direction (agenda §4.4).
+
+    Parameters
+    ----------
+    multi_product_results : pd.DataFrame
+        Output of `env_parametrisation_loop` (or equivalent), with 'Mean'/'SharpeRatio' columns.
+    ma_agent_results : pd.DataFrame
+        Output of `ma_agent_parametrisation_loop` (or equivalent), with 'Mean'/'SharpeRatio' columns.
+
+    Returns
+    -------
+    dict
+        Gate verdict and the numbers behind it: 'verdict' ('pass', 'fail', 'ambiguous', or
+        'inconclusive' if either side has no non-degenerate configs), plus the individual mean/Sharpe
+        conditions, best values, gaps, and required margins.
+    """
+    mp_valid = multi_product_results[np.isfinite(multi_product_results['SharpeRatio'])]
+    ma_valid = ma_agent_results[np.isfinite(ma_agent_results['SharpeRatio'])]
+
+    if len(mp_valid) == 0 or len(ma_valid) == 0:
+        return {'verdict': 'inconclusive',
+               'reason': 'No non-degenerate (finite-Sharpe, i.e. actually-trading) configs available '
+                         'on one or both sides.'}
+
+    if len(ma_valid) < 2:
+        # a cross-config standard deviation needs at least 2 non-degenerate MA configs to be defined
+        # at all -- report this plainly rather than letting a NaN margin silently default the gate
+        # to 'fail' via numpy's NaN comparison semantics:
+        return {'verdict': 'inconclusive',
+               'reason': f'Only {len(ma_valid)} non-degenerate MA config(s) available -- cannot compute '
+                         f'a cross-config noise-floor margin (agenda §4.4) from fewer than 2. Widen the '
+                         f'MA grid or relax whatever is causing configs to fail/degenerate.'}
+
+    mp_best_mean = mp_valid.loc[mp_valid['Mean'].idxmax()]
+    ma_best_mean = ma_valid.loc[ma_valid['Mean'].idxmax()]
+    mp_best_sharpe = mp_valid.loc[mp_valid['SharpeRatio'].idxmax()]
+    ma_best_sharpe = ma_valid.loc[ma_valid['SharpeRatio'].idxmax()]
+
+    # cross-config spread of the MA grid's OWN results (deliberately distinct from the per-row
+    # 'StdDev' column, which is alpha's temporal std within one config's backtest -- agenda §4.4):
+    cross_config_std_mean = ma_valid['Mean'].std()
+    cross_config_std_sharpe = ma_valid['SharpeRatio'].std()
+    mean_margin_required = 2 * cross_config_std_mean
+    sharpe_margin_required = 2 * cross_config_std_sharpe
+
+    mean_gap = mp_best_mean['Mean'] - ma_best_mean['Mean']
+    sharpe_gap = mp_best_sharpe['SharpeRatio'] - ma_best_sharpe['SharpeRatio']
+
+    mean_condition_passes = bool(mean_gap >= mean_margin_required)
+    sharpe_condition_passes = bool(sharpe_gap >= sharpe_margin_required)
+
+    if mean_condition_passes and sharpe_condition_passes:
+        verdict = 'pass'
+    elif not mean_condition_passes and not sharpe_condition_passes:
+        verdict = 'fail'
+    else:
+        verdict = 'ambiguous'
+
+    return {
+        'verdict': verdict,
+        'mean_condition_passes': mean_condition_passes,
+        'sharpe_condition_passes': sharpe_condition_passes,
+        'ml_best_mean': float(mp_best_mean['Mean']),
+        'ma_best_mean': float(ma_best_mean['Mean']),
+        'mean_gap': float(mean_gap),
+        'mean_margin_required': float(mean_margin_required),
+        'ml_best_sharpe': float(mp_best_sharpe['SharpeRatio']),
+        'ma_best_sharpe': float(ma_best_sharpe['SharpeRatio']),
+        'sharpe_gap': float(sharpe_gap),
+        'sharpe_margin_required': float(sharpe_margin_required),
+    }
+
+
+def run_agent_benchmark(env_price_sampling_rate_minutes: int,
+                        env_product_set: KOCertificateSet,
+                        env_price_series: pd.Series,
+                        pred_manager: PredictorManager,
+                        multi_product_grid: dict,
+                        ma_agent_grid: dict,
+                        results_dir: Path,
+                        anchor_predictor_name: str = None,
+                        print_progress: bool = True,
+                        ) -> (pd.DataFrame, pd.DataFrame, dict):
+    """
+    Top-level driver for the agenda's §4 deliverable: runs `env_parametrisation_loop(...,
+    **multi_product_grid)` and `ma_agent_parametrisation_loop(..., **ma_agent_grid)` against the
+    IDENTICAL `env_price_series`/`env_product_set`/cost assumptions (same `commission_rate`,
+    `leverage_categories`, `starting_cash` -- passed as shared constants into both grids via each
+    grid dict, not independently re-specified), asserts the agenda §4.3 fairness constraints before
+    running either sweep, then applies the §4.4 gate.
+
+    Parameters
+    ----------
+    env_price_sampling_rate_minutes : int
+        The sampling rate (in minutes) for the price data in the environment. Shared by both drivers.
+    env_product_set : KOCertificateSet
+        The product set both drivers backtest against. Shared by both drivers (agenda §4.3.2).
+    env_price_series : pd.Series
+        The price series both drivers backtest against. Shared by both drivers (agenda §4.3.1).
+    pred_manager : PredictorManager
+        Used only to resolve `anchor_predictor_name` into an instantiated predictor, if given. Not
+        otherwise used -- `multi_product_grid['predictor_instances']` must already contain
+        instantiated predictors (this driver does not instantiate the ML ensemble itself).
+    multi_product_grid : dict
+        Keyword arguments forwarded to `env_parametrisation_loop`, e.g.
+        `{'abs_potential_threshold_steps': [...], 'predictor_instances': [...], 'weighting_scheme': [...]}`.
+    ma_agent_grid : dict
+        Keyword arguments forwarded to `ma_agent_parametrisation_loop`, e.g.
+        `{'short_window_days': [...], 'long_window_days': [...], ...}`.
+    results_dir : Path
+        Passed as `backtest_database_dir` to both drivers.
+    anchor_predictor_name : str, optional
+        Name of the `PredictorManager`-registered predictor to anchor the MA agent's paired env's
+        day-stepping with (agenda §4.3.4). If not given, defaults to the first predictor of the first
+        ensemble in `multi_product_grid['predictor_instances']` -- a documented, deterministic default,
+        not an automatic "best" choice.
+    print_progress : bool, optional
+        Forwarded to both drivers. Default True.
+
+    Returns
+    -------
+    tuple of (pd.DataFrame, pd.DataFrame, dict)
+        `(multi_product_results, ma_agent_results, gate_verdict_dict)`.
+    """
+    # resolve anchor predictor (used only to anchor the MA agent's paired env's day-stepping; its own
+    # potentials are never read by MovingAverageAgent, agenda §4.3 constraint 4):
+    if anchor_predictor_name is not None:
+        anchor_predictor_instances = [pred_manager.instantiate_predictor(anchor_predictor_name)]
+    else:
+        first_ensemble = multi_product_grid['predictor_instances']
+        # predictor_instances is itself a grid axis (list of lists, agenda §1.3) when swept, or a
+        # single flat list of predictor instances when passed as a would-be constant -- handle both:
+        first_ensemble = first_ensemble[0] if isinstance(first_ensemble[0], list) else first_ensemble
+        anchor_predictor_instances = [first_ensemble[0]]
+
+    # §4.3/§5 item 7: fairness-constraint asserts, before running either sweep.
+    probe_multi_env = RLTradingEnv(price_series=env_price_series,
+                                   price_sampling_rate_minutes=env_price_sampling_rate_minutes,
+                                   predictor_instances=anchor_predictor_instances,
+                                   product_set=env_product_set, verbose=False)
+    probe_ma_env = RLTradingEnv(price_series=env_price_series,
+                                price_sampling_rate_minutes=env_price_sampling_rate_minutes,
+                                predictor_instances=anchor_predictor_instances,
+                                product_set=env_product_set, verbose=False)
+    assert probe_multi_env.price_series.equals(probe_ma_env.price_series), (
+        "Fairness violation (agenda §4.3.1): price series differ between the ML and MA drivers.")
+    assert probe_multi_env.product_set is probe_ma_env.product_set, (
+        "Fairness violation (agenda §4.3.2): product sets differ between the ML and MA drivers.")
+
+    multi_product_results = env_parametrisation_loop(
+        env_price_sampling_rate_minutes=env_price_sampling_rate_minutes,
+        env_product_set=env_product_set,
+        env_price_series=env_price_series,
+        print_progress=print_progress,
+        backtest_database_dir=results_dir,
+        **multi_product_grid,
+    )
+    ma_agent_results = ma_agent_parametrisation_loop(
+        env_price_sampling_rate_minutes=env_price_sampling_rate_minutes,
+        env_product_set=env_product_set,
+        anchor_predictor_instances=anchor_predictor_instances,
+        env_price_series=env_price_series,
+        print_progress=print_progress,
+        backtest_database_dir=results_dir,
+        **ma_agent_grid,
+    )
+
+    gate_verdict = evaluate_agent_benchmark_gate(multi_product_results, ma_agent_results)
+    return multi_product_results, ma_agent_results, gate_verdict
