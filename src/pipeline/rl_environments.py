@@ -1523,8 +1523,11 @@ class RLTradingEnv(gym.Env):
 # env_parametrisation_loop below (RLTradingEnv.__init__ has no such parameters; passing them straight
 # into RLTradingEnv(**env_kwargs) would raise TypeError). predictor_names is intentionally absent here:
 # it's derived from env_kwargs['predictor_instances'], not user-supplied (agenda §2.3).
+# signal_smoothing_halflife_days/min_holding_days (the two "patience mechanisms") are agent-only for
+# the exact same reason -- RLTradingEnv has no such parameters either -- and, being plain floats/ints,
+# are automatically usable as ordinary sweepable grid axes the moment a list is passed for either.
 AGENT_ONLY_KEYS = ['abs_potential_threshold_steps', 'weighting_scheme', 'predictor_weights',
-                   'predictor_skill_scores']
+                   'predictor_skill_scores', 'signal_smoothing_halflife_days', 'min_holding_days']
 
 # Env-level cost/sizing kwargs that ma_agent_parametrisation_loop routes to RLTradingEnv rather than
 # MovingAverageAgent, so they can be shared, identical constants across both drivers for a fair

@@ -4,6 +4,117 @@ import numpy as np
 import pandas as pd
 
 
+##### Shared "patience mechanism" helpers (reused by MultiProductAgent and MovingAverageAgent) #####
+def _ema_update(previous: Union[float, None], new_value: float, halflife_days: float) -> float:
+    """
+    Standard exponential-moving-average update, using this project's own half-life convention
+    (`RESEARCH_ROADMAP.md` sec 2.2's loss-design recency weighting: `weight = exp(-lambda * days_ago)`,
+    `lambda = ln(2) / half_life`) applied here to a per-call running signal rather than a per-sample
+    loss weight: `alpha = 1 - exp(-ln(2) / halflife_days)`, `ema = alpha * new_value + (1 - alpha) * previous`.
+
+    Parameters
+    ----------
+    previous : float or None
+        The EMA's previous value. None means there is no history yet (the very first observation);
+        in that case `new_value` is returned unchanged (nothing to smooth against yet).
+    new_value : float
+        The latest raw observation to fold into the EMA.
+    halflife_days : float
+        Half-life, in whatever unit the caller's own "one step = one day" convention uses (see each
+        caller's own day-index docstring).
+
+    Returns
+    -------
+    float
+        The updated EMA value.
+    """
+    if previous is None:
+        return new_value
+    alpha = 1 - np.exp(-np.log(2) / halflife_days)
+    return alpha * new_value + (1 - alpha) * previous
+
+
+def _classify_action_side(action: int, long_actions: set, short_actions: set) -> Union[str, None]:
+    """
+    Classify an encoded action index into a coarse position 'side' for the min-holding-period
+    mechanism. Returns 'long' for any buy_long/sell_long action, 'short' for any buy_short/sell_short
+    action, and None for the no-op action (0) or anything unrecognised. Both a not-yet-established
+    entry side (None) and a raw action's side of None are always compatible with any lock state --
+    only a genuine long<->short flip is ever suppressed (see `_apply_min_holding_period`).
+    """
+    if action == 0:
+        return None
+    if action in long_actions:
+        return 'long'
+    if action in short_actions:
+        return 'short'
+    return None
+
+
+def _apply_min_holding_period(raw_action: int, current_day, state: dict, min_holding_days: int,
+                              long_actions: set, short_actions: set) -> int:
+    """
+    Shared min-holding-period safety net, reused (not duplicated) by `MultiProductAgent.get_decision`
+    and `MovingAverageAgent.predict`.
+
+    Once a non-flat action is taken, suppresses any action whose 'side' (long vs. short -- see
+    `_classify_action_side`) differs from the entry action's side for `min_holding_days` (in whatever
+    unit `current_day`/`state['entry_day']` are expressed in -- a plain int call-counter for
+    `MultiProductAgent`, which has no access to real calendar timestamps in `predict()`/
+    `get_decision()`; a real `pd.Timestamp` for `MovingAverageAgent`, which does). Adjusting leverage
+    magnitude within the same side, unwinding (sell_long/sell_short) actions on the same side, and the
+    flat/no-op action (0) are always permitted -- only a direct long<->short flip is suppressed, and
+    suppression replaces the flipped decision with 0 (no trade this step) rather than picking a
+    substitute leveraged action.
+
+    Parameters
+    ----------
+    raw_action : int
+        The action the underlying decision logic (`get_decision`) would return absent this mechanism.
+    current_day : int or pd.Timestamp
+        The caller's own notion of "what day is it" -- must support subtraction against
+        `state['entry_day']` (a plain int difference, or a `pd.Timedelta` with a `.days` attribute).
+    state : dict
+        Mutable, caller-owned state with keys `'entry_day'` and `'entry_side'` (both `None` until the
+        first non-flat action is taken). Mutated in place.
+    min_holding_days : int
+        `0` disables this mechanism entirely (returns `raw_action` unchanged -- byte-identical to the
+        pre-existing behaviour).
+    long_actions : set of int
+        Action indices belonging to the 'long' side (`buy_long_actions | sell_long_actions`).
+    short_actions : set of int
+        Action indices belonging to the 'short' side (`buy_short_actions | sell_short_actions`).
+
+    Returns
+    -------
+    int
+        `raw_action`, or `0` if `raw_action` was suppressed as a same-lock-window reversal.
+    """
+    if not min_holding_days:
+        return raw_action
+
+    raw_side = _classify_action_side(raw_action, long_actions, short_actions)
+
+    entry_day = state.get('entry_day')
+    locked = False
+    if entry_day is not None:
+        elapsed = current_day - entry_day
+        elapsed_days = elapsed.days if hasattr(elapsed, 'days') else elapsed
+        locked = elapsed_days < min_holding_days
+
+    if locked:
+        if raw_side is not None and raw_side != state['entry_side']:
+            return 0  # suppress reversal: force a no-op instead of flipping direction mid-lock
+        return raw_action  # same-side adjustment/unwind, or flat: always permitted
+
+    # No active lock (either never entered, or the previous lock has expired): this decision is free
+    # to (re)establish a new entry if it is itself non-flat.
+    if raw_side is not None:
+        state['entry_day'] = current_day
+        state['entry_side'] = raw_side
+    return raw_action
+
+
 class MultiProductAgent:
     """
     Manual trading agent callable with RLTradingEnv observations.
@@ -24,6 +135,8 @@ class MultiProductAgent:
                  predictor_weights: [float] = None,
                  predictor_names: [str] = None,
                  predictor_skill_scores: dict = None,
+                 signal_smoothing_halflife_days: float = None,
+                 min_holding_days: int = 0,
                  ):
         """
         Initialize a MultiProductAgent instance.
@@ -69,6 +182,27 @@ class MultiProductAgent:
             caller-resolved from whichever source it trusts (e.g. `PredictorManager`'s
             `validation_hit_rate`, or a manually-verified Stage C Dir AUC mapping). Not resolved
             inside this class -- `rl_agents.py` stays decoupled from `predictors.py`.
+        signal_smoothing_halflife_days : float, optional
+            `None`/`0` (default) preserves today's exact behaviour unchanged. When set, `get_decision`
+            maintains a private trailing EMA of the already-resolved `avg_potential` scalar (i.e. the
+            weighted average computed by `weighting_scheme`, not each raw predictor input separately)
+            across sequential calls, using `alpha = 1 - exp(-ln(2)/halflife_days)`. The smoothed
+            value -- not the raw `avg_potential` -- is what gets compared against
+            `self.lower_thresholds`. The first call has no history to smooth against, so it uses the
+            raw value unchanged. This is a "patience mechanism": a well-smoothed signal crosses
+            thresholds less often, reducing decision whipsaw without a separate rebalance-frequency
+            cap.
+        min_holding_days : int, default 0
+            `0` (default) disables this mechanism entirely (today's exact behaviour). When set to a
+            positive integer, once the agent takes a non-flat action, any action that would *reverse*
+            direction (long -> short or short -> long) is suppressed (forced to the flat/no-op action
+            0) for `min_holding_days` calls from when that position was entered. Adjusting leverage
+            magnitude within the same direction, unwinding (selling) the same side, or going flat are
+            always permitted. Tracked via a private call-counter "day index" (this class has no access
+            to real calendar timestamps in `predict()`/`get_decision()` -- only the observation
+            vector -- so one `predict()`/`get_decision()` call is treated as one "day"; this is an
+            approximation, since a single `RLTradingEnv.step()` can occasionally skip more than one
+            real calendar day when price data is missing for a slot).
         """
         self.observation_types = observation_types
         self.observation_horizons_minute = observation_horizons_minute
@@ -105,6 +239,20 @@ class MultiProductAgent:
         self.lower_thresholds = np.concat(
             [[-np.inf], buy_short_thresholds, sell_long_thresholds, sell_short_thresholds, buy_long_thresholds])
         self.actions = np.concat([buy_short_actions, sell_long_actions, [0], sell_short_actions, buy_long_actions])
+
+        # 'side' sets for the min-holding-period mechanism (below): a long-side action either opens or
+        # unwinds a long position; a short-side action either opens or unwinds a short position. Action
+        # 0 (no-op) belongs to neither set (see _classify_action_side).
+        self._long_actions = set(buy_long_actions) | set(sell_long_actions)
+        self._short_actions = set(buy_short_actions) | set(sell_short_actions)
+
+        # initialise patience mechanisms (both no-ops at their defaults -- byte-identical to the
+        # historical behaviour unless explicitly enabled):
+        self.signal_smoothing_halflife_days = signal_smoothing_halflife_days
+        self.min_holding_days = min_holding_days
+        self._ema_state = None  # None until the first get_decision() call establishes it
+        self._holding_state = {'entry_day': None, 'entry_side': None}
+        self._day_index = 0  # incremented once per get_decision() call; see min_holding_days docstring
 
         # initialise predictor weighting scheme:
         self.weighting_scheme = weighting_scheme
@@ -215,17 +363,36 @@ class MultiProductAgent:
                 f"predictor_names resolved to {len(self._predictor_weights)} -- ensemble composition changed "
                 f"without updating the weight vector (agenda §1.2/§2.3).")
         avg_potential = np.average(potential_estimates, weights=self._predictor_weights)
+
+        # optional patience mechanism 1: EMA-smooth the RESOLVED signal (post-averaging), not each raw
+        # predictor input separately. None/0 (default) is byte-identical to the historical behaviour.
+        if self.signal_smoothing_halflife_days:
+            self._ema_state = _ema_update(self._ema_state, avg_potential, self.signal_smoothing_halflife_days)
+            effective_potential = self._ema_state
+        else:
+            effective_potential = avg_potential
+
         # weight by tendency:
         avg_tendency = np.mean(tendency_estimates) if tendency_estimates is not None and len(tendency_estimates) != 0 else 0
 
         # todo: can this be sped up? e.g. threshold sorting -> slicing -> selecting largest element
         # select action based on thresholds:
+        raw_action = None
         for ind, lower in enumerate(self.lower_thresholds):
             # derive upper threshold (or set to inf if last ind)
             upper = self.lower_thresholds[ind + 1] if ind + 1 < len(self.lower_thresholds) else np.inf
-            # check for threshold and return respective action if met
-            if lower < avg_potential < upper:
-                return self.actions[ind]
+            # check for threshold and select respective action if met
+            if lower < effective_potential < upper:
+                raw_action = self.actions[ind]
+                break
+
+        # optional patience mechanism 2: suppress a direction reversal within min_holding_days of the
+        # last entry. 0 (default) is byte-identical to the historical behaviour.
+        action = _apply_min_holding_period(raw_action, self._day_index, self._holding_state,
+                                           self.min_holding_days, self._long_actions, self._short_actions)
+        self._day_index += 1
+
+        return action
 
     def predict(self, observation: np.ndarray) -> (int, None):
         """
@@ -304,6 +471,8 @@ class MovingAverageAgent:
                  include_open_leverage_category: bool = False,
                  abs_potential_threshold_steps: (float, float, float) = (.0025, .0075, .015),
                  potential_treshold_horizon_days: int = 90,
+                 signal_smoothing_halflife_days: float = None,
+                 min_holding_days: int = 0,
                  ):
         """
         Initialize a MovingAverageAgent instance.
@@ -343,6 +512,23 @@ class MovingAverageAgent:
             Passed straight through to the private, action-space-only `MultiProductAgent` instance.
         potential_treshold_horizon_days : int, default 90
             Passed straight through to the private, action-space-only `MultiProductAgent` instance.
+        signal_smoothing_halflife_days : float, optional
+            `None`/`0` (default) preserves today's exact behaviour unchanged. When set, this agent
+            maintains its own private trailing EMA of its raw crossover signal (`_compute_signal`'s
+            output) across sequential `predict()` calls -- using the same
+            `alpha = 1 - exp(-ln(2)/halflife_days)` convention as `MultiProductAgent`'s own
+            `signal_smoothing_halflife_days` -- and passes the *smoothed* signal, not the raw one, to
+            the delegated `get_decision` call. Deliberately NOT forwarded to the private
+            `_threshold_agent` (which is left at its own `signal_smoothing_halflife_days=None`
+            default) to avoid smoothing the same signal twice.
+        min_holding_days : int, default 0
+            `0` (default) disables this mechanism entirely (today's exact behaviour). When set,
+            reuses the same min-holding-period logic as `MultiProductAgent` (a direction reversal is
+            suppressed for `min_holding_days` *calendar* days from the last entry) -- but, unlike
+            `MultiProductAgent`, this agent tracks real calendar days via its own
+            `_step_timestamp_list`/`align_to()` machinery (§3.3), not a call-counter proxy, since it
+            already has genuine calendar awareness. Also deliberately NOT forwarded to the private
+            `_threshold_agent`, for the same reason as above.
 
         Raises
         ------
@@ -377,6 +563,13 @@ class MovingAverageAgent:
         self.n_moving_averages = n_moving_averages
         self.mid_window_days = mid_window_days
         self.signal_scale = signal_scale
+
+        # patience mechanisms (both no-ops at their defaults; own private state, deliberately not
+        # shared with self._threshold_agent -- see constructor docstring):
+        self.signal_smoothing_halflife_days = signal_smoothing_halflife_days
+        self.min_holding_days = min_holding_days
+        self._ema_state = None
+        self._holding_state = {'entry_day': None, 'entry_side': None}
 
         # private, action-space-only agent: constructed purely to reuse its lower_thresholds/actions/
         # get_decision (the exact production threshold-to-action table) -- its own predict() is never
@@ -503,9 +696,24 @@ class MovingAverageAgent:
         holding = observation[-1]
 
         today = self._step_timestamp_list[self._step_ind]
-        signal = self._compute_signal(today)
-        action = self._threshold_agent.get_decision(potential_estimates=[signal], tendency_estimates=None,
+        raw_signal = self._compute_signal(today)
+
+        # optional patience mechanism 1: EMA-smooth the raw crossover signal itself, before delegation
+        # (None/0, the default, is byte-identical to the historical behaviour):
+        if self.signal_smoothing_halflife_days:
+            self._ema_state = _ema_update(self._ema_state, raw_signal, self.signal_smoothing_halflife_days)
+            effective_signal = self._ema_state
+        else:
+            effective_signal = raw_signal
+
+        action = self._threshold_agent.get_decision(potential_estimates=[effective_signal], tendency_estimates=None,
                                                     cash=cash, holding=holding)
+
+        # optional patience mechanism 2: suppress a direction reversal within min_holding_days of the
+        # last entry, tracked via this agent's own real calendar day ('today'), not a call-counter
+        # proxy (0, the default, is byte-identical to the historical behaviour):
+        action = _apply_min_holding_period(action, today, self._holding_state, self.min_holding_days,
+                                           self._threshold_agent._long_actions, self._threshold_agent._short_actions)
 
         # advance own cursor exactly like RLTradingEnv.current_step_timestamp does (rl_environments.py):
         # a plain +=1, then skip any None entries (spots with no data for that day/hour combination).
