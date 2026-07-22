@@ -1,0 +1,5 @@
+{"candidate": "c1_incumbent", "total_elapsed_s": 496.175449708011, "n_folds": 16, "n_repeats": 2}
+{"candidate": "c2_incumbent", "total_elapsed_s": 1090.4585811658762, "n_folds": 16, "n_repeats": 2}
+{"candidate": "d1_incumbent", "total_elapsed_s": 43.95490862498991, "n_folds": 8, "n_repeats": 3}
+{"candidate": "d2_incumbent", "total_elapsed_s": 88.65920908399858, "n_folds": 8, "n_repeats": 3}
+{"candidate": "d3_incumbent", "total_elapsed_s": 125.41148012503982, "n_folds": 8, "n_repeats": 3}

@@ -1,0 +1,13 @@
+{
+  "verdict": "fail",
+  "mean_condition_passes": false,
+  "sharpe_condition_passes": false,
+  "ml_best_mean": 0.030072307079472862,
+  "ma_best_mean": 0.010153940762534529,
+  "mean_gap": 0.019918366316938333,
+  "mean_margin_required": 0.026623861624136304,
+  "ml_best_sharpe": 0.17494596624587488,
+  "ma_best_sharpe": 0.1295965328210207,
+  "sharpe_gap": 0.045349433424854174,
+  "sharpe_margin_required": 0.20584298689785058
+}

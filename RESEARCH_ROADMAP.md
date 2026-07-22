@@ -159,12 +159,19 @@ These must land before any architectural experiments, since current metrics are 
   - **Labeling:** How to define regimes? Options: HMM-based (unsupervised), volatility-threshold-based (rules), or cluster-based (returns distribution).
   - **Conditioning:** Does the directional model receive regime as an input feature, or do we train separate directional models per regime?
   - **Avoiding ambiguity:** Keep to 2 layers (regime + direction) initially. Finer splits (trend duration, trend strength, reversal timing) risk compounding label noise and should only be added once the 2-layer system is validated.
+- **2026-07-22 addendum, tied to the momentum-agent-benchmark work in flight (`AGENT_BENCHMARK_AGENDA.md`):** momentum is well-documented as regime-dependent (momentum crashes cluster in specific volatility regimes, per Daniel/Moskowitz), so a regime layer is also a candidate fix for the *decision*/agent layer, not just the predictor architecture — e.g. a volatility-regime filter or vol-scaled position sizing on top of `MovingAverageAgent`/`MultiProductAgent`, rather than only as a predictor input feature. A volatility-clustering-based regime signal is a substantially more tractable estimation problem than a trend/no-trend classifier (GARCH-type vol clustering is far more robust empirically than short-horizon directional predictability), making it the more defensible first version of this idea. **Sequencing: do not add this before the current, unconditional MA-vs-ML benchmark (`AGENT_BENCHMARK_AGENDA.md`) reports its gate verdict** — adding regime-conditioning on top of an unvalidated base signal repeats the same "complexity before validated payoff" mistake this project already ran into with the Transformer/multi-feature/bigger-LSTM axis (`ARCHITECTURE_IMPROVEMENT_PROPOSAL.md` §0.3's "3-of-3" pattern).
 
 ### 4.3 CNN feature extractor (research item)
 - **What:** 1D CNN processing raw OHLC windows into a feature vector, feeding into the ensemble alongside LSTM/Transformer outputs.
 - **Why:** Translation-invariant pattern recognition (chart patterns: head-and-shoulders, flags, double bottoms). Complementary to sequential models.
 - **Approach:** Train end-to-end as a feature extractor, not as a standalone predictor. Avoids the need for pattern labeling.
 - **Priority:** Lower than 4.1 and 4.2. Worth prototyping once the multi-feature Transformer is working.
+
+### 4.4a Cross-market rotation (deferred, long-term, gated on the DAX-only momentum result)
+- **What (2026-07-22, user-proposed):** instead of only trading DAX, dynamically favor whichever regional index/market currently looks momentum-suitable, or hold a cross-sectional ranking across several markets.
+- **Why:** Real, published support exists for this *shape* of strategy — country/cross-sectional equity-index momentum (e.g. Asness/Moskowitz/Pedersen "Value and Momentum Everywhere") ranks countries by trailing return and holds a diversified long/short basket. That is meaningfully different from "switch to the single best-looking market" market-timing, which is a more concentrated, noisier bet with weaker literature support.
+- **Why deferred:** this is a structural expansion, not a sweep axis — new per-market data feeds, and the entire trading/scraping infrastructure (`KOCertificateSet`, the onvista scraper, Wikifolio) is built specifically around DAX knock-out certificates today. Also adds another layer of estimation (which market, on top of regime and direction) on a system that hasn't yet cleared even its unconditional single-market momentum bar.
+- **Sequencing:** revisit only after `AGENT_BENCHMARK_AGENDA.md`'s benchmark concludes. If DAX-only momentum (even with a regime filter, 4.2's addendum) still doesn't clear the bar, that is the actual trigger for this item — "DAX alone lacks enough exploitable momentum" is a real, different diagnosis than "our regime/direction modeling is wrong," and would make cross-market breadth the right next lever rather than a nice-to-have.
 
 ### 4.4 Fundamental vs cyclical price distinction (long-term research)
 - **What:** Overlay that distinguishes sustainable price moves (productivity gains, policy shifts) from cyclical mean-reversion.
@@ -207,7 +214,11 @@ Requires macro data pipeline (ECB rates, PMI/IFO, earnings, EUR/USD). Separate s
 
 ### Infrastructure track (cross-cutting, deferred — own planning pass needed)
 
-- **Model storage/versioning:** Keep the current human-readable filenames, but add a companion structured metadata manifest (JSON or lightweight SQLite) recording preset, architecture, git commit hash at training time, data date range, hyperparameters, metrics, and pretrain/fine-tune lineage. Adopt Phase 2's `pretrained_base_models/` vs. deployed-model directory separation; add a pruning policy for `working_dir_pred_manager` (currently 95+ unpruned fine-tune artifacts).
+- **Model storage/versioning:** Keep the current human-readable filenames, but add a companion structured metadata manifest (JSON or lightweight SQLite) recording preset, architecture, git commit hash at training time, data date range, hyperparameters, metrics, and pretrain/fine-tune lineage. Adopt Phase 2's `pretrained_base_models/` vs. deployed-model directory separation; add a pruning policy for `working_dir_pred_manager`.
+  - **2026-07-22: this stopped being theoretical.** A `MultiProductAgent` threshold sweep picked up all 95 then-unpruned `working_dir_pred_manager` checkpoints via `PredictorManager(recursive=True)` with no recency/quality filter. All 95 turned out to be pre-Phase-1-leakage-fix artifacts (dated 2025-11-17 to 2026-03-16, i.e. before the `9146e12` fix landed 2026-07-05) with ValHR 0.850-1.000 — the exact inflated-hit-rate signature the fix was supposed to eliminate. The sweep's top result (27% mean return, Sharpe 1.49) was driven entirely by these contaminated checkpoints and is not a real finding. Manually archived to `data/archive/working_dir_pred_manager_archive_pre_leakage_fix/` (moved, not deleted — deliberately placed *outside* `data/saved_models/` so `PredictorManager.add_predictors_from_dir(recursive=True)`'s recursive scan, rooted at `SAVED_MODELS = DATA / "saved_models"`, can never pick it back up again) so `working_dir_pred_manager` now only contains checkpoints trained under the fixed pipeline going forward. **A real pruning policy (age- and/or training-commit-based) is now a correctness requirement, not just tidiness** — any future code that scans this directory without filtering by training date/commit relative to the last leakage-relevant fix will silently re-mix honest and dishonest checkpoints again.
+  - **2026-07-22, same day, corrected re-run:** the sweep was redone against the honest pool only (7 checkpoints — `b1`/`b2`/`c1`/`c2`/`d1`/`d2`/`d3`, all dated 2026-07-05, ValHR 0.538-0.694, individually re-verified before use). Result: **the effect is essentially flat.** Of 29 `abs_potential_threshold_steps` tuples swept (321-day backtest, 2025-08-01 to 2026-06-18, the "Scraped" portfolio's actual coverage window), 22 produced byte-identical outcomes (mean alpha vs. buy-hold ≈ +0.043%/month, Sharpe ≈ 0.026 monthly / ≈0.09 annualised) — the honest predictors' potentials are too small in magnitude to differentiate that much of the threshold space. 5 configs (thresholds ≥0.06 on the middle/buy leg) never trade at all (flat 0% policy return, undefined/`-inf` Sharpe from zero variance). No config came close to the previous (contaminated) run's 27%/1.49 Sharpe. **Read this as "no exploitable edge found with the current honest checkpoints," not as a negative result requiring action** — the honest ValHR ceiling (~0.53-0.69) was already expected to be marginal.
+  - **Also 2026-07-22, same session: the archive move did not hold.** Mid-way through the corrected re-run, `data/saved_models/working_dir_pred_manager/` was found repopulated with all 95 archived-contaminated checkpoints (confirmed via `find`, file mtimes of 18:34:08, and `brctl status` showing an iCloud full-sync landing at 18:35:42 — this repo lives under iCloud Drive/`com~apple~CloudDocs`). The archive copy was untouched (still 95 files, original 2025 mtimes), so this reads as iCloud restoring/re-materialising the pre-move state from a not-yet-propagated cloud or other-device copy, not a script bug. **This falsifies the "moved outside `SAVED_MODELS`, can never be picked up again" claim above** — a physical move within an iCloud-synced tree is not a durable fix against resync. The corrected sweep itself is unaffected (its `PredictorManager` was pointed at the three honest `lstm/{b_hourly,c_daily,d_weekly}_data` subdirectories explicitly, never at `SAVED_MODELS` root, and this was independently re-verified after the repopulation was discovered — both runs reproduced identical results). But **any future code that does `PredictorManager(initialisation_dir=SAVED_MODELS, recursive=True)` — including `workflow.py`'s own production `pred_manager` — is exposed again** until one of: (a) the 95 files are deleted outright rather than moved, (b) `working_dir_pred_manager`/`data/` is excluded from iCloud sync (e.g. `.nosync` or moved off the iCloud-backed volume), or (c) predictor loading is changed to an explicit allowlist/date-or-commit filter instead of a bare recursive directory scan.
+  - **Fix landed, same session: option (c), plus a note that production was already partially protected.** `PredictorManager.add_predictor` (`predictors.py`) now rejects any checkpoint whose parsed `ValHR` exceeds a new `IMPLAUSIBLE_VAL_HR_THRESHOLD = 0.75` class constant, regardless of which directory it's scanned from or how it got there — durable against iCloud resync, stray copies, or a future forgotten date filter, unlike directory hygiene. Separately confirmed: `workflow.py`'s production `pred_manager` (`initialisation_dir=SAVED_MODELS, recursive=True`) already passes `not_older_than_n_days=30`, which alone would have excluded all 95 contaminated checkpoints (dated Nov 2025-Mar 2026) from ever reaching production — the exposure was real for *research scripts* doing an unfiltered recursive scan (like the sweep above, before it was hardened), not for the live trading path. The re-repopulated `working_dir_pred_manager/` was re-cleared (hard delete this time, not move — the archive copy remains the durable backup) now that the ValHR guard makes future contamination inert rather than silently trusted either way.
 - **MLflow — deferred, not now.** Reasonable long-term choice, but premature: integration cost (wiring into `run_training`, `fine_tune_predictors`, `train_fresh_predictors`, and the future walk-forward harness) competes directly with Phase 1-3 work, and the tracking schema isn't stable yet (Phase 2's pretrain/fine-tune lineage and Phase 3's feature versioning will shape what actually needs tracking). **Trigger to revisit:** once Stage B's preset hyperparameter sweep (window/horizon grid search) produces enough runs that comparing them via the plain manifest becomes painful — the manifest will have proven out which fields matter, informing a better MLflow schema than guessing now.
 - **Internal REST-API layer:** The current `multiprocessing.Array`+`Event` IPC between `WorkflowProcess` and `ChatbotProcess` doesn't scale as more channels are added (Telegram now, dashboard later) — each new consumer needs its own shared-memory wiring. Replace with a lightweight internal API (e.g. FastAPI) exposing `describe_*` functions as GET endpoints and `do *` actions as POST with job-status polling for long-running jobs (fine-tuning, backtesting). Needs its own dedicated planning pass, not squeezed into the ML roadmap.
 - **Feature store:** Deferred in favor of the model-storage manifest above (versioned feature-computation code via git, referenced in the manifest) rather than a dedicated feature-store platform (Feast/Tecton) — revisit if Phase 3.2's multi-feature input outgrows that.
@@ -403,39 +414,40 @@ wall-clock time reasonable): `MultiProductAgent`, 16 configs (`abs_potential_thr
   +1.62pp). ML best Sharpe (-0.015) likewise fails to clear MA best Sharpe (+0.041) by the required margin
   (gap -0.057 vs. required +0.125). Both conditions fail cleanly (not ambiguous).
 
-**Critical methodological caveat — read before drawing any conclusion from this result.** The 7
-checkpoints used here were **fine-tuned on a recent window only**, per this project's own two-stage
-training design (§2.1 above: pretrain on full history, then fine-tune on a recent window — up to ~18
-months for b/c-presets, up to 5 years for d-presets — `PHASE2_IMPLEMENTATION_AGENDA.md` §2.1). Stage C's
-real, fold-validated Dir AUC of ~0.58-0.60 for these presets (cited in `AGENT_BENCHMARK_AGENDA.md` §1.6)
-is a statement about their skill **in that recent-data regime**, not across the full 2014-2025 span this
-benchmark runs them over. Feeding an 11-year history to a model fine-tuned on its last ~1.5-5 years pushes
-most of that history far outside the distribution it was ever actually trained or validated on. This
-session's own "near-constant averaged potential over 11 years" finding (above) is **fully consistent with
-an out-of-distribution symptom** — a model reverting to something close to its bias/prior on inputs unlike
-anything in its fine-tuning window — and is not, by itself, proof that the underlying recent-regime skill
-Stage C measured is illusory.
+**Correction, 2026-07-22 later the same day (`WALKFORWARD_RETRAIN_BENCHMARK_AGENDA.md` §1.1) — the
+methodological caveat originally written here was wrong and is retracted.** It claimed the 7 checkpoints
+were "fine-tuned on a recent window only" per the two-stage pretrain+fine-tune design
+(`PHASE2_IMPLEMENTATION_AGENDA.md` §2.1) and read the near-constant potential as an out-of-distribution
+symptom. **That design was never implemented in code.** `PredictorManager.fine_tune_predictors`
+(`predictors.py` L2851-2899) does no window truncation of any kind — no `FINETUNE_WINDOW_DAYS_PER_CATEGORY`
+constant, no `PRETRAINED_BASE_MODELS` directory, no slicing exists anywhere in `predictors.py`/`workflow.py`
+(confirmed by grep, zero hits). The 7 honest checkpoints are actually `train_fresh_predictors` bootstrap
+outputs (`predictors.py` L2926-2968), trained with `validation_split=0.2` on the **entire** 2014-2026
+interpolated series (every file in `data/interpolated_prices_dax/` already spans the full history) — i.e.
+trained on roughly the first ~8.8 years and validated on the last ~2.2, the opposite of a narrow
+recent-vintage fine-tune. There is no staleness for the full-history run to have pushed them out of.
 
-**Read this benchmark's result as:** *"these specific checkpoints, each fine-tuned on one recent vintage,
-do not generalize to the full 11-year span they were never trained or validated on"* — a real and useful
-finding about a real limitation of applying a fixed recent-vintage checkpoint far outside its own regime —
-**not** as *"the ML/predictor approach is worse than momentum in general"*, and **not** as contradicting
-or superseding the earlier, Stage-C-validated recent-regime Dir AUC result. Those are two different
-claims about two different regimes, and this pass only speaks to the second (full-history) one. The gate's
-literal "fail" verdict is accurate for the specific comparison run (a fixed recent-vintage `MultiProductAgent`
-ensemble vs. a `MovingAverageAgent` baseline, both over the full 2014-2025 window) — it should not be read
-as a verdict on the predictor approach's viability within its own native, recent-data regime, which remains
-whatever Stage C already found it to be.
+**The near-constant-potential finding therefore has no OOD explanation and sits, uncorrected, next to this
+project's own competing, already-recorded explanation: `DIRECTION_SIGNAL_INVESTIGATION.md` F1 — these
+architectures are bias-only constant emitters, full stop, output variance 3-4 orders of magnitude below
+target variance, unresponsive to input perturbation, regardless of what window they train on.** An
+alternative, not-yet-ruled-out reading is that one fixed set of weights implicitly averages 11 years of
+mixed regimes into one central tendency (a single-model-averaging artifact, distinct from an
+architecture-level collapse). `WALKFORWARD_RETRAIN_BENCHMARK_AGENDA.md` designs the experiment that
+distinguishes these two: re-run this same benchmark using a genuine, no-lookahead, expanding-window
+walk-forward-retrained prediction series (each fold's predictions from a model that only ever saw data up
+to that fold's own cutoff) instead of one fixed full-history checkpoint. If the stitched series is *also*
+near-constant, that is strong, independent confirmation of the bias-only-collapse explanation; if it is
+genuinely time-varying and clears the gate, that points to single-model-averaging instead. See that agenda
+for the full design; its result supersedes this entry's interpretation once available.
 
-Consistent with, and now extending over the *full* 11-year history (not just a ~321-day window), the
-narrower, correctly-scoped finding: a fixed, recent-vintage predictor pool run far outside its fine-tuning
-window carries no usable directional edge over that longer span. The new patience mechanisms (EMA
-smoothing, min-holding-period) are implemented and verified correct in isolation, but cannot help a
-decision layer whose upstream signal doesn't move — regardless of whether that flatness is genuine
-lack-of-skill or an out-of-distribution artifact, the mechanism-level finding (correctly wired, inert here)
-holds either way. The `MovingAverageAgent` baseline's own best config is weakly positive but not put
-through the same scrutiny (cost-realism calibration, statistical significance across independent trend
-segments) a "pass" verdict would warrant.
+The gate's literal **"fail" verdict itself stands** (the numbers below are unaffected by this correction) —
+only the *causal explanation* for why the ML side lost is what changes. The new patience mechanisms (EMA
+smoothing, min-holding-period) remain implemented and verified correct in isolation, but cannot help a
+decision layer whose upstream signal doesn't move, whatever the ultimate cause turns out to be. The
+`MovingAverageAgent` baseline's own best config is weakly positive but not put through the same scrutiny
+(cost-realism calibration, statistical significance across independent trend segments) a "pass" verdict
+would warrant.
 
 **Open questions before merge:** (1) whether to re-run with the full (untrimmed) grid now that both
 operational bugs are fixed, given the ~30s/config cost is now a known, bounded quantity; (2) whether the
@@ -449,3 +461,144 @@ fine-tuned/rolled specifically *within* each historical era (a proper walk-forwa
 backtest matching each period's own model, rather than one fixed recent-vintage checkpoint applied
 uniformly across 11 years) would change the verdict — this is a materially larger undertaking (repeated
 fine-tuning across many historical windows) than this pass, and is left open rather than attempted here.
+
+---
+
+## Agent Benchmark Results — walk-forward-retrained replay run (2026-07-23), per `WALKFORWARD_RETRAIN_BENCHMARK_AGENDA.md`
+
+**Context.** The full-history entry above was corrected in place (`WALKFORWARD_RETRAIN_BENCHMARK_AGENDA.md`
+§1.1) once this session established the 7 honest checkpoints were never "fine-tuned on a recent window
+only" — they are `train_fresh_predictors` bootstrap outputs trained on nearly the entire 2014–2026 history.
+That correction removed the OOD-staleness explanation for the fixed-checkpoint run's near-constant averaged
+potential, leaving `DIRECTION_SIGNAL_INVESTIGATION.md` F1 (bias-only constant emitters) as the leading but
+unconfirmed-at-this-timescale explanation, alongside an untested alternative: that one fixed set of weights
+implicitly averages 11 years of mixed regimes into a false central tendency (a single-model-averaging
+artifact), and a genuinely period-appropriate prediction series might behave differently. This entry
+implements and reports that experiment: `walk_forward_validate` re-run over the ~11-year span (not Stage
+C's ~4-year window) for the 5 recommended presets, stitched into continuous replay series, and re-run
+through the identical `AGENT_BENCHMARK_AGENDA.md` machinery.
+
+**Implementation (code, 5 commits).** `FoldResult.dates_val` (per-sample as-of dates, `evaluation.py`);
+`stitch_fold_predictions` (concatenates one seed's fold results into a continuous, time-indexed potential
+series, `evaluation.py`); `ReplayPredictor` (a duck-typed `RLTradingEnv` predictor substitute that replays a
+stitched series instead of running live inference, `predictors.py`); two small, backward-compatible
+widenings of `RLTradingEnv.init_start_step`/`compute_predicted_prices` so a replay predictor's coverage
+gaps are skipped during warm-up and handled at the tail the same way real-predictor rolling-window
+infeasibility already is (`rl_environments.py`). All four verified via the agenda's own §7 smoke tests
+(2-fold shape/alignment check; concatenation correctness; a live-data ratio-equivalence check against a
+real `predict()` call; duck-typing completeness against a real `RLTradingEnv` constructor; a real-predictor
+regression check showing the env widenings are byte-identical no-ops; and `ReplayPredictor` coverage-gap
+handling both before `coverage_start` and after `coverage_end`) before proceeding to the real training run.
+
+**A real bug found and fixed mid-run, not assumed away.** The first full agent-benchmark re-run crashed on
+every `MultiProductAgent` config ("observation_types have to be specified (precisely) for each entry in
+observation array."). Root-caused by direct measurement, not guessed: `RLTradingEnv` steps **daily**
+regardless of a predictor's own category cadence, but `d1`/`d2`/`d3`'s stitched series only have
+**weekly**-cadence as-of dates (an inherent property of `d_interp_prices`' own sampling rate, not a
+stitching design choice) — an exact-date lookup in `ReplayPredictor.predict()` therefore matched only
+418/2086 (20.0%) of the env's daily in-range dates for `d1_incumbent`, silently dropping that predictor
+from the ensemble on ~80% of days and desyncing the observation vector's length. Fixed by switching to an
+as-of (forward-fill) lookup — replaying "the most recently walk-forward-retrained fold's own stance, held
+until the next fold's validation sample supersedes it," the best available reconstruction given
+`walk_forward_validate` discards each fold's trained model after scoring it. Re-verified the coverage-gap
+smoke test and duck-typing completeness still pass after the fix, and confirmed directly (before trusting
+the re-run) that env-daily-date coverage is ~100% for all 5 checkpoints post-fix, and that the log
+producing the numbers below has **zero** exceptions across all 40 configs — i.e. these are corrected-code
+results, not a mix.
+
+**Walk-forward retraining run.** 5 candidates (`c1_incumbent`/`c2_incumbent`/`d1_incumbent`/`d2_incumbent`/
+`d3_incumbent`, the `STAGE_C_CANDIDATES` incumbent configs, RW/FH unchanged from production) at `n_folds=16`
+(c, 182-day windows) / `n_folds=8` (d, 365-day windows) — double Stage C's own fold counts at the *same,
+already-validated* window sizes, covering ~8 of the ~11 available years with the earliest ~3 years reserved
+as pure training runway (`walk_forward_validate`'s own expanding-window design, `evaluation.py`). Seed
+repeats per Stage C's own convention (`n_repeats_by_category = {'c': 2, 'd': 3}`). Fold-0 non-degeneracy
+check (before launching the full chain): `c1_incumbent` fold 0 trained on `n_train=740` samples (`905`-row
+fold_series) — about 3.9× smaller than Stage C's own ~2,900-row single-split reference point, not a full
+order of magnitude smaller; judged a legitimate, non-trivial training set for a 3-layer/64-unit LSTM and
+not degenerate, so the planned burn-in was kept as designed (a borderline call, flagged here rather than
+silently passed). Realised runtime: `c1`=496s, `c2`=1090s, `d1`=44s, `d2`=89s, `d3`=125s — **total ≈31
+minutes**, well under the agenda's own ~1.2-hour estimate for this step (no re-plan needed).
+
+**Per-fold diagnostics (seed 0, the seed used to build each `ReplayPredictor`'s stitched series) —
+reported in full, not just aggregated:**
+
+| Candidate | Folds | Dir AUC mean | Dir AUC range | Collapsed | Pred Std Ratio mean |
+|---|---|---|---|---|---|
+| `c1_incumbent` | 16 | 0.5204 | [0.414, 0.628] | 16/16 | 0.00094 |
+| `c2_incumbent` | 16 | 0.4993 | [0.389, 0.646] | 16/16 | 0.00049 |
+| `d1_incumbent` | 8 | 0.5371 | [0.506, 0.601] | 7/8 | 0.02815 |
+| `d2_incumbent` | 8 | 0.4616 | [0.220, 0.548] | 8/8 | 0.00240 |
+| `d3_incumbent` | 8 | 0.5563 | [0.387, 0.813] | 8/8 | 0.00101 |
+
+Across **all** seed repeats (the full Stage-C-convention run, 136 fold×seed rows total): **135/136 (99.3%)
+of individual folds are flagged `collapsed`** (`pred_std_ratio` below `COLLAPSE_PSR_THRESHOLD`), and overall
+`dir_auc` across every fold/seed/candidate averages **0.520** (median 0.519) — statistically indistinguishable
+from the 0.5 no-skill baseline given this sample size. `d1_incumbent` is the one candidate with a
+non-collapsed fold (fold 3, seed 0) and the highest fold-mean Dir AUC (0.545 across all seeds), but even
+its own best individual fold only reaches 0.601. No candidate, no fold, in any seed, shows dir_auc reliably
+clearing ~0.55-0.60 the way Stage C's *aggregate* (not per-fold) numbers for these same presets have
+historically been cited at. Full per-fold/per-seed rows: `data/backtests/2026-07-22 walk_forward_retrain_benchmark/fold_diagnostics.csv`.
+
+**Agent-benchmark re-run results, against the identical synthetic full-history `KOCertificateSet`
+(120 certificates, same 11-generation construction, same 15-min interpolated 2014-2025 DAX series,
+truncated to `min(coverage_end)` across the 5 `ReplayPredictor`s = 2025-08-14, per the agenda's own
+tail-truncation precondition) the 2026-07-22 run used:**
+
+- `MultiProductAgent` best config: mean **+3.01%/period**, Sharpe **+0.175**.
+- `MovingAverageAgent` best config: mean **+1.02%/period**, Sharpe **+0.130**.
+- **Gate verdict: `fail`** — but not the clean loss the fixed-checkpoint run showed. ML's raw mean and
+  Sharpe now both **numerically beat** MA's raw best (mean gap +1.99pp, Sharpe gap +0.045) — the opposite
+  sign from the prior run (which lost on both by a wide margin) — but neither clears the gate's required
+  2× cross-config-noise margin (mean needed +2.66pp, Sharpe needed +0.206), so the gate still reports
+  `fail` on both conditions.
+
+**Interpretation, per the agenda's §6 framework — stated plainly, not just the bare verdict.** The evidence
+is a genuine, informative middle case, not a clean confirmation of either of the agenda's two clean
+alternatives:
+- It is **not** a confirmation of pure bias-only-collapse in the sense §6 described ("a flat potential
+  series... would make the bias-only-collapse reading unambiguous") — the stitched series is **not** flat;
+  `MultiProductAgent`'s behaviour visibly changes across folds/regimes, and it numerically outperforms the
+  MA baseline for the first time in this project's benchmarking of this comparison.
+- It is **also not** a clean confirmation of single-model-averaging-artifact-as-stated ("several folds'
+  dir_auc clearing 0.55+ and collapsed=False would make the single-model-averaging reading unambiguous")
+  — 135/136 individual folds are still flagged `collapsed`, and per-fold Dir AUC averages 0.520, statistically
+  indistinguishable from chance. There is no evidence of genuine short-horizon directional skill at the
+  per-fold level, in any candidate.
+- **The most defensible reading:** walk-forward retraining does not recover short-horizon predictive skill
+  (each fold's model is still a near-constant, collapsed emitter, exactly as
+  `DIRECTION_SIGNAL_INVESTIGATION.md` F1 describes at the architecture level) — but it **does** let that
+  per-fold constant re-bias to each multi-month/multi-year era's own realised drift, instead of averaging
+  all eras into one fixed, era-blind constant. That regime-adaptive re-biasing is functionally a slow,
+  laggier cousin of what `MovingAverageAgent` already does explicitly (trend-following via long moving
+  averages) — which is consistent with why the gap to MA narrowed dramatically and even inverted in raw
+  terms, without any per-fold evidence of real forecasting skill emerging. This is closer to the
+  single-model-averaging explanation than to a terminal bias-only-collapse verdict (the prior run's
+  flatness *was*, in large part, an averaging artifact of one fixed checkpoint blending regimes) — but it
+  does **not** rehabilitate the checkpoints' claimed short-horizon Dir AUC skill, which remains
+  unsupported at the per-fold level. Per the agenda's own discipline, this should be read as **suggestive,
+  not conclusive**: the gate's margin-based caution is doing real work here — a numerically-better-but-
+  not-significantly-better result is exactly the case that caution exists to catch.
+
+**What this does not show:** nothing here validates or invalidates an RL-trained agent on the same
+expanding-window schedule (a separate, later, explicitly out-of-scope question, agenda §8) — the
+`training_procedure` seam remains available, undesigned further, for that future work. Nor does it change
+Stage C's own recent-regime fold-validated Dir AUC findings, which describe a different (shorter, more
+recent) window than this 8-year replay.
+
+**Deviations from the agenda, stated explicitly:** (1) the fold-0 non-degeneracy judgment above was a
+borderline call (3.9×, not a full order of magnitude, smaller than the reference point) rather than a clean
+pass — flagged rather than silently accepted; (2) `ReplayPredictor.predict()`'s lookup semantics were
+changed from the agenda's literal exact-`.loc[today]` spec to an as-of (forward-fill) lookup, discovered
+necessary live (see above) — a real, load-bearing deviation from the agenda's given code, not a stylistic
+choice, made because the literal spec does not handle daily env-stepping against weekly-cadence (d-category)
+validation dates; (3) base-price inference timestamps for the synthetic `KOCertificateSet` were
+reconstructed from the surviving scratchpad driver script (`run_full_history_benchmark.py`) rather than
+re-derived from the roadmap prose alone, since that script was found to survive in the working session's
+scratchpad and its `gate_verdict.json` output matches the full-history entry's own committed numbers exactly
+— giving high confidence the reconstruction is faithful to the original run, not an approximation.
+
+**Open question before merge:** whether the as-of/forward-fill semantics this session had to add to
+`ReplayPredictor` should be documented as the new canonical contract in
+`WALKFORWARD_RETRAIN_BENCHMARK_AGENDA.md` itself (the agenda's own §4.3 code block is now stale relative to
+the shipped implementation) — left as a follow-up documentation fix rather than done here, since editing
+the agenda document itself was not requested.
