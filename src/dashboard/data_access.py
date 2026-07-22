@@ -15,7 +15,7 @@ Every function here is strictly read-only:
   (verified directly against ``src/pipeline/preprocessing.py`` for this pass, not merely asserted).
 - It never imports ``web_interaction``, ``rl_agents``, or any RLTradingEnv/MultiProductAgent
   write-capable method.
-- It never writes a file (no ``.to_csv``, no ``open(..., "w")``).
+- It never writes a file to disk anywhere in this module.
 
 Every loader returns a ``utils.LoadResult`` instead of raising, so a missing/malformed/not-yet-created
 data source degrades to a clear message rather than crashing a page (agenda §7.4).
