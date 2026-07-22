@@ -1519,6 +1519,14 @@ class RLTradingEnv(gym.Env):
         plt.show()
 
 ####### Auxiliary Backtesting Functions #######
+# Kwargs that belong on MultiProductAgent, not RLTradingEnv -- pulled out of env_kwargs by
+# env_parametrisation_loop below (RLTradingEnv.__init__ has no such parameters; passing them straight
+# into RLTradingEnv(**env_kwargs) would raise TypeError). predictor_names is intentionally absent here:
+# it's derived from env_kwargs['predictor_instances'], not user-supplied (agenda §2.3).
+AGENT_ONLY_KEYS = ['abs_potential_threshold_steps', 'weighting_scheme', 'predictor_weights',
+                   'predictor_skill_scores']
+
+
 def env_parametrisation_loop(env_price_sampling_rate_minutes: int,
                              env_product_set: KOCertificateSet,
                              env_price_file_path: Path = None,
@@ -1616,11 +1624,14 @@ def env_parametrisation_loop(env_price_sampling_rate_minutes: int,
             env_kwargs['price_csv_path'] = env_price_file_path
 
         agent_kwargs = {}
-        try:  # Check for agent-specific parameters in env_kwargs
-            agent_kwargs['abs_potential_threshold_steps'] = env_kwargs['abs_potential_threshold_steps']
-            del env_kwargs['abs_potential_threshold_steps']
-        except KeyError:
-            pass
+        for key in AGENT_ONLY_KEYS:  # pull agent-only kwargs out of env_kwargs (RLTradingEnv has no such params)
+            try:
+                agent_kwargs[key] = env_kwargs.pop(key)
+            except KeyError:
+                pass
+        # predictor_names is DERIVED, not user-supplied -- read (not popped: RLTradingEnv still needs it):
+        if 'predictor_instances' in env_kwargs:
+            agent_kwargs['predictor_names'] = [p.name for p in env_kwargs['predictor_instances']]
 
         try:
             temp_env = RLTradingEnv(**env_kwargs)
