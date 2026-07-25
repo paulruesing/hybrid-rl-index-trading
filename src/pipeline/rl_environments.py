@@ -1739,6 +1739,103 @@ def env_parametrisation_loop(env_price_sampling_rate_minutes: int,
     return results
 
 
+def _check_ma_agent_anchor_warmup(env_price_sampling_rate_minutes: int,
+                                  env_product_set: KOCertificateSet,
+                                  anchor_predictor_instances: [LSTMPredictor],
+                                  env_price_file_path: Path,
+                                  env_price_series: pd.Series,
+                                  grid_params: dict,
+                                  constant_params: dict) -> None:
+    """
+    Part B fix for a real, previously-identified-but-unfixed bug (`RESEARCH_ROADMAP.md`'s full-history
+    benchmark entry, 2026-07-22): `ma_agent_parametrisation_loop`'s `env.reset()` -> `init_start_step()`
+    only accounts for the ANCHOR PREDICTOR's own rolling-window warm-up -- `MovingAverageAgent` isn't
+    itself a registered predictor, so its own `long_window_days` warm-up need is invisible to
+    `init_start_step`. A small-window anchor previously let the env start stepping too early for any
+    swept config with a large `long_window_days`, crashing every such config with "Not enough trailing
+    daily history" on its very first step -- previously worked around ad hoc, per-script (anchoring on
+    the largest-window checkpoint available), never fixed in the driver itself.
+
+    Runs once, BEFORE the sweep starts, and raises a clear, immediate, actionable error if the anchor's
+    own warm-up would be insufficient for the swept grid's largest `long_window_days` -- rather than
+    letting every affected config crash individually, config by config, the way the prior benchmark run
+    discovered this the hard way.
+
+    Parameters
+    ----------
+    env_price_sampling_rate_minutes, env_product_set, anchor_predictor_instances, env_price_file_path,
+    env_price_series
+        Mirror `ma_agent_parametrisation_loop`'s own identically-named parameters.
+    grid_params, constant_params : dict
+        The already-split grid/constant kwargs (`ma_agent_parametrisation_loop`'s own split, passed
+        through so this check can find `long_window_days`/`daily_prediction_hour` wherever they landed
+        without re-deriving the grid/constant split itself).
+
+    Raises
+    ------
+    ValueError
+        If, for any swept (or constant) `daily_prediction_hour` the env's actual starting step (as
+        resolved by `RLTradingEnv.reset()` -> `init_start_step()`, not assumed to be step 0) has fewer
+        trailing daily observations available than the grid's largest `long_window_days` requires.
+        States exactly how many trading days are needed vs. available, and the two concrete remedies
+        (a larger-warm-up anchor, or a smaller `long_window_days` grid).
+    """
+    combined = {**grid_params, **constant_params}
+    long_window_values = combined.get('long_window_days', 60)  # MovingAverageAgent's own default
+    long_window_values = long_window_values if isinstance(long_window_values, list) else [long_window_values]
+    max_long_window_days = max(long_window_values)
+
+    daily_pred_hour_values = combined.get('daily_prediction_hour',
+                                          anchor_predictor_instances[0].daily_prediction_hour)
+    daily_pred_hour_values = daily_pred_hour_values if isinstance(daily_pred_hour_values, list) else [daily_pred_hour_values]
+
+    # Build one probe env exactly the way the real per-config loop below will (same anchor, same price
+    # source) -- reuses env.reset()/init_start_step() to find the ACTUAL starting step, rather than
+    # assuming current_step == 0 or re-deriving the warm-up length analytically.
+    probe_kwargs = {
+        'verbose': False,
+        'price_sampling_rate_minutes': env_price_sampling_rate_minutes,
+        'product_set': env_product_set,
+        'predictor_instances': anchor_predictor_instances,
+    }
+    if env_price_series is not None:
+        probe_kwargs['price_series'] = env_price_series
+    else:
+        probe_kwargs['price_csv_path'] = env_price_file_path
+    probe_env = RLTradingEnv(**probe_kwargs)
+    probe_env.reset()
+    start_timestamp = probe_env.current_step_timestamp
+    price_series = probe_env.price_series
+
+    shortfalls = []
+    for daily_prediction_hour in set(daily_pred_hour_values):
+        daily_timestamps = [ts for ts in compute_daily_step_timestamps(price_series, {daily_prediction_hour})
+                            if ts is not None]
+        if start_timestamp not in daily_timestamps:
+            # this swept daily_prediction_hour differs from the anchor's own -- the two per-day
+            # timestamp sequences already won't agree (MovingAverageAgent.align_to's own ValueError, or
+            # predict()'s desync, would catch this separately) -- skip rather than raise a spurious/
+            # misleading trailing-day count computed under a mismatched hypothesis.
+            continue
+        available_days = daily_timestamps.index(start_timestamp) + 1  # inclusive of the starting day itself
+        if available_days < max_long_window_days:
+            shortfalls.append((daily_prediction_hour, available_days))
+
+    if shortfalls:
+        detail = "; ".join(f"daily_prediction_hour={h}: only {a} trailing day(s) available"
+                           for h, a in shortfalls)
+        raise ValueError(
+            f"ma_agent_parametrisation_loop: the anchor predictor's own warm-up leaves too little "
+            f"trailing daily history at the env's actual starting step ({start_timestamp}) for the "
+            f"swept grid's largest long_window_days={max_long_window_days} ({detail}). Every affected "
+            f"config would otherwise crash on its very first step with 'Not enough trailing daily "
+            f"history' (the exact gap RESEARCH_ROADMAP.md's full-history benchmark entry documented "
+            f"and worked around ad hoc, per-script). Fix by either: (a) choosing an "
+            f"anchor_predictor_instances entry with a larger rolling_window_size (pushing the env's own "
+            f"starting step later), or (b) lowering long_window_days in the swept grid to fit the "
+            f"anchor's actual available warm-up.")
+
+
 def ma_agent_parametrisation_loop(env_price_sampling_rate_minutes: int,
                                   env_product_set: KOCertificateSet,
                                   anchor_predictor_instances: [LSTMPredictor],
@@ -1812,6 +1909,12 @@ def ma_agent_parametrisation_loop(env_price_sampling_rate_minutes: int,
     # Identify grid parameters (iterables) and constant parameters
     grid_params = {k: v for k, v in param_grid_and_constants.items() if isinstance(v, list)}
     constant_params = {k: v for k, v in param_grid_and_constants.items() if k not in grid_params}
+
+    # Part B fix: fail fast, with an actionable message, if the anchor's own warm-up is too short for
+    # the swept long_window_days grid -- instead of every affected config crashing individually on its
+    # first step (see _check_ma_agent_anchor_warmup's own docstring for the full history of this bug).
+    _check_ma_agent_anchor_warmup(env_price_sampling_rate_minutes, env_product_set, anchor_predictor_instances,
+                                  env_price_file_path, env_price_series, grid_params, constant_params)
 
     # Result frame with columns for all varying parameters and resulting metrics:
     columns = list(grid_params.keys()) + ['Mean', 'Median', 'StdDev', 'Min', 'Max', 'SharpeRatio']
