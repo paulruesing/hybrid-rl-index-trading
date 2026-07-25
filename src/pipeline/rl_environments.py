@@ -1535,6 +1535,42 @@ class RLTradingEnv(gym.Env):
         plt.show()
 
 ####### Auxiliary Backtesting Functions #######
+def _drop_duplicates_tolerant(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    `DataFrame.drop_duplicates()` analogue that tolerates columns holding unhashable values.
+
+    `env_parametrisation_loop`/`ma_agent_parametrisation_loop`'s `backtest_database_dir` bookkeeping
+    write persists every grid/constant parameter as its own column (`include_constant_params_in_output`)
+    -- including ones that are themselves Python containers (`vol_regime_series`: `pd.Series`,
+    `predictor_skill_scores`: `dict`, `predictor_instances`: `list`). Plain `drop_duplicates()` hashes
+    every cell in a row; an unhashable cell raises `TypeError`, which previously took down dedup for
+    the WHOLE frame (silently, via a bare `except TypeError: print(...)`) rather than just the
+    offending column(s) -- discovered live via the 2026-07-25 vol-regime benchmark run once
+    `vol_regime_series` started appearing as a constant column.
+
+    Fix: compare rows on a REPR'd copy (any `list`/`dict`/`pd.Series`/`np.ndarray` cell replaced by its
+    `repr()` string, which is hashable and still discriminates on content) rather than the raw frame,
+    then apply the resulting duplicate mask to the ORIGINAL frame -- so the real (unhashable) objects
+    are preserved in the returned/saved data, only the comparison itself is made hashable-safe.
+    Detected by type, not a hardcoded column-name list, so any future unhashable-valued grid/constant
+    parameter is handled automatically, not just today's three.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        Frame to de-duplicate (typically `previous_frame` concatenated with the current sweep's
+        `results`).
+
+    Returns
+    -------
+    pd.DataFrame
+        `df` with duplicate rows removed, comparing on every column's actual content.
+    """
+    comparison_df = df.apply(lambda col: col.map(
+        lambda v: repr(v) if isinstance(v, (list, dict, pd.Series, np.ndarray)) else v))
+    return df[~comparison_df.duplicated()]
+
+
 # Kwargs that belong on MultiProductAgent, not RLTradingEnv -- pulled out of env_kwargs by
 # env_parametrisation_loop below (RLTradingEnv.__init__ has no such parameters; passing them straight
 # into RLTradingEnv(**env_kwargs) would raise TypeError). predictor_names is intentionally absent here:
@@ -1728,9 +1764,9 @@ def env_parametrisation_loop(env_price_sampling_rate_minutes: int,
         except ValueError:  # otherwise just save result
             new_frame = results
 
-        try:  # duplicate removal
-            new_frame.drop_duplicates(inplace=True)
-        except TypeError as err:
+        try:  # duplicate removal (tolerant of unhashable-valued columns -- see helper docstring)
+            new_frame = _drop_duplicates_tolerant(new_frame)
+        except Exception as err:
             print("Error during duplicate removal:", err)
 
         # save:
@@ -1998,9 +2034,9 @@ def ma_agent_parametrisation_loop(env_price_sampling_rate_minutes: int,
         except ValueError:  # otherwise just save result
             new_frame = results
 
-        try:  # duplicate removal
-            new_frame.drop_duplicates(inplace=True)
-        except TypeError as err:
+        try:  # duplicate removal (tolerant of unhashable-valued columns -- see helper docstring)
+            new_frame = _drop_duplicates_tolerant(new_frame)
+        except Exception as err:
             print("Error during duplicate removal:", err)
 
         # save:
