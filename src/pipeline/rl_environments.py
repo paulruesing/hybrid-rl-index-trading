@@ -1542,8 +1542,15 @@ class RLTradingEnv(gym.Env):
 # signal_smoothing_halflife_days/min_holding_days (the two "patience mechanisms") are agent-only for
 # the exact same reason -- RLTradingEnv has no such parameters either -- and, being plain floats/ints,
 # are automatically usable as ordinary sweepable grid axes the moment a list is passed for either.
+# vol_regime_series/vol_leverage_caps (the third "patience/risk" mechanism, RESEARCH_ROADMAP.md sec 4.2's
+# 2026-07-22 addendum) are agent-only for the same reason. vol_regime_series is a plain pd.Series --
+# never itself list-typed -- so it is always a constant, never accidentally swept; vol_leverage_caps is
+# a tuple-of-tuples when constant (mirrors abs_potential_threshold_steps' own tuple convention) or a
+# list of tuple-of-tuples configs when swept (isinstance(v, list) at the grid-detection line below),
+# with a bare None entry usable as one of the swept values for an explicit no-cap baseline arm.
 AGENT_ONLY_KEYS = ['abs_potential_threshold_steps', 'weighting_scheme', 'predictor_weights',
-                   'predictor_skill_scores', 'signal_smoothing_halflife_days', 'min_holding_days']
+                   'predictor_skill_scores', 'signal_smoothing_halflife_days', 'min_holding_days',
+                   'vol_regime_series', 'vol_leverage_caps']
 
 # Env-level cost/sizing kwargs that ma_agent_parametrisation_loop routes to RLTradingEnv rather than
 # MovingAverageAgent, so they can be shared, identical constants across both drivers for a fair
@@ -1661,6 +1668,20 @@ def env_parametrisation_loop(env_price_sampling_rate_minutes: int,
         try:
             temp_env = RLTradingEnv(**env_kwargs)
 
+            # vol-regime awareness (RESEARCH_ROADMAP.md sec 4.2's 2026-07-22 addendum) needs
+            # MultiProductAgent's own price_series/daily_prediction_hour + the reset -> align_to ->
+            # run_env_backtest(reset_environment=False) sequence -- mirroring
+            # ma_agent_parametrisation_loop's identical sequencing for MovingAverageAgent. Only
+            # triggered when the caller actually set vol_regime_series (byte-identical to the historical
+            # single-call path otherwise).
+            vol_regime_enabled = agent_kwargs.get('vol_regime_series') is not None
+            if vol_regime_enabled:
+                # driver responsibility, per the addendum's design: thread the SAME price series/
+                # day-hour the env itself uses, so MultiProductAgent's own step-timestamp sequence is
+                # guaranteed to agree with the env's (unless the caller already supplied an override).
+                agent_kwargs.setdefault('price_series', temp_env.price_series)
+                agent_kwargs.setdefault('daily_prediction_hour', list(temp_env.daily_prediction_hours)[0])
+
             temp_agent = MultiProductAgent(**agent_kwargs,
                                            # Infer other parameters from environment
                                            observation_types=temp_env.observation_types,
@@ -1669,10 +1690,18 @@ def env_parametrisation_loop(env_price_sampling_rate_minutes: int,
                                            include_open_leverage_category=temp_env.include_open_leverage_category,
                                            potential_treshold_horizon_days=temp_env.potential_horizon_days)
 
-            # Settings and losses
-            _, _, metric_tuple = temp_env.run_env_backtest(temp_agent, mute_environment=True, reset_environment=True,
-                                                           track_portfolio_exposure_every=track_portfolio_exposure_every,
-                                                           plot_results=False)
+            if vol_regime_enabled:
+                _, _ = temp_env.reset()
+                temp_agent.align_to(temp_env.current_step_timestamp)
+                _, _, metric_tuple = temp_env.run_env_backtest(temp_agent, mute_environment=True,
+                                                               reset_environment=False,
+                                                               track_portfolio_exposure_every=track_portfolio_exposure_every,
+                                                               plot_results=False)
+            else:
+                # Settings and losses
+                _, _, metric_tuple = temp_env.run_env_backtest(temp_agent, mute_environment=True, reset_environment=True,
+                                                               track_portfolio_exposure_every=track_portfolio_exposure_every,
+                                                               plot_results=False)
         except (ValueError, AttributeError) as e:
             print("Caught an exception:", e)
             metric_tuple = (np.nan, np.nan, np.nan, np.nan, np.nan, np.nan)

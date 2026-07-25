@@ -115,6 +115,175 @@ def _apply_min_holding_period(raw_action: int, current_day, state: dict, min_hol
     return raw_action
 
 
+##### Shared volatility-regime helpers (reused by MultiProductAgent and MovingAverageAgent) #####
+# RESEARCH_ROADMAP.md sec 4.2's 2026-07-22 addendum: momentum is regime-dependent (momentum crashes
+# cluster in specific volatility regimes, per Daniel/Moskowitz), so a trailing-volatility-conditioned
+# MAXIMUM leverage-tier cap is a defensible, tractable first version of a regime filter on top of the
+# existing decision layer -- not continuous/proportional position sizing (an RLTradingEnv trade-sizing
+# change, explicitly out of scope here), but a discrete cap on which leverage tier the agent's raw
+# action is allowed to select, reusing the SAME action-index arithmetic MultiProductAgent.__init__
+# already uses to build self.actions (agenda-style task's own instruction: re-derive the tier-to-action
+# mapping from the actual code, don't assume a specific numbering).
+
+def compute_trailing_volatility_series(daily_price_series: pd.Series, window_days: int = 20,
+                                       annualize: bool = True) -> pd.Series:
+    """
+    Build a trailing realised-volatility series suitable for `vol_regime_series` (the shared
+    vol-regime leverage cap on `MultiProductAgent`/`MovingAverageAgent`, see module docstring above).
+
+    Rolling standard deviation of log returns over `window_days` TRADING days (not calendar days) --
+    the caller must pass an already daily-sampled price series (one observation per trading day, e.g.
+    `MovingAverageAgent`'s own private `_daily_price_series`, or an equivalent series built via
+    `rl_environments.compute_daily_step_timestamps`), not a raw intraday series -- otherwise the window
+    would silently span a different real-world timeframe than `window_days` implies.
+
+    Parameters
+    ----------
+    daily_price_series : pd.Series
+        Datetime-indexed, one-observation-per-trading-day price series.
+    window_days : int, default 20
+        Trailing window length, in trading days, for the realised-volatility estimate. Default of 20
+        (~1 trading month) mirrors the standard realised-volatility convention in the time-series
+        momentum literature this mechanism is motivated by (Moskowitz/Ooi/Pedersen scale position size
+        by a trailing ~1-month realised-vol estimate) -- long enough to smooth single-day noise, short
+        enough to react to a genuine regime shift within weeks rather than a whole quarter.
+    annualize : bool, default True
+        Multiply the raw daily-return std by `sqrt(252)` so the series reads in conventional
+        "annualised volatility" units (e.g. 0.20 = 20%/year), matching the units this module's
+        `vol_leverage_caps` thresholds are documented to assume.
+
+    Returns
+    -------
+    pd.Series
+        Datetime-indexed trailing volatility series. `NaN` for the first `window_days` entries, where
+        no full trailing window exists yet -- the cap-resolution helper below treats a `NaN`/missing
+        reading as "no cap" (fail open), the same convention every other patience mechanism in this
+        module uses for its own None/unset default.
+    """
+    log_returns = np.log(daily_price_series / daily_price_series.shift(1))
+    vol = log_returns.rolling(window_days).std()
+    if annualize:
+        vol = vol * np.sqrt(252)
+    return vol
+
+
+def _align_step_cursor(step_timestamp_list: list, start_timestamp: pd.Timestamp) -> int:
+    """
+    Shared alignment primitive, reused (not duplicated) by `MultiProductAgent.align_to` and
+    `MovingAverageAgent.align_to`. Locates `start_timestamp` in `step_timestamp_list` and returns its
+    index -- this is what actually guarantees lock-step with the paired environment, not a shared
+    starting INDEX (see each class's own `align_to` docstring).
+
+    Raises
+    ------
+    ValueError
+        If `start_timestamp` is not found -- signals a misconfiguration (e.g. mismatched price_series
+        or daily_prediction_hour between the agent and the paired environment), not silently tolerated.
+    """
+    return step_timestamp_list.index(start_timestamp)
+
+
+def _advance_step_cursor(step_timestamp_list: list, step_ind: int) -> int:
+    """
+    Shared cursor-advance primitive, reused (not duplicated) by `MultiProductAgent` and
+    `MovingAverageAgent`. Advances `step_ind` by exactly 1, then skips any subsequent `None` entries
+    (spots with no price data for that day/hour combination) -- copied verbatim in spirit from
+    `RLTradingEnv.current_step_timestamp`'s own stepping rule (`rl_environments.py`), so an agent
+    stepping via this helper stays in lock-step with the paired environment for the whole backtest.
+    """
+    step_ind += 1
+    while step_ind < len(step_timestamp_list) and step_timestamp_list[step_ind] is None:
+        step_ind += 1
+    return step_ind
+
+
+def _resolve_vol_regime_max_tiers(vol_regime_series: Union[pd.Series, None], timestamp: pd.Timestamp,
+                                  vol_leverage_caps) -> Union[int, None]:
+    """
+    Resolve the maximum PERMITTED LEVERAGE-TIER COUNT (not a specific tier index -- see
+    `_apply_vol_regime_cap`) for the current volatility regime, via an as-of (not exact-date) lookup
+    against `vol_regime_series` -- the same lookup discipline
+    `predictors.ReplayPredictor.predict`'s as-of fix established (an exact-date match silently drops
+    the signal on any day `vol_regime_series` itself wasn't computed at, e.g. a gap or a different
+    sampling cadence -- `.asof()` instead replays the most recently known trailing-vol reading).
+
+    Parameters
+    ----------
+    vol_regime_series : pd.Series or None
+        Precomputed, time-indexed trailing-volatility series (e.g.
+        `compute_trailing_volatility_series`'s output). `None` disables the mechanism entirely.
+    timestamp : pd.Timestamp
+        The current step's timestamp to look up.
+    vol_leverage_caps : tuple of (float, int) or None
+        Ascending-by-threshold sequence of `(vol_threshold, max_permitted_tiers)` pairs.
+        `max_permitted_tiers` is a COUNT (not an index): the leverage-tier ordinals `0 .. count-1`
+        (`0` = the lowest, `n_leverage_categories - 1` = the highest, exactly `MultiProductAgent`'s own
+        internal tier ordering) remain selectable once trailing vol reaches/exceeds `vol_threshold`;
+        `0` forces flat. `None`/empty disables the mechanism entirely (byte-identical to unset).
+
+    Returns
+    -------
+    int or None
+        `None` if no cap should be applied this step (mechanism disabled, or no trailing-vol reading
+        available yet -- e.g. still inside the trailing window's own warm-up: "fail open", matching
+        every other patience mechanism's None/unset convention in this module). Otherwise the resolved
+        `max_permitted_tiers` count.
+    """
+    if vol_regime_series is None or not vol_leverage_caps:
+        return None
+    trailing_vol = vol_regime_series.asof(timestamp)
+    if trailing_vol is None or (isinstance(trailing_vol, float) and np.isnan(trailing_vol)):
+        return None  # no reading yet (e.g. inside the trailing window's own warm-up) -- fail open
+
+    max_tiers = None  # uncapped until the first threshold is cleared
+    for threshold, permitted_tiers in vol_leverage_caps:  # ascending-threshold order, caller's responsibility
+        if trailing_vol >= threshold:
+            max_tiers = permitted_tiers
+    return max_tiers
+
+
+def _apply_vol_regime_cap(action: int, max_tiers: Union[int, None]) -> int:
+    """
+    Downgrade `action`'s leverage tier to the highest tier `max_tiers` still permits (or force flat,
+    action `0`, if `max_tiers == 0`), reusing the SAME action-index arithmetic
+    `MultiProductAgent.__init__` uses to build `self.actions` in the first place --
+    `action = (subtype + 1) + 4 * tier`, where `tier` is the 0-indexed leverage-tier ordinal (ascending
+    with leverage) and `subtype in {0: buy_long, 1: sell_long, 2: buy_short, 3: sell_short}` -- rather
+    than re-deriving the mapping via a lookup into `self.actions`/`self.lower_thresholds`.
+
+    Only applied to BUY actions (subtype 0/2: buy_long/buy_short -- opening or increasing exposure).
+    SELL actions (subtype 1/3, unwind) and the flat action (`0`) are always passed through unchanged --
+    mirroring `_apply_min_holding_period`'s own "unwinding/flat is always permitted" carve-out: a cap on
+    MAXIMUM exposure has no defensible reason to block reducing exposure.
+
+    Parameters
+    ----------
+    action : int
+        The action index to (possibly) downgrade -- the output of the existing threshold-lookup and
+        patience-mechanism (EMA smoothing, min-holding-period) post-processing.
+    max_tiers : int or None
+        `_resolve_vol_regime_max_tiers`'s output. `None` disables the mechanism for this call
+        (returns `action` unchanged -- byte-identical to today's behaviour).
+
+    Returns
+    -------
+    int
+        `action` unchanged, `action` downgraded to the highest permitted tier's equivalent buy action,
+        or `0` (flat) if `max_tiers == 0`.
+    """
+    if max_tiers is None or action == 0:
+        return action
+    tier, subtype = divmod(action - 1, 4)
+    if subtype not in (0, 2):  # sell_long/sell_short (unwind) -- always permitted, unaffected
+        return action
+    if max_tiers <= 0:
+        return 0  # regime forces flat
+    if tier < max_tiers:  # already within the permitted range
+        return action
+    capped_tier = max_tiers - 1  # highest tier still permitted
+    return subtype + 4 * capped_tier + 1
+
+
 class MultiProductAgent:
     """
     Manual trading agent callable with RLTradingEnv observations.
@@ -137,6 +306,10 @@ class MultiProductAgent:
                  predictor_skill_scores: dict = None,
                  signal_smoothing_halflife_days: float = None,
                  min_holding_days: int = 0,
+                 vol_regime_series: pd.Series = None,
+                 vol_leverage_caps: tuple = None,
+                 price_series: pd.Series = None,
+                 daily_prediction_hour: int = None,
                  ):
         """
         Initialize a MultiProductAgent instance.
@@ -203,6 +376,43 @@ class MultiProductAgent:
             vector -- so one `predict()`/`get_decision()` call is treated as one "day"; this is an
             approximation, since a single `RLTradingEnv.step()` can occasionally skip more than one
             real calendar day when price data is missing for a slot).
+        vol_regime_series : pd.Series, optional
+            `None` (default) preserves today's exact behaviour unchanged (byte-identical -- no
+            alignment machinery is even built, see `price_series`/`daily_prediction_hour` below). When
+            set, a precomputed, time-indexed trailing-volatility series (e.g.
+            `compute_trailing_volatility_series`'s output) this agent looks up (as-of, not exact-date --
+            same lookup discipline as `predictors.ReplayPredictor.predict`'s as-of fix) at each step's
+            timestamp to resolve a maximum-leverage-tier cap (`vol_leverage_caps`) applied as the FINAL
+            post-processing step in `get_decision`, after the existing threshold-lookup and both other
+            patience mechanisms (EMA smoothing, min-holding-period). This is the "patience/risk"
+            mechanism from `RESEARCH_ROADMAP.md` sec 4.2's 2026-07-22 addendum: cap exposure in
+            high-volatility regimes, uncapped otherwise.
+        vol_leverage_caps : tuple of (float, int), optional
+            Required (non-`None`/non-empty) for `vol_regime_series` to have any effect. Ascending-by-
+            threshold sequence of `(vol_threshold, max_permitted_tiers)` pairs, e.g.
+            `((0.20, 3), (0.35, 1))` -- once trailing (annualised) vol reaches/exceeds `0.20`, only the
+            lowest 3 leverage tiers remain selectable for BUY actions; once it reaches `0.35`, only the
+            lowest 1 (i.e. forced to `leverage_categories`' smallest bracket); a `max_permitted_tiers`
+            of `0` forces flat. `max_permitted_tiers` is a COUNT of tiers (0-indexed ordinals
+            `0 .. count-1`), not a real leverage multiplier -- this class never receives the actual
+            `leverage_categories` values (only their count), so tiers are addressed the same way
+            `n_leverage_categories` already addresses them everywhere else in this class. Below the
+            lowest threshold, or while no trailing-vol reading is available yet, no cap applies (fail
+            open). Only ever downgrades BUY actions (opening/increasing exposure); SELL (unwind) and
+            flat actions are always passed through unchanged (mirrors `min_holding_days`' own carve-out
+            -- a cap on maximum exposure has no defensible reason to block reducing exposure).
+        price_series : pd.Series, optional
+            Required iff `vol_regime_series` is set (ignored otherwise). The SAME price series the
+            paired `RLTradingEnv` uses -- this agent has no other source of "what day is it" (unlike
+            `MovingAverageAgent`, it never reads price values from this series, only builds its own
+            `_step_timestamp_list` from it via `rl_environments.compute_daily_step_timestamps`, so its
+            per-trading-day timestamp sequence is, by construction, identical to the paired
+            environment's own). The driver must call `align_to(env.current_step_timestamp)` right after
+            `env.reset()`, exactly mirroring `MovingAverageAgent`'s own driver contract.
+        daily_prediction_hour : int, optional
+            Required iff `vol_regime_series` is set (ignored otherwise). Must match the paired
+            environment's own (anchor) predictor's `daily_prediction_hour` for the two per-day
+            timestamp sequences to agree (same constraint `MovingAverageAgent` documents).
         """
         self.observation_types = observation_types
         self.observation_horizons_minute = observation_horizons_minute
@@ -254,6 +464,26 @@ class MultiProductAgent:
         self._holding_state = {'entry_day': None, 'entry_side': None}
         self._day_index = 0  # incremented once per get_decision() call; see min_holding_days docstring
 
+        # initialise vol-regime leverage cap (also a no-op at its default -- byte-identical to the
+        # historical behaviour unless explicitly enabled). Unlike the other two patience mechanisms,
+        # this one needs real calendar-timestamp access (an as-of lookup against vol_regime_series, not
+        # a call-counter approximation) -- so it needs its own private step-timestamp cursor, built and
+        # driven exactly like MovingAverageAgent's own (see align_to() below).
+        self.vol_regime_series = vol_regime_series
+        self.vol_leverage_caps = vol_leverage_caps
+        self._step_timestamp_list = None
+        self._step_ind = None  # unset until align_to() is called by the comparison driver
+        if vol_regime_series is not None:
+            if price_series is None or daily_prediction_hour is None:
+                raise ValueError("vol_regime_series requires both price_series and daily_prediction_hour "
+                                 "(this class has no other source of calendar timestamps -- see the "
+                                 "vol_regime_series docstring).")
+            # deferred import to avoid a circular import at module-load time (rl_environments.py imports
+            # MultiProductAgent from this module at its own top level) -- mirrors MovingAverageAgent's
+            # own identical deferred import, see its constructor for the full reasoning.
+            from src.pipeline.rl_environments import compute_daily_step_timestamps
+            self._step_timestamp_list = compute_daily_step_timestamps(price_series, {daily_prediction_hour})
+
         # initialise predictor weighting scheme:
         self.weighting_scheme = weighting_scheme
         if weighting_scheme == 'equal':
@@ -277,6 +507,38 @@ class MultiProductAgent:
             self._predictor_weights = raw
         else:
             raise ValueError(f"Unknown weighting_scheme: {weighting_scheme}")
+
+    def align_to(self, start_timestamp: pd.Timestamp) -> None:
+        """
+        Align this agent's internal step cursor to the paired environment's current timestamp.
+
+        Only meaningful (and only needs calling) when `vol_regime_series` was provided at construction
+        time -- mirrors `MovingAverageAgent.align_to` exactly (both call the shared
+        `_align_step_cursor` helper), so a vol-regime-aware `MultiProductAgent` is driven with the
+        identical `env.reset()` -> `agent.align_to(env.current_step_timestamp)` handshake already
+        established for `MovingAverageAgent`.
+
+        Parameters
+        ----------
+        start_timestamp : pd.Timestamp
+            The environment's current step timestamp (`env.current_step_timestamp`) to align to.
+
+        Raises
+        ------
+        RuntimeError
+            If `vol_regime_series`/`price_series` were not provided at construction time -- there is no
+            step-timestamp cursor to align (this agent doesn't need alignment unless vol-regime
+            awareness is enabled).
+        ValueError
+            If `start_timestamp` is not found in this agent's own timestamp sequence -- signals a
+            misconfiguration (e.g. mismatched price_series or daily_prediction_hour between this agent
+            and the paired environment), not silently tolerated.
+        """
+        if self._step_timestamp_list is None:
+            raise RuntimeError("align_to() called but vol_regime_series/price_series were not provided "
+                              "at construction time -- there is no step-timestamp cursor to align "
+                              "(alignment is only needed when vol-regime awareness is enabled).")
+        self._step_ind = _align_step_cursor(self._step_timestamp_list, start_timestamp)
 
     def describe(self) -> str:
         """
@@ -392,6 +654,25 @@ class MultiProductAgent:
                                            self.min_holding_days, self._long_actions, self._short_actions)
         self._day_index += 1
 
+        # optional patience mechanism 3: cap the raw action's leverage tier according to the current
+        # trailing-volatility regime (RESEARCH_ROADMAP.md sec 4.2's 2026-07-22 addendum). Applied as the
+        # FINAL post-processing step, after both other patience mechanisms. None/unset (default) is
+        # byte-identical to the historical behaviour -- self.vol_regime_series is None whenever this
+        # wasn't explicitly enabled at construction time, and _resolve_vol_regime_max_tiers/
+        # _apply_vol_regime_cap are both no-ops in that case.
+        if self.vol_regime_series is not None:
+            if self._step_ind is None:
+                raise RuntimeError(
+                    "MultiProductAgent.get_decision() called with vol_regime_series set, but align_to() "
+                    "has not been called yet -- the driver constructing a vol-regime-aware "
+                    "MultiProductAgent must call align_to(env.current_step_timestamp) right after "
+                    "env.reset(), mirroring MovingAverageAgent's own driver contract "
+                    "(ma_agent_parametrisation_loop).")
+            today = self._step_timestamp_list[self._step_ind]
+            max_tiers = _resolve_vol_regime_max_tiers(self.vol_regime_series, today, self.vol_leverage_caps)
+            action = _apply_vol_regime_cap(action, max_tiers)
+            self._step_ind = _advance_step_cursor(self._step_timestamp_list, self._step_ind)
+
         return action
 
     def predict(self, observation: np.ndarray) -> (int, None):
@@ -473,6 +754,8 @@ class MovingAverageAgent:
                  potential_treshold_horizon_days: int = 90,
                  signal_smoothing_halflife_days: float = None,
                  min_holding_days: int = 0,
+                 vol_regime_series: pd.Series = None,
+                 vol_leverage_caps: tuple = None,
                  ):
         """
         Initialize a MovingAverageAgent instance.
@@ -529,6 +812,18 @@ class MovingAverageAgent:
             `_step_timestamp_list`/`align_to()` machinery (§3.3), not a call-counter proxy, since it
             already has genuine calendar awareness. Also deliberately NOT forwarded to the private
             `_threshold_agent`, for the same reason as above.
+        vol_regime_series : pd.Series, optional
+            `None` (default) preserves today's exact behaviour unchanged. When set, reuses the same
+            vol-regime leverage-cap mechanism as `MultiProductAgent` (`RESEARCH_ROADMAP.md` sec 4.2's
+            2026-07-22 addendum) -- applied after both other patience mechanisms, using this agent's own
+            already-available `today`/`_step_ind` (no separate alignment machinery needed, unlike
+            `MultiProductAgent`, since this agent already has genuine calendar awareness -- see class
+            docstring). Also deliberately NOT forwarded to the private `_threshold_agent`, for the same
+            reason as the other two patience mechanisms above.
+        vol_leverage_caps : tuple of (float, int), optional
+            Required (non-`None`/non-empty) for `vol_regime_series` to have any effect. See
+            `MultiProductAgent`'s own docstring for the exact `(vol_threshold, max_permitted_tiers)`
+            semantics -- identical here.
 
         Raises
         ------
@@ -570,6 +865,8 @@ class MovingAverageAgent:
         self.min_holding_days = min_holding_days
         self._ema_state = None
         self._holding_state = {'entry_day': None, 'entry_side': None}
+        self.vol_regime_series = vol_regime_series
+        self.vol_leverage_caps = vol_leverage_caps
 
         # private, action-space-only agent: constructed purely to reuse its lower_thresholds/actions/
         # get_decision (the exact production threshold-to-action table) -- its own predict() is never
@@ -623,7 +920,7 @@ class MovingAverageAgent:
             misconfiguration (e.g. mismatched price_series or daily_prediction_hour between this
             agent and the paired environment), not silently tolerated.
         """
-        self._step_ind = self._step_timestamp_list.index(start_timestamp)
+        self._step_ind = _align_step_cursor(self._step_timestamp_list, start_timestamp)
 
     def _compute_signal(self, today: pd.Timestamp) -> float:
         """
@@ -715,11 +1012,18 @@ class MovingAverageAgent:
         action = _apply_min_holding_period(action, today, self._holding_state, self.min_holding_days,
                                            self._threshold_agent._long_actions, self._threshold_agent._short_actions)
 
+        # optional patience mechanism 3: vol-regime leverage cap (RESEARCH_ROADMAP.md sec 4.2's
+        # 2026-07-22 addendum) -- same shared cap-resolution/application helpers as MultiProductAgent,
+        # using this agent's own already-available 'today' (no separate alignment machinery needed,
+        # unlike MultiProductAgent -- see class/constructor docstrings). None/unset (default) is
+        # byte-identical to the historical behaviour.
+        if self.vol_regime_series is not None:
+            max_tiers = _resolve_vol_regime_max_tiers(self.vol_regime_series, today, self.vol_leverage_caps)
+            action = _apply_vol_regime_cap(action, max_tiers)
+
         # advance own cursor exactly like RLTradingEnv.current_step_timestamp does (rl_environments.py):
         # a plain +=1, then skip any None entries (spots with no data for that day/hour combination).
-        self._step_ind += 1
-        while self._step_ind < len(self._step_timestamp_list) and self._step_timestamp_list[self._step_ind] is None:
-            self._step_ind += 1
+        self._step_ind = _advance_step_cursor(self._step_timestamp_list, self._step_ind)
 
         return action, np.nan
 
