@@ -602,3 +602,178 @@ scratchpad and its `gate_verdict.json` output matches the full-history entry's o
 `WALKFORWARD_RETRAIN_BENCHMARK_AGENDA.md` itself (the agenda's own §4.3 code block is now stale relative to
 the shipped implementation) — left as a follow-up documentation fix rather than done here, since editing
 the agenda document itself was not requested.
+
+---
+
+## Agent Benchmark Results — volatility-regime leverage cap run (2026-07-25)
+
+**Context.** §4.2's 2026-07-22 addendum (above) flagged a volatility-regime filter / vol-scaled position
+sizing as "the more defensible first version" of a momentum-regime-conditioning idea, explicitly sequenced
+*after* the unconditional MA-vs-ML benchmark reported its gate verdict — both prior entries above satisfy
+that precondition. This pass adds the mechanism as a third "patience/risk" mechanism (alongside
+`signal_smoothing_halflife_days`/`min_holding_days`): a **maximum-leverage-tier cap** driven by trailing
+realised volatility (not continuous/proportional position sizing — that remains explicitly out of scope,
+a bigger change to `RLTradingEnv`'s own trade-sizing mechanics), fixes a real, previously-flagged-but-
+unfixed driver bug, and re-runs the full agent benchmark with the new mechanism as a grid axis.
+
+**Implementation (3 commits).** (1) `vol_regime_series`/`vol_leverage_caps` constructor parameters on both
+`MultiProductAgent` and `MovingAverageAgent` (`rl_agents.py`), plus a new
+`compute_trailing_volatility_series` helper (rolling std of log returns, default 20-trading-day window,
+annualised) and shared cap-resolution/application helpers
+(`_resolve_vol_regime_max_tiers`/`_apply_vol_regime_cap`, reusing the exact action-index arithmetic
+`MultiProductAgent.__init__` already uses, not a re-derived mapping). `MultiProductAgent` gained the same
+private `_step_timestamp_list`/`align_to()`/cursor-advance alignment machinery `MovingAverageAgent` already
+had (factored into shared module-level helpers, not duplicated), since it otherwise has zero access to real
+calendar timestamps. Cap resolution uses an as-of (`pd.Series.asof`) lookup, mirroring
+`ReplayPredictor.predict`'s own as-of fix, to avoid the identical class of exact-date-miss bug. The cap only
+ever downgrades BUY actions (opening/increasing exposure); SELL/unwind and flat actions are always passed
+through unchanged. `None`/unset is byte-identical to prior behaviour for both classes, verified by smoke
+test. (2) `_check_ma_agent_anchor_warmup`: a pre-flight check in `ma_agent_parametrisation_loop`, run once
+before the sweep starts, that resolves the env's actual starting step via a probe `env.reset()` and raises
+a clear, actionable `ValueError` (stating days needed vs. available, and the two concrete remedies) if the
+swept grid's largest `long_window_days` won't fit the anchor's own warm-up — replacing the prior
+"silently crash on the first step of every affected config" behaviour (the exact gap the 2026-07-22 entry's
+bug 1 flagged as worth a driver-level fix, left unfixed there). (3) `_drop_duplicates_tolerant`: a real bug
+found mid-pass, not assumed away — `drop_duplicates()` on the `backtest_database_dir` bookkeeping write
+raised `TypeError` (silently caught, skipping dedup for the whole frame) the moment a container-typed
+constant column (`vol_regime_series`, `predictor_skill_scores`) appeared; fixed by comparing rows on a
+`repr()`'d copy while preserving real objects in the saved data. Confirmed the two *actual results* CSVs
+this run's numbers come from were unaffected (48/72 rows, no NaN, no duplicate grid rows — the bug only hit
+the separate database-append file). All three verified: default-unchanged checks (`vol_regime_series=None`
+byte-identical for both agent classes), a hand-verified cap-application case (`get_decision` through a
+low→high vol regime transition, forcing the expected tier downgrade and then a forced-flat), an alignment
+lock-step check for `MultiProductAgent`'s new timestamp cursor through a deliberate data gap (mirroring how
+`MovingAverageAgent`'s own alignment was verified in the 2026-07-22 pass), and an end-to-end
+`ma_agent_parametrisation_loop` re-run confirming the anchor-warmup fix actually lets a previously-crashing
+grid complete.
+
+**Setup — reconstruction, stated plainly.** The original driver script for the two prior full-history runs
+is confirmed gone from this session too (`git log --all`, this session's own scratchpad directory — neither
+turned up `run_full_history_benchmark.py` or any equivalent). Reconstructed instead, per this task's own
+fallback instruction, from `AGENT_BENCHMARK_AGENDA.md`/the two prior entries' prose plus
+`KOCertificateSet`'s actual constructor:
+- **Price series**: the identical raw download (`data/minutely_price_downloads/2025-10-02 ... 2014-10-23 to
+  2025-10-01.csv`) interpolated locally via `time_interpolation_new_sampling_rate` at
+  `StockPriceDataManager`'s own default settings (`custom_start_hour=16`, `manual_operating_hours=(8,22)`,
+  `price_column='open'`) to 15min (env), 60min (b), 1d (c), 7d (d) resolutions. The 15min series resolved to
+  **exactly 159,836 rows** — matching the 2026-07-22 entry's own reported row count precisely, which is
+  strong evidence the interpolation methodology was reconstructed faithfully, not merely approximately.
+- **Synthetic `KOCertificateSet`**: 12 generation timestamps, evenly spaced across the price series (with a
+  45-calendar-day buffer from both ends so `KOCertificate.base_price_series`'s own date2 fallback chain
+  always resolves in-range) and snapped to the nearest real price timestamp:
+  `2014-12-08, 2015-11-27, 2016-11-16, 2017-11-06, 2018-10-26, 2019-10-18, 2020-10-07, 2021-09-27,
+  2022-09-16, 2023-09-07, 2024-08-27, 2025-08-18`. `n_products_per_direction=5`, `lowest_leverage=1.0`,
+  `highest_leverage=5.0` → 120 certificates, matching both prior entries' own reported count. **These exact
+  generation timestamps are a reconstruction, not a recovered original** — the original run's own timestamps
+  are unrecoverable, so this run's absolute return/Sharpe numbers are not directly comparable to the
+  2026-07-22/07-23 entries' own recorded figures; only the gate *verdict* and *within-this-run* comparisons
+  (capped vs. uncapped, on the identical reconstructed setup) are read as meaningful here.
+- **Predictors**: the same 7 honest (2026-07-05) checkpoints, instantiated directly as `LSTMPredictor`
+  instances (bypassing `PredictorManager.instantiate_predictor`, which needs a live `data_manager` pointed
+  at a populated `interpolated_files_dir` this worktree doesn't have) — per this task's own explicit
+  permission, the **fixed 7-checkpoint ensemble**, not the walk-forward-retrained `ReplayPredictor` ensemble
+  from the most recent benchmark (a separate, already-answered research question).
+- **`vol_regime_series`**: `compute_trailing_volatility_series` on the daily-reduced (16:00) price series,
+  20-trading-day window, annualised. Distribution over the full ~11-year window: median 16.5%, p90 28.9%,
+  p95 36.1%, max 77.5% (COVID/2018-selloff-level spikes) — used to calibrate two `vol_leverage_caps`
+  settings against real percentiles, not guessed blind: **moderate** `((0.25, 2), (0.40, 0))` (caps to the
+  lowest 2 of 4 leverage tiers above ~80th-percentile vol, forces flat above ~97th-percentile) and **tight**
+  `((0.18, 2), (0.30, 1), (0.45, 0))` (starts capping near the median, tightens progressively).
+
+**Grid actually run** (kept the 2026-07-22 entry's own validated axes fixed, added `vol_leverage_caps` as a
+new 3-valued axis on top — not a full cartesian re-explosion, per this task's own "keep wall-clock
+reasonable" instruction): `MultiProductAgent`, 48 configs (the same 16-config grid — `abs_potential_threshold_steps`
+in `{(.0025,.0075,.015), (.02,.075,.35)}` × `weighting_scheme` in `{equal, skill}` ×
+`signal_smoothing_halflife_days` in `{None, 30}` × `min_holding_days` in `{0, 10}` — × `vol_leverage_caps`
+in `{None, moderate, tight}`, ensemble fixed to all 7 checkpoints via the list-of-lists convention, d3
+ordered first to anchor `MovingAverageAgent`'s own env with the largest available warm-up); `MovingAverageAgent`,
+72 configs (`short_window_days` in `{10, 20}` × `long_window_days` in `{60, 120, 200}` ×
+`signal_smoothing_halflife_days` in `{None, 30}` × `min_holding_days` in `{0, 10}` × `vol_leverage_caps` in
+`{None, moderate, tight}`). **120 configs total, 35.6 minutes measured wall-clock** — well within a single
+session, no re-plan needed.
+
+**Results.**
+- `MultiProductAgent`: the entire 48-config grid collapses to only **4 distinct (Mean, SharpeRatio)
+  outcomes** — reconfirming, independently, the 2026-07-22/07-23 finding that the averaged-predictor
+  potential is a near-constant, bias-only signal (`DIRECTION_SIGNAL_INVESTIGATION.md` F1):
+  `weighting_scheme`/`signal_smoothing_halflife_days`/`min_holding_days` remain provably inert (byte-identical
+  Mean/Sharpe within every threshold×cap cell, std=0.0). Best config: the **uncapped** tight-threshold
+  arm, mean **+2.12%/period**, Sharpe **+0.137** — a single static leveraged long position held for the
+  whole ~11-year window. **Vol-regime capping never helps this agent in this pass**: both moderate (mean
+  +0.79%, Sharpe +0.114) and tight (mean +0.80%, Sharpe +0.130) caps strictly underperform the uncapped
+  arm on both metrics, at the same threshold tuple. This is mechanistically expected, not a contradiction of
+  the mechanism's design: a cap that periodically curtails exposure during high-vol regimes can only ever
+  cut into whatever static position is already held — with a signal that never varies, there is nothing
+  for a *regime* filter to condition on, so it can only erode the (here, net-positive) uncapped outcome.
+  The wide-threshold arm remains fully degenerate (never trades, Sharpe `-inf`) regardless of cap, unchanged
+  from before.
+- `MovingAverageAgent`: genuine, real, but **geographically localised** vol-regime effect. The best window
+  pair, `short_window_days=20, long_window_days=60`, was *already* the best-performing pair in the
+  **uncapped** 24-config sub-grid (Sharpe +0.072) — vol-regime capping did not create this pair's edge, it
+  built on it: at that specific pair, both cap settings deliver a consistent, monotonic Sharpe uplift
+  (moderate +0.091, tight **+0.095**, both beating every uncapped variant at the same pair). But across the
+  full grid, matching every (window pair × smoothing × holding-period) combination against its own capped
+  and uncapped counterpart (12 matched triples), tight-cap only wins on Sharpe in **6/12** and moderate-cap
+  in **7/12** — a coin-flip, not a broadly reliable effect (mean improvement +0.018/+0.011 with std
+  0.030/0.018, min actually negative in both cases). Directionally consistent with the momentum-crash
+  literature's regime-dependence prior (Daniel/Moskowitz, cited in the §4.2 addendum), but the evidence here
+  is localised/suggestive — a small number of genuinely favourable regimes for one already-good config, not
+  a demonstrated broad edge.
+- **Gate verdict: `ambiguous`** (first time the mean condition has passed in this project's three agent
+  benchmark runs to date — `mean_condition_passes=true`, `sharpe_condition_passes=false`). ML best mean
+  (+2.12%) clears MA best mean (+0.25%) by +1.86pp against a required +1.36pp margin. ML best Sharpe
+  (+0.137) does **not** clear MA best Sharpe (+0.095, itself the tight-cap winner above) by the required
+  margin — gap +0.042 vs. required +0.115, failing by a wide margin. Both conditions must hold for a
+  `pass`; one passing and one failing is `ambiguous` by the gate's own design, not silently resolved.
+
+**Interpretation, per this project's own established discipline — stated plainly, not just the bare
+verdict.** The mean-condition pass **should not be read as evidence of validated ML skill, and is not
+attributable to vol-regime filtering** — vol-regime capping was checked above and found to strictly
+*erode* `MultiProductAgent`'s margin on both metrics; the pass comes entirely from the pre-existing
+uncapped arm. With only 4 distinct outcomes across the whole 48-config grid (not 48 independent trials —
+`weighting_scheme`/smoothing/holding are provably inert against a constant signal), this is effectively a
+single, low-degrees-of-freedom draw: one particular static leveraged long position, chosen from 2
+fundamentally distinct threshold tuples, happened to land on the winning side of buy-hold alpha over this
+*specific, freshly-reconstructed* 11-year window. This is the same multiple-comparisons caution this
+project's own entries have consistently applied to the `MovingAverageAgent` baseline's best-of-many wins
+(2026-07-22's own "best of 24 configs tried... suggestive, not conclusive" framing) — applied here
+symmetrically to the ML side's own new "win," which deserves no more credit than that caution already
+grants the MA side. The Sharpe condition's continued, wide-margin failure is the more decision-relevant
+number: **the bottom line is unchanged from both prior runs — no case yet for further data/signal
+investment on the current honest predictor pool.** The `MovingAverageAgent` side's vol-regime finding is
+this pass's most genuinely new, interpretable result: a real, mechanistically sensible (not spurious)
+localised Sharpe improvement at an already-decent trend-following config, consistent with but not a full
+confirmation of the regime-dependence literature motivating this mechanism — informative and worth carrying
+forward, not yet a validated strategy.
+
+**What this does not show:** nothing here re-litigates the walk-forward-retrain finding (`DIRECTION_SIGNAL_INVESTIGATION.md`
+F1 / the 2026-07-23 entry's "regime-adaptive re-biasing, not genuine forecasting skill" reading) — combining
+vol-regime filtering with the `ReplayPredictor` walk-forward ensemble was explicitly out of scope for this
+pass (noted as a possible follow-up below, per the task's own scoping) and was not attempted given the
+fixed-checkpoint pass already consumed the session's benchmark budget reasonably. Nor does the `MultiProductAgent`
+side's null vol-regime result indicate the *mechanism itself* is broken — with a genuinely time-varying
+upstream signal (e.g. a validated predictor ensemble, or `MovingAverageAgent`'s own crossover signal, where
+it *does* show a real, if localised, effect), the cap has something real to condition on; the null result here
+is a direct, expected consequence of conditioning on a regime signal downstream of an agent whose own
+decision layer never varies, not a flaw in the cap's own implementation.
+
+**Deviations from the task, stated explicitly:** (1) the synthetic `KOCertificateSet`'s 12 generation
+timestamps are a documented reconstruction, not the recovered original (script confirmed unrecoverable this
+session too) — verified faithful via the exact 159,836-row interpolated-series match, but absolute
+return/Sharpe figures are not bit-for-bit comparable to the 2026-07-22/07-23 entries' own numbers; (2) the
+`_drop_duplicates_tolerant` fix was not part of the original task scope but was found live during this pass
+and fixed in its own commit, per standard practice for a real bug surfaced while verifying results; (3) grid
+trimming (fixing the 2026-07-22 grid's own axes, adding only `vol_leverage_caps` as a new 3-valued axis)
+was a deliberate choice to keep wall-clock reasonable (120 configs, ~36 min) rather than a full cartesian
+re-explosion of every axis against the new one.
+
+**Open questions before merge:** (1) whether to run the walk-forward-retrained `ReplayPredictor` ensemble ×
+vol-regime combination as a follow-up (flagged, not attempted here per the task's own scoping and this
+pass's already-reasonable wall-clock budget); (2) whether `MovingAverageAgent`'s window-pair-localised Sharpe
+improvement reflects a real vol-clustering effect worth pursuing further (e.g. a repeat-seed/bootstrap
+significance check on that specific window pair) or is itself a statistical artifact of one already-good
+config being tested against a small, correlated grid — this pass's own discipline flags it as suggestive
+rather than resolving it; (3) whether the reconstructed 12-generation `KOCertificateSet` construction (this
+entry's own timestamps, documented above) should be promoted to a small, committed helper function so future
+full-history benchmark passes stop depending on prose reconstruction entirely — left as a follow-up, not
+done here since it wasn't part of this task's requested scope.
