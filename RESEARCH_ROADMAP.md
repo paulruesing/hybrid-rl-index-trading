@@ -1551,3 +1551,35 @@ not-yet-done next step, to be done once the write path has run a while in produc
 (`data/minutely_price_downloads/`) were not migrated (user chose "nur die interpolierten
 Preisreihen"); reads still come from CSV everywhere; no cleanup/retention policy was added for the
 still-growing CSV snapshots (a separate concern from the SQL migration itself).
+
+### Pure-DAX agent benchmark (2026-10-11): first honest OOS test after the #61 switch
+
+Every agent-level result from #25 to #58 ran on the 0.805-correlated ETF proxy. This pass re-ran the agent
+benchmark on the pure DAX with a walk-forward design.
+
+**Method.** All 7 presets were retrained with walk-forward, fresh per fold. Category b is now testable
+because #57 gives 14 years of real hourly data. The b fold defaults and the d volume injection were done
+in-process, with no library edit. Fold predictions were replayed through the production env and agent
+settings. Five pre-registered arms were run with no search, then repeated as a second-seed replicate.
+
+**Result.** The production agent's monthly Sharpe (0.24–0.35) is not distinguishable from 1x buy-and-hold
+(0.20) on a paired bootstrap. Its higher mean comes from running at about 3× the volatility, at the top
+leverage tier about 90% of the time.
+
+**What this closes.**
+- Min-variance combination (#58's proposed fix) is closed. It assigns b only 1–3.5% weight and does not
+  beat equal weighting.
+- #58's "b hurts" result is closed: it did not replicate.
+- #58's dilution explanation is also wrong. It compared unscaled potentials, but after the agent's own
+  horizon rescaling, b dominates the composite.
+
+**Most important outcome.** The env's per-category window stride hard-codes 14 bars/day, so since
+2026-08-18 live c/d predictors receive windows on a ~1.56× distorted time scale.
+
+**Next steps.**
+1. Fix the stride: derive bars/day from the env series or the operating hours, and add a regression test
+   comparing env windows to native category windows.
+2. Re-run this benchmark unchanged after the fix, as a pre-registered re-test.
+3. Fix the zero volume after 2026-08-06 for d.
+4. Revisit the thresholds: (.0025,.0075,.015) is non-binding in 90-day units with these magnitudes. Any
+   retune must go through `holdout_protocol.py`.
