@@ -1,0 +1,37 @@
+[
+  {
+    "preset": "b1",
+    "samples": 3687,
+    "secs": 66.1
+  },
+  {
+    "preset": "b2",
+    "samples": 3684,
+    "secs": 91.4
+  },
+  {
+    "preset": "c1",
+    "samples": 3677,
+    "secs": 17.7
+  },
+  {
+    "preset": "c2",
+    "samples": 3650,
+    "secs": 67.9
+  },
+  {
+    "preset": "d1",
+    "samples": 722,
+    "secs": 2.2
+  },
+  {
+    "preset": "d2",
+    "samples": 713,
+    "secs": 3.6
+  },
+  {
+    "preset": "d3",
+    "samples": 686,
+    "secs": 6.2
+  }
+]

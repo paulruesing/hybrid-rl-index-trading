@@ -1,0 +1,24 @@
+[
+  {
+    "preset": "c1",
+    "samples": 3615,
+    "secs": 14.3
+  },
+  {
+    "preset": "c2",
+    "samples": 3588,
+    "secs": 46.3
+  },
+  {
+    "preset": "d1",
+    "error": "ValueError('No observations remain after choosing observations according to prediction hour of 16.\\nThis can be due to wrong specification of the sampling rate (currently 4200 min)!')"
+  },
+  {
+    "preset": "d2",
+    "error": "ValueError('No observations remain after choosing observations according to prediction hour of 16.\\nThis can be due to wrong specification of the sampling rate (currently 4200 min)!')"
+  },
+  {
+    "preset": "d3",
+    "error": "ValueError('No observations remain after choosing observations according to prediction hour of 16.\\nThis can be due to wrong specification of the sampling rate (currently 4200 min)!')"
+  }
+]

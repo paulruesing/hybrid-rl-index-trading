@@ -1,0 +1,16 @@
+[
+  {
+    "preset": "b1",
+    "samples": 3626,
+    "val_hr": NaN,
+    "secs": 41.7,
+    "name": null
+  },
+  {
+    "preset": "b2",
+    "samples": 3623,
+    "val_hr": NaN,
+    "secs": 112.0,
+    "name": null
+  }
+]
