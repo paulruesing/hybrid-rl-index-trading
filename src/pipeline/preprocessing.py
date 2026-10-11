@@ -430,6 +430,14 @@ class StockPriceDataManager:
                                         verbose=False, m_avg_days=None,                       # avoid unattended plot() / dead MA cols
                                         price_column='Close')
 
+        # yfinance swallows rate-limit errors and returns an EMPTY frame instead of raising (found
+        # 2026-10-11: yfinance 0.2.54 was rate-limited from 2026-08-24 on, every refresh still logged
+        # 'success', and the archive silently froze at 2026-08-21 while live trading continued on it).
+        # Raise so the caller's failure counter/alerting actually sees it:
+        if len(new_frame) == 0:
+            raise RuntimeError(f"yfinance returned no intraday rows for {self.intraday_ticker} "
+                               f"(likely rate-limited) -- archive NOT refreshed.")
+
         # the installed yfinance version returns MultiIndex columns (('Datetime', ''), ('Close',
         # '<ticker>'), ...) even for a single-ticker request; get_data_from_yahoo is untouched (out of
         # scope), so flatten defensively here, at this method's own boundary, before relying on plain

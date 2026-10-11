@@ -14,7 +14,6 @@ dependencies:
   - scipy
   - torchvision
   - tqdm
-  - yfinance=0.2.54
   - pip:
       - notebook
       - gymnasium
@@ -29,4 +28,5 @@ dependencies:
       - playwright        # also requires a one-time `python -m playwright install chromium`
       - sqlalchemy        # local Postgres price store (2026-07-28) -- see CLAUDE.md's Setup section
       - psycopg2-binary   # for the Postgres driver used by sqlalchemy above
+      - yfinance>=1.7     # 0.2.54 got silently rate-limited by Yahoo (empty frames, no error) from 2026-08-24
       - dukascopy-python  # free deep intraday history (13y hourly DAX); see DATA_SOURCE_MAP.md

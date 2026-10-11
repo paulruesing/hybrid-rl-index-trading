@@ -57,9 +57,15 @@ variant, which surfaced the real underlying error: `shell-init: error retrieving
 getcwd: cannot access parent directories: Operation not permitted`. Until either (a) Full Disk Access is
 granted to the relevant binaries/Terminal in System Settings → Privacy & Security, or (b) the repo is
 moved outside iCloud Drive, both processes must be started manually (`nohup ... &`, `disown`) each
-session/reboot -- they do NOT currently auto-restart on crash or survive a logout/reboot. Two
-ready-to-use (but currently unloaded) LaunchAgent plists already exist at
-`~/Library/LaunchAgents/com.paulrusing.hybridrl.{workflow,dashboard}.plist` for once this is resolved.
+session/reboot -- they do NOT currently auto-restart on crash or survive a logout/reboot. **Update 2026-10-11:** the LaunchAgents at
+`~/Library/LaunchAgents/com.paulrusing.hybridrl.{workflow,dashboard}.plist` ARE loaded and do start the
+processes (logs: `~/Library/Logs/hybrid_rl_trading/`) -- but only while every file they read is locally
+materialised. When iCloud "Optimize Storage" evicts a file (e.g. `input/Alpha Vantage API Key.txt`) to
+`dataless`, the launchd process cannot download it and dies at import with `OSError: [Errno 11] Resource
+deadlock avoided`; `KeepAlive` then crash-loops silently (~34k restarts, 2026-08-26 -> 2026-10-11, see
+`FINDINGS_LEDGER.md` #62). Check that log first when production looks dead. Durable fix: move the repo out
+of iCloud Drive. Do NOT also start `workflow.py` by hand while the agent is loaded -- two schedulers send
+duplicate recommendations (`launchctl list | grep hybridrl` to check).
 
 ## Architecture
 
