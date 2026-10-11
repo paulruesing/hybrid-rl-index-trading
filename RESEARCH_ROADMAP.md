@@ -352,13 +352,20 @@ certificate generations drift out of range faster on the long side — `take_act
 next-smaller-leverage fallback absorbs most of this). The 7 honest (2026-07-05, post-leakage-fix)
 predictor checkpoints were used, matching `AGENT_BENCHMARK_AGENDA.md` §1.7 exactly.
 
-**Honest limitation, stated plainly.** The synthetic certificates carry **zero issuer premium/spread**:
-`initialise_products_from_leverage` constructs each `KOCertificate` with `scrape_data_if_possible=False`
-and does not override `risk_premium` (default `0`) or `subscription_ratio` (default `1`) — confirmed by
-reading `KOCertificate.__init__`/`price_series`, which computes price as `intrinsic_value + risk_premium`
-with `risk_premium=0`. This answers "does the momentum/direction signal itself have legs over 11 years,"
-**not** "what would real trading costs have been" — real scraped certificates carry a time-varying,
-leverage-dependent premium this synthetic set does not. Both agents pay the same `commission_rate=0.001`
+**Honest limitation, stated plainly — corrected 2026-07-27 (see the transaction-cost re-run entry
+further down this file).** The synthetic certificates carry **zero `risk_premium` (the spread-like
+issuer markup)**, but they are NOT zero-cost overall: `initialise_products_from_leverage` constructs
+each `KOCertificate` with `scrape_data_if_possible=False` and does not override `risk_premium` (default
+`0`) — confirmed by reading `KOCertificate.__init__`/`price_series`, which computes price as
+`intrinsic_value + risk_premium` with `risk_premium=0` — but it also does not override
+`abs_base_price_change_per_annum` (default `0.02`, clamped to a max of `0.04` via
+`abs_base_price_change_threshold`), which makes each certificate's base/knock-out price grow ~2-4%/year
+regardless of the underlying's actual path. This IS a real, structural financing-cost mechanism (the
+same effect real KO certificates' embedded "Finanzierungskosten" have), already present in every backtest
+this project has run against these synthetic certs — so the original framing above ("zero-cost") was an
+overstatement. What is genuinely missing is specifically the leverage-scaled markup component
+(`risk_premium`), which real scraped certificates carry and this synthetic set does not. Both agents pay
+the same `commission_rate=0.001`
 env-level cost, so the ML-vs-MA *comparison* is fair; the absolute return numbers are not directly
 comparable to a real-cert backtest.
 
@@ -605,6 +612,118 @@ the agenda document itself was not requested.
 
 ---
 
+## Attribution-arm walk-forward retrain (2026-07-25) — the "forgotten finding" corrected
+
+**Context.** All prior work in this session (the 7 "honest" checkpoints, the full-history synthetic-cert
+benchmark, and the 2026-07-22 walk-forward-retrain entry above) used the Stage C `*_incumbent` config
+(`input_representation='ratio', dropout=0.3`) — the production default. It was discovered, live in
+conversation, that a Stage C "attribution" arm (`c1_attribution`/`c2_attribution`/`d1_attribution`/
+`d2_attribution`/`d3_attribution` in `evaluation.py`'s `STAGE_C_CANDIDATES`) — same RW/FH geometry as the
+real presets, but `input_representation='returns', dropout=0.0` — had **already been run once, on
+2026-07-09**, and had already shown dramatically less collapse at the (shorter, ~4yr) original Stage C
+window. That result sat in a code comment and a single CSV
+(`output/stage_c_walk_forward/2026-07-09 15_50_22 Stage C walk-forward_summary.csv`) and was never
+carried into any later work, including this very session's own full-history/walk-forward-retrain passes.
+See `FINDINGS_LEDGER.md` #1 for the full comparison table; this entry is why `FINDINGS_LEDGER.md` now
+exists as a required first check before new architecture work (`CLAUDE.md`).
+
+**What this pass did.** Re-ran the exact same walk-forward-retrain procedure as the 2026-07-22 entry above
+(same full-history fold coverage: c=16 folds/182 days, d=8 folds/365 days, ~8yr stitched coverage, ~3yr
+burn-in; same seed convention; same `stitch_fold_predictions`/`ReplayPredictor` infra, reused verbatim) —
+but using the `*_attribution` configs instead of `*_incumbent`.
+
+**Fold diagnostics (the collapse effect holds up at the longer, full-history fold chain, not just the
+original short one):**
+
+| Candidate | n rows (fold×seed) | Dir AUC mean | Pred Std Ratio mean | n Collapsed |
+|---|---|---|---|---|
+| c1_attribution | 32 | 0.515 | 0.096 | 19/32 |
+| c2_attribution | 32 | 0.528 | 0.120 | 13/32 |
+| d1_attribution | 24 | 0.551 | 0.112 | 14/24 |
+| d2_attribution | 24 | 0.557 | 0.135 | 6/24 |
+| d3_attribution | 24 | **0.636** | 0.194 | **3/24** |
+
+Compare to the incumbent arm's own fold diagnostics (2026-07-22 entry): 135/136 total fold×seed rows
+collapsed, dir_auc averaging ~0.52 across all. Every single attribution-arm candidate shows materially
+less collapse; d3 in particular now shows a genuinely above-chance average Dir AUC (0.636) with collapse
+down to 12.5% of folds — the most encouraging single-predictor signal-quality result this whole
+investigation has produced.
+
+**Agent-level backtest (gate still `fail`, but for a different, more nuanced reason than before).** Ran
+`run_agent_benchmark` with the 5 attribution-arm `ReplayPredictor`s as the ensemble, against the identical
+synthetic full-history `KOCertificateSet`/price series the prior runs used (truncated to
+`min(coverage_end)` across the ensemble — a precondition `WALKFORWARD_RETRAIN_BENCHMARK_AGENDA.md` §4.2
+already specified and that a first, hastily-written ad hoc script initially missed, producing an
+all-NaN run before being caught and fixed):
+
+- ML best (across only 2 threshold tuples, `weighting_scheme='equal'` only): Mean **+0.41%**/period, Sharpe **0.175**.
+- MA best (unchanged baseline, 6 window-pair configs): Mean **+1.20%**/period, Sharpe **0.154**.
+- **Gate: `fail`** — split result: ML's Sharpe is actually numerically higher than MA's best, but ML's
+  mean is lower, and neither gap clears the required cross-config noise margin.
+
+**Read this as: the representation/dropout fix worked exactly as the 2026-07-09 finding promised (collapse
+reduced, real above-chance signal now measurable, especially for d3) — but the agent's own decision layer
+has not yet been tuned to exploit this newly more-informative signal.** Only 2 threshold tuples were tried,
+and — critically — the smoothing/min-holding-period sweep already run against the incumbent arm's
+near-constant signal (2026-07-22 entry) has **not yet been run against this genuinely time-varying
+signal**, where those mechanisms are far more likely to matter. This is a materially different, more
+promising starting point than the incumbent arm's flat signal, and the natural next step (not yet done)
+is a proper threshold × weighting × smoothing × holding-period sweep against the attribution-arm
+`ReplayPredictor` ensemble specifically, mirroring the full grid the incumbent arm already received.
+
+**Open questions:** (1) the ad hoc all-NaN-then-fixed run underscores that the tail-truncation precondition
+(§4.2) is easy to miss when reusing the walk-forward infra by hand — worth eventually wrapping in a small,
+committed helper rather than prose-reconstructed each time (echoes open question 3 from the vol-regime
+entry); (2) whether combining this `returns`/`dropout=0` fix with seed-ensembling (`FINDINGS_LEDGER.md`
+open question 2) compounds further — not yet tried; (3) whether the Transformer's own final,
+dropout-controlled verdict (`ARCHITECTURE_IMPROVEMENT_PROPOSAL.md` §0.3) used `'ratio'` or `'returns'` —
+not yet re-verified, flagged in `FINDINGS_LEDGER.md`.
+
+---
+
+## Attribution-arm patience-mechanism sweep (2026-07-25) — the identified next step, done
+
+**Context.** The entry directly above ended with a concrete, not-yet-done next step: run the same
+threshold × smoothing × holding-period sweep the incumbent arm already received (`FINDINGS_LEDGER.md` #12)
+against the attribution-arm ensemble instead, since only 2 threshold tuples had been tried against it and
+the incumbent arm's null result on smoothing/holding was measured against a near-constant signal, not this
+genuinely more time-varying one.
+
+**Grid.** 3 threshold tuples × 4 signal-smoothing halflives (`None, 5, 15, 30` days) × 3 min-holding-periods
+(`0, 3, 10` days) = 36 `MultiProductAgent` configs (`weighting_scheme='equal'` only — no walk-forward-consistent
+skill score exists per attribution candidate, so `'skill'` weighting was not attempted this pass), against the
+same 24-config `MovingAverageAgent` baseline grid used throughout. Same 5-`ReplayPredictor` attribution-arm
+ensemble and tail-truncation precondition as the entry above, reused verbatim.
+
+**Result: a real, differentiated effect — and, for the first time, an ML config that beats MA on *both* axes.**
+
+| | Mean | Sharpe |
+|---|---|---|
+| ML best (threshold `(0.01, 0.03, 0.1)`, smoothing halflife=5d, holding=0d) | **+2.16%** | **0.237** |
+| MA best (unchanged baseline) | +1.20% | 0.154 |
+| Gate | mean_gap 0.0096 (required 0.0200) | sharpe_gap 0.082 (required 0.145) |
+| **Verdict** | **`fail`** — neither gap clears 2×cross-config-std of the MA grid's own spread | |
+
+Compare to the entry above's un-tuned 2-threshold-only pass (ML: Mean +0.41%, Sharpe 0.175 — split result,
+ML won Sharpe but lost mean): patience mechanisms clearly matter once the signal is genuinely time-varying,
+exactly the opposite of `FINDINGS_LEDGER.md` #12's null result on the incumbent arm's near-constant signal.
+The best config now wins on *both* mean and Sharpe, and the Sharpe margin gap (0.082 vs. 0.145 required) is
+roughly half what #18 showed — materially closer to clearing the gate, not just numerically better.
+
+**Read this as:** confirmation that the representation/dropout fix (finding #1) plus a properly-tuned
+decision layer compounds in the right direction — this is the strongest single result the agent-benchmark
+line of investigation has produced so far — but it is still `validated-not-adopted`, not a pass. The grid
+was coarse (3×4×3) and single-seed; the natural next steps to close the remaining gap are (a) a finer
+threshold/smoothing grid around the winning region (`(0.01,0.03,0.1)`, halflife 5-15d, holding 0-3d), and/or
+(b) repeating the winning config across multiple seeds specifically to shrink `cross_config_std` itself
+(the margin scales with the MA grid's own spread, not just the ML gap) — neither attempted yet.
+
+**Open questions:** (1) same tail-truncation/seed-ensembling/Transformer-representation questions as the
+entry above, still open; (2) whether a finer local grid or multi-seed repeats around the winning
+`(0.01,0.03,0.1)`/halflife=5/holding=0 region can close the remaining ~2× Sharpe-margin gap — not yet tried.
+
+---
+
 ## Agent Benchmark Results — volatility-regime leverage cap run (2026-07-25)
 
 **Context.** §4.2's 2026-07-22 addendum (above) flagged a volatility-regime filter / vol-scaled position
@@ -777,3 +896,658 @@ rather than resolving it; (3) whether the reconstructed 12-generation `KOCertifi
 entry's own timestamps, documented above) should be promoted to a small, committed helper function so future
 full-history benchmark passes stop depending on prose reconstruction entirely — left as a follow-up, not
 done here since it wasn't part of this task's requested scope.
+
+---
+
+## Full-history re-validation pass (2026-07-26) — closing the gap between "validated" and "deployed"
+
+**Context.** A full-history audit across every research doc this project has (`INSIGHT_ACTION_LOG.md`,
+built the same day) surfaced that essentially every collapse-reduction finding validated since 2026-07-06
+(representation/dropout fix, P1 rollout-feedback fix, P2 seed-ensembling) existed only in scratch
+benchmarks and had never reached the actually-deployed predictor checkpoints or any production code path.
+The user's explicit ask, after reviewing that audit: tighten the project's empirical-rigor discipline
+(now in `CLAUDE.md`'s new "Empirical rigor for sweeps and validation runs" section), then work through
+every item flagged for re-evaluation, in order, before proposing anything new.
+
+### Production checkpoints retrained and deployed with the validated config
+
+Confirmed via direct filesystem inspection that all 7 checkpoints in `data/saved_models/` (the directory
+`PredictorManager` scans for production) were dated 2026-07-05 — the Phase-1 bootstrap run, predating every
+fix this project has validated since. Deploying the fix surfaced a second, previously-unknown bug: neither
+`LSTMPredictor.lstm_model`'s nor `TransformerPredictor.transformer_model`'s setter restored
+`input_representation` from a loaded checkpoint (dropout *was* restored, via `value.lstm.dropout`, but
+`input_representation` was not) — meaning `instantiate_predictor` (the actual path `fine_tune_predictors`
+uses) would have silently kept the constructor default `'ratio'` even for a checkpoint genuinely trained
+on `'returns'`, corrupting inference with no error. Fixed with a 2-line change to both setters
+(`predictors.py`), verified via a full round-trip through the real `instantiate_predictor` reconstruction
+path (not just direct construction).
+
+With that fixed, retrained all 7 production presets (b1, b2, c1, c2, d1, d2, d3) fresh on the real
+full-history price series with `input_representation='returns', dropout=0.0`:
+
+| Preset | Pred Std Ratio | Dir AUC | Collapsed? |
+|---|---|---|---|
+| b1 | 0.075 | 0.477 | yes |
+| b2 | 0.127 | 0.551 | no |
+| c1 | 0.044 | 0.496 | yes |
+| c2 | 0.102 | 0.541 | no |
+| d1 | 0.174 | 0.511 | no |
+| d2 | 0.120 | 0.531 | no |
+| d3 | 0.213 | 0.603 | no |
+
+5/7 non-collapsed (b1/c1 collapsing is consistent with their already-known-weak status — b showed no
+signal in either representation back in the B1′ sweep, c1 was borderline in the original Stage C
+attribution arm at 5/8 folds collapsed). Old checkpoints archived (not deleted) to
+`data/archive/production_checkpoints_pre_returns_dropout_fix_2026-07-05/`; new checkpoints deployed to
+`data/saved_models/lstm/{b,c,d}_*_data/`; verified via a full simulated production
+`PredictorManager(initialisation_dir=SAVED_MODELS, recursive=True)` scan that exactly the 7 new checkpoints
+are discovered with the correct config. Because the setter fix makes representation self-restoring, no
+further change to `workflow.py` is needed — future weekly `fine_tune_predictors` warm-starts will now
+correctly continue in `returns`/`dropout=0.0` automatically.
+
+### Transformer dropout confound re-checked — negative verdict confirmed, not undermined
+
+The 2026-07-11 Transformer sanity check ran at an unintended `dropout=0.3` (never explicitly passed),
+leaving the project's Transformer-negative verdict technically unconfirmed at the one config that would
+have mattered. Re-ran at the corrected `dropout=0.0`, same B2-winner geometries (c RW90/FH8, d RW56/FH6),
+3 seeds each: **collapse got worse, not better** — 6/6 runs fully collapsed (Pred Std Ratio 0.000002 to
+0.000011, roughly four orders of magnitude smaller than the confounded run's own max of 0.067–0.124), Dir
+AUC averaging 0.47–0.48 per category (chance level). Removing dropout did not unlock hidden skill the way
+it did for the LSTM — if anything, dropout=0.3 was acting as a beneficial regularizer against an even more
+degenerate collapse, not the cause of one. **This closes the "Transformer deserves reconsideration"
+question with a clean no** — the negative verdict in `ARCHITECTURE_IMPROVEMENT_PROPOSAL.md` §0.3 is
+confirmed at the previously-unconfirmed axis, not overturned. Also notable: a single Transformer run at
+this geometry took 720–1925 seconds (12–32 min) vs. the LSTM's 5–57 seconds for comparable presets — the
+Transformer's architecture (256 hidden units, 6 layers, 8 heads) is not scaled down per-preset the way the
+LSTM's is (64/3), making it disproportionately expensive for these small dataset sizes independent of any
+skill question.
+
+### Volume-feature ablation re-checked post-P1-fix — d flips from fragile to robust
+
+`MULTI_FEATURE_VOLUME_AGENDA.md`'s decisive ablation ran 2026-07-13, three days before the P1
+rollout-feedback fix (merged 2026-07-16→18), using the same buggy recursive-feedback path the doc itself
+named as a known, unfixed issue at the time. Re-ran the identical paired design (same post-B2 configs, same
+seed counts: c=3, d=5) now that P1 is baked into current code:
+
+- **d: fragile → robust.** Original +0.022±0.048 AUC (2/5 seeds positive). Now **+0.062±0.029** AUC,
+  **5/5 seeds positive** (effect/SE≈4.8) — a real, consistent gain. d's baseline (no-volume) Dir AUC in
+  this re-run also came in higher than the original B2/attribution-era numbers, consistent with the
+  cleaner #21 checkpoints.
+- **c: confidently rejected → ambiguous.** Original −0.051±0.028 (3/3 negative). Now −0.017±0.028 (1/3
+  positive) — no longer a confident rejection, but n=3 is too small to resolve either way.
+
+d's volume feature is now a genuine, validated candidate for the next predictor-training iteration — not
+yet wired into the checkpoints deployed above (those were trained without it, to keep this pass's scope to
+exactly the representation/dropout fix). This is the second confirmed instance (after the patience-mechanism
+sweep, 2026-07-22 vs. 2026-07-25 entries above) of a finding flipping once an enabling fix landed — directly
+what prompted `CLAUDE.md`'s new empirical-rigor section.
+
+### Documentation fix
+
+`PHASE3_1_INTRADAY_DATA_AGENDA.md` §7.2's example code for the planned b1/b2 real-vs-synthetic-data
+comparison sweep still specified `dropout=0.3, input_representation='ratio'` despite being written twelve
+days after the representation fix was already validated. Caught before that sweep was ever executed (Phase
+3.1 is still gated on months/years of intraday-archive accumulation); fixed in place to `dropout=0.0,
+input_representation='returns'`.
+
+**Not addressed this pass (deferred to the next round of proposals, not a re-evaluation item):**
+combining P2 seed-ensembling with the representation fix; a finer threshold/smoothing grid or multi-seed
+repeats to close the attribution-arm patience-sweep's remaining Sharpe-margin gap; wiring d's now-validated
+volume feature into a deployed checkpoint.
+
+---
+
+## Volume-feature live-inference wiring built and deployed for d (2026-07-26)
+
+**Context.** The re-validation pass above found d's volume feature flipped from fragile to robust
+(`FINDINGS_LEDGER.md` #22). Deploying it (mirroring how the representation fix was deployed earlier the
+same day) surfaced a second, deeper reconstruction gap than #21's: not only does `use_volume_feature`/
+`volume_series` fail to survive a checkpoint reload, but `predictors.py`'s `predict()` had a pre-existing,
+deliberate `NotImplementedError` blocking live single-window volume inference entirely
+(`MULTI_FEATURE_VOLUME_AGENDA.md` §8: "research-only until the §7.5 gate passes" — that gate passed
+today, but nobody had built the wiring since it was explicitly contingent on the gate passing first).
+
+**What was built.** Confirmed via a direct reload test through the real production path
+(`PredictorManager.instantiate_predictor`) that deploying the volume-trained d checkpoints as-is would
+crash with a shape-mismatch `RuntimeError` (`[15, 1] X [2, 64]`) the moment anything tried to reconstruct
+or fine-tune them — worse than the `input_representation` gap, which at least failed silently rather than
+crashing. Fixed properly rather than deferred:
+
+1. `LSTMPredictor.lstm_model`/`TransformerPredictor.transformer_model`'s setters now also restore
+   `use_volume_feature` from the loaded module's own `linear_1.in_features` (2 vs 1) — the same
+   self-correcting, no-new-metadata-needed pattern the `input_representation` fix used.
+2. New `PredictorManager._resolve_volume_series(preset_category)` (mirrors the existing
+   `_resolve_price_series`) and `StockPriceDataManager.env_interp_volume` (mirrors `env_interp_prices`,
+   reads the already-existing 15-min-interpolated volume CSV) resolve the correct live volume series per
+   category — wired into `instantiate_predictor` as a proactive default kwarg (explicit overrides still
+   win), since `volume_series` is live data that can't be recovered from the loaded model the way
+   `input_representation`/`dropout` can.
+3. `RLTradingEnv` gets a new optional `volume_series` constructor param and property (mirrors
+   `price_series`, resets `_potential_estimates_dict` on change), a shared `_slice_rolling_window` helper
+   refactored out of `get_predictor_input` (zero behaviour change for the existing price path), and a new
+   `get_predictor_volume_input` built on that same helper.
+4. `predictors.py`'s `predict()` now builds a real 2-channel `(price, z-scored log-volume)` input tensor
+   for `use_volume_feature=True` predictors — mirroring `prepare_data`'s exact training-time transform
+   (`normalise_volume_windows`, dropped first column under `'returns'` for alignment with the diffed price
+   channel) — instead of raising `NotImplementedError`. A missing `volume_input` now raises a clear
+   `ValueError` naming the predictor, rather than crashing three layers down in a matmul.
+5. `workflow.py` passes `volume_series=data_manager.env_interp_volume` to the live `env` construction.
+
+**Verification.** Beyond the isolated reload test above: built a real `RLTradingEnv(volume_series=...)`
+with the reconstructed d3-volume predictor and a small real `KOCertificateSet`, and ran `env.reset()` +
+5×`env.step()` through the actual production code path (`init_start_step`/`compute_predicted_prices` →
+`get_predictor_volume_input` → `predict(volume_input=...)`) — succeeded with genuinely varying,
+non-degenerate potential observations at every step. Then deployed all three volume-enabled d checkpoints
+to `data/saved_models/lstm/d_weekly_data/`, archiving the volume-free (but representation-fixed) ones to
+`data/archive/production_checkpoints_d_no_volume_2026-07-26/`. A final full production-style
+`PredictorManager(initialisation_dir=SAVED_MODELS, recursive=True)` scan, reconstructing all 7 live
+checkpoints through the real path with a data-manager stand-in exposing every category's price/volume
+properties, confirmed: b1/b2/c1/c2 at `returns`/`dropout=0`/no-volume, d1/d2/d3 at `returns`/`dropout=0`/
+**with volume** — exactly the intended final state, no crashes, no silently-wrong reconstructions.
+
+**Training diagnostics for the deployed d-with-volume checkpoints** (single run per preset, own preset
+geometry, not the B2-winner geometry `FINDINGS_LEDGER.md` #22 validated at — consistent in sign/rough
+magnitude, and directionally an even larger gain, though single-run so not itself a multi-seed-validated
+number):
+
+| Preset | Dir AUC (no volume, deployed earlier same day) | Dir AUC (with volume) | Delta |
+|---|---|---|---|
+| d1 | 0.511 | 0.688 | +0.177 |
+| d2 | 0.531 | 0.676 | +0.146 |
+| d3 | 0.603 | 0.654 | +0.051 |
+
+None collapsed (PSR 0.157–0.328, all comfortably above the 0.1 tripwire).
+
+**Not done this pass:** b/c checkpoints were not given volume features (b showed no signal in either
+representation per the B1′ sweep; c's re-check, `FINDINGS_LEDGER.md` #22, is still ambiguous with only 3
+seeds) — only d was touched, matching what was actually validated. Multi-seed re-validation of the
+own-preset-geometry gains above (single run each) is a reasonable follow-up before treating the exact
+magnitudes as settled, though the direction and non-collapse are already consistent with the validated
+finding.
+
+---
+
+## Agent benchmark against the real deployed production checkpoints (2026-07-26) — first gate pass
+
+**Context.** Every prior agent-benchmark entry in this roadmap (2026-07-22, 2026-07-23, both 2026-07-25
+entries) tested either the pre-everything 2026-07-05 bootstrap checkpoints or `ReplayPredictor`
+walk-forward stand-ins — never the checkpoints actually reconstructed the way `workflow.py`/
+`PredictorManager` would at runtime. With the representation fix (finding above, `FINDINGS_LEDGER.md`
+#21) and the volume feature for d (`FINDINGS_LEDGER.md` #24) both now genuinely deployed, this pass
+closes that gap: the same threshold/weighting/smoothing/holding-period sweep the attribution-arm
+`ReplayPredictor` ensemble received (2026-07-25), run instead against the 7 real, live, deployed
+checkpoints, reconstructed via `PredictorManager.instantiate_predictor` exactly as production does.
+
+**Setup.** All 7 checkpoints instantiated via the real `PredictorManager` scan of `data/saved_models/`
+(a stand-in `data_manager` object supplying the same category price/volume series `StockPriceDataManager`
+would). Ensemble ordered with d3 first (largest real-calendar warm-up, established convention). Same
+full-history synthetic `KOCertificateSet`/`env_price_series` as every prior agent-benchmark entry, plus
+(new, 2026-07-26) a real 15-min-interpolated `env_volume_series` since d1/d2/d3 now require it live.
+
+**Infra needed to make this possible (three more instances of the "probe env doesn't pass volume_series"
+gap found while wiring #24, on top of the two already found and fixed there):** `run_agent_benchmark`'s
+own two fairness-probe `RLTradingEnv` constructions, and `_check_ma_agent_anchor_warmup`'s probe env, all
+crashed or infinite-looped the first two attempts because none of them forwarded `volume_series` to the
+anchor predictor's env. Fixed by (a) reading `volume_series` out of `multi_product_grid` for
+`run_agent_benchmark`'s two probes, (b) adding `'volume_series'` to `MA_ENV_SHARED_KEYS` so the MA-side
+main loop's existing env-kwarg-routing mechanism picks it up automatically, and (c) reading it out of
+`_check_ma_agent_anchor_warmup`'s own `combined` grid/constant dict the same way it already reads
+`long_window_days`. A fast, isolated 6-config MA-only test (no NN inference, seconds) validated the fix
+before committing to the ~40-minute full ML+MA re-run, avoiding a second wasted full cycle.
+
+**Grid.** 3 threshold tuples × 2 weighting schemes (`equal`/`skill`, using each checkpoint's real ValHR
+as the skill score) × 4 smoothing halflives × 3 holding periods = 72 `MultiProductAgent` configs, vs. 6
+`MovingAverageAgent` configs (unchanged baseline grid). Wall-clock: 40.0 minutes (real NN forward passes
+at every step, unlike the cheap `ReplayPredictor` replays).
+
+**Result — the gate passes, for the first time in this entire investigation:**
+
+| | Mean | Sharpe |
+|---|---|---|
+| ML best (threshold `(0.0025, 0.0075, 0.015)`, `equal` weighting, no smoothing, no holding) | **+3.26%** | **0.244** |
+| MA best (short=20, long=60) | +0.25% | 0.072 |
+| Required margin (2×cross-config-std of the MA grid) | 0.0135 | 0.0947 |
+| Actual gap | 0.0301 (clears by >2×) | 0.171 (clears by ~1.8×) |
+| **Verdict** | **`pass`** | **`pass`** |
+
+Both conditions pass simultaneously — not a split/ambiguous result like every prior entry (2026-07-22
+`fail`, 2026-07-23 `fail`, 2026-07-25 attribution-arm `fail`/close, 2026-07-25 vol-regime `ambiguous`).
+Interestingly the winning config uses the *tightest* threshold tuple and *no* smoothing/holding — the
+opposite corner of the grid from what worked best in the `ReplayPredictor`-based attribution-arm sweep
+(halflife=5d there) — a reminder that the real deployed ensemble (mixed representation-fix-only + 
+volume-feature predictors, real ValHR-based skill weighting available) is a genuinely different signal
+than either of the walk-forward replay stand-ins, not a like-for-like re-run of the same result.
+
+**Read this as:** the chain of fixes landed today — retraining+deploying the representation fix,
+discovering and fixing the checkpoint-reconstruction bug, discovering and building the volume-feature
+live-inference wiring, deploying d's volume feature — compounds into the first agent-level result this
+project has ever produced that clears its own promotion bar on both metrics simultaneously. This is
+still a single full-history backtest run (not multi-seed, not walk-forward-retrained), so the usual
+caveats apply (synthetic certs carry zero issuer premium; one favorable config out of 72 is a
+multiple-comparisons concern) — but it is the strongest, most load-bearing result of the whole
+investigation, and it is measured against what is *actually running in production* right now, not a
+scratch benchmark.
+
+**Not yet done:** multi-seed repeats of the winning config (to bound the multiple-comparisons risk);
+combining this with seed-ensembling (P2) or a finer local grid around the winning corner; re-checking
+whether the gate still passes under real transaction-cost/premium assumptions rather than the synthetic
+zero-premium certificate set.
+
+**Update, same day — multi-seed robustness check (`FINDINGS_LEDGER.md` #26).** Retrained 2 additional
+seed replicates of all 7 presets at the identical config and re-ran just the winning backtest config
+(not the full grid) for each: seed 1 gave Mean +1.65%/Sharpe 0.132; seed 2 gave Mean +3.18%/Sharpe 0.239
+(consistent with seed 0's deployed +3.26%/0.244). **All three seeds are directionally positive and beat
+MA's raw Sharpe (0.072) by a clear margin, but only 2 of 3 (seed 0, seed 2) clear the formal
+2×cross-config-std gate margin on their own — seed 1's gap (0.060) falls short of the required 0.095.**
+Read this as: the deployed checkpoints have a real, seed-consistent, MA-beating edge, but the *exact*
+"gate passes" framing from the entry above should not be read as unconditional — it is sensitive to which
+training seed happened to produce the currently-deployed checkpoints. This is a materially more honest
+and more valuable result than a single favorable draw would suggest on its own, and does not retract the
+headline finding (representation fix + volume feature produced this project's first genuinely
+MA-beating agent-level edge) — it just correctly bounds how confidently "pass" should be stated.
+
+---
+
+## Finer patience grid on the attribution-arm ReplayPredictor ensemble — a second gate pass (2026-07-26)
+
+**Context.** The 2026-07-25 attribution-arm patience sweep (entry above, further up this file) came
+close to the promotion gate but didn't clear it (Sharpe gap 0.082 vs. required 0.145), with two
+candidate winning corners: tight threshold/halflife=30/holding=3, and mid threshold/halflife=5/holding=0.
+Task #22 (this entry) asked whether finer resolution around and between those corners could close the
+gap, using the identical `ReplayPredictor` ensemble (no retraining needed).
+
+**Grid.** 4 threshold tuples interpolating between the two prior corners
+(`(0.0025,0.0075,0.015)`→`(0.004,0.012,0.03)`→`(0.006,0.018,0.05)`→`(0.01,0.03,0.1)`) × 7 smoothing
+halflives (3, 5, 7, 10, 20, 30, 40 days) × 5 holding periods (0-5 days) = 140 `MultiProductAgent`
+configs, same 6-config MA baseline. Wall-clock: 21.3 minutes.
+
+**Result: gate passes, both conditions.** New best: threshold `(0.004, 0.012, 0.03)`, halflife=20d,
+holding=5d → **Mean +3.66%, Sharpe 0.333**, vs. MA best (unchanged) Mean +1.20%/Sharpe 0.154. Mean gap
+0.0246 (required 0.0140, clears by >1.7×); Sharpe gap 0.179 (required 0.113, clears by ~1.6×).
+
+**Read this as:** the 2026-07-25 near-miss was a resolution problem, not a signal-quality ceiling —
+finer threshold/smoothing/holding granularity found a materially better operating point using the exact
+same underlying signal. Combined with the same-day real-deployed-checkpoint benchmark also passing the
+gate (previous entry), this is the second independent confirmation (different evaluation methodology:
+walk-forward-retrained `ReplayPredictor` ensemble vs. real single-fixed-checkpoint predictors) that the
+representation fix produces a genuine, tunable agent-level edge — not a single-methodology artifact.
+
+**Not yet done:** a robustness check analogous to the real-checkpoint pass's 2-seed check (this
+`ReplayPredictor` ensemble is itself already a single fixed walk-forward-retrained series per preset,
+so "seed" here would mean re-running the underlying walk-forward fold training at a different seed
+entirely, a bigger re-run not attempted this pass); combining this finer-grid result with the
+seed-ensembling combination validated below.
+
+---
+
+## Seed-ensembling combined with the representation fix — validated together for the first time (2026-07-26)
+
+**Context.** `FINDINGS_LEDGER.md`'s own open questions flagged this from the start: P2 (seed-ensembling,
+`evaluation.ensemble_fold_dir_auc`, validated +0.02-0.03 AUC on the old incumbent-era folds) and finding
+#1 (the `returns`/`dropout=0` representation fix) were each independently validated but never tested
+together. Task #23 closes this gap for `d3_attribution` (RW48/FH6), the standout single-predictor result
+(fold-mean Dir AUC 0.593-0.636 depending on which prior entry's aggregation is read).
+
+**Method.** Reused the already-pickled seed-0 fold results (no re-run needed), trained 2 additional
+seeds (1, 2) at the identical config and full-history fold coverage (8 folds/365 days), then combined
+all 3 seeds' per-sample direction scores per fold via `ensemble_fold_dir_auc` (averaging scores before
+computing AUC, the documented, more-powerful-than-averaging-AUCs mechanism).
+
+**Result:**
+
+| | Fold-mean Dir AUC | Folds collapsed |
+|---|---|---|
+| seed 0 (already deployed) | 0.593 | (baseline) |
+| seed 1 | 0.657 | 1/8 |
+| seed 2 | 0.659 | 0/8 |
+| Average of the 3 seeds' own AUCs (no ensembling) | 0.636 | — |
+| **Ensembled (scores averaged before AUC, per fold)** | **0.662** | — |
+
+Ensembling beats both the single-seed-0 baseline (+0.069) and the naive average-of-per-seed-AUCs
+(+0.026) — consistent with `ensemble_fold_dir_auc`'s own documented claim that averaging scores is more
+powerful than averaging AUCs, now confirmed to also hold on top of the representation fix, not just the
+old incumbent-era folds P2 was originally validated on.
+
+**Read this as:** the two levers compound positively — this is a genuine, positive combination result,
+not just two independently-true facts. **Not yet wired into any deployed checkpoint or agent-benchmark
+run**: deploying an actual seed-ensemble predictor to production would require a new wrapper (train K
+seed replicates, average their live potentials at inference time) — a bigger production change than the
+single-checkpoint swaps this session already made, and explicitly out of scope for this validation pass.
+
+**Not yet done:** the same test for other presets (c1, c2, d1, d2) to confirm this isn't d3-specific;
+wiring a real seed-ensemble predictor wrapper into the agent-benchmark infrastructure to see whether it
+further improves on the #25/#27 gate-passing results.
+
+---
+
+## Realistic transaction costs and out-of-sample consistency (2026-07-27)
+
+**Correction first.** The synthetic full-history certificates were never actually zero-cost, despite
+being repeatedly described that way in this file — `abs_base_price_change_per_annum` (default 2%/year,
+clamped to 4%) already makes every certificate's base/knock-out price grow over time regardless of the
+underlying's path, a real, structural financing-cost mechanism (the same effect real KO certificates'
+embedded "Finanzierungskosten" have). What was genuinely missing was `risk_premium` (the spread-like
+issuer markup, default `0`).
+
+**Realistic premium check.** Derived a real, leverage-bucketed premium curve from the 23 actual
+"Scraped Certificate Set" portfolio snapshots in `data/portfolios/` (`evaluation.derive_premium_curve`;
+median relative premium 0.06%-0.17% of price depending on leverage bucket — small, well below the
+`commission_rate=0.001` already paid on every trade). Applied it per-certificate (by its own leverage at
+construction) to the same synthetic full-history set, then re-ran both 2026-07-26 gate-passing configs:
+
+| | Zero `risk_premium` | With realistic `risk_premium` |
+|---|---|---|
+| Real checkpoints (#25) | Mean +3.26%, Sharpe 0.244 | Mean +3.31%, Sharpe 0.245 |
+| Attribution-arm finer grid (#27) | Mean +3.66%, Sharpe 0.333 | Mean +3.81%, Sharpe 0.329 |
+
+Essentially unchanged both ways — the edges are not an artifact of unrealistically zero costs. (Also
+found and fixed a real pre-existing bug in `premium_for_leverage`: crashed via a `Categorical`-dtype
+subtraction whenever a queried leverage fell exactly on a bucket's left-open boundary, e.g. `L=1.0`
+against a `(1,2]` bucket.)
+
+**Out-of-sample consistency check.** The #25 winning config was selected as best-of-72 on the same
+11-year period it was then reported against — a real in-sample selection risk. Split the period at its
+midpoint (2020-04-12) and re-ran the identical config (no re-selection) on each half:
+
+| | Mean | Sharpe |
+|---|---|---|
+| First half (2014-2020) | +5.00% | 0.239 |
+| Second half (2020-2025) | +1.52% | 0.152 |
+| Full period (in-sample-selected) | +3.26-3.31% | 0.244-0.245 |
+
+Both halves positive and the same order of magnitude as the full-period figure — not concentrated in one
+lucky sub-period. But there is a real, ~36% decline in Sharpe from the first half to the second, not just
+noise. Read as: directionally reassuring against pure overfitting, but flags a genuine (not yet
+explained) weakening of the edge over time that live drift monitoring — still not built, see the
+deployment-gap discussion — would need to catch if it continues. This is a post-hoc consistency check,
+not a full nested train/validate split of the *selection* process itself (the 72-config grid was still
+searched over the full period); that more rigorous version is a natural, not-yet-done follow-up.
+
+**On combining predictor signals with covariance/inverse-variance weighting (raised by the user,
+2026-07-27):** the discrete threshold → leverage-category decision layer is non-linear and
+non-differentiable, so classical Markowitz-style covariance optimization does not apply there directly
+— grid/black-box search (what this project already does) remains the right tool. But the *predictor-
+averaging* step (combining 7 potentials into one `avg_potential`) is a plain weighted average, and
+IS a place where principled covariance-aware combination applies: Bates-Granger-style inverse-error-
+covariance weighting, using the fold-level residuals already produced by Stage C walk-forward validation.
+Neither `weighting_scheme='equal'` nor `'skill'` (ValHR-based) currently does this — a real, not-yet-tried
+upgrade to the weighting axis, flagged as a next step rather than implemented this pass.
+
+---
+
+## Deployment gap review and drift-monitoring implementation (2026-07-27)
+
+**Re-verified production status directly against code/git-log** (not from memory of prior sessions,
+per `CLAUDE.md`'s own "verify before recommending" rule) after the user asked to reposition the agenda:
+the Playwright scraper migration is fully merged (`update_portfolio` runs entirely on the new bulk
+onvista scrape), the ops dashboard is built (5 Tier-1 pages + 2 Tier-2 placeholders), and scrape-health
+logging (`scrape_run_log.csv`) is implemented — all three had been under-reported as "designed but not
+merged" based on an earlier documentation pass; the actual repo state shows otherwise.
+
+**The one confirmed-real, still-open deployment gap**: drift monitoring
+(`PHASE2_IMPLEMENTATION_AGENDA.md` item 2.3, §4) — fully designed, dashboard placeholder page already
+built and waiting, but `monitor_drift`/`log_live_predictions` had never landed in code (confirmed via
+grep both in this and an earlier session). Built to the existing spec exactly:
+
+- `evaluation.py`: `save_walk_forward_baseline`/`load_latest_baseline` (walk-forward fold-aggregate
+  bounds file), `log_live_predictions`/`resolve_live_predictions`/`compute_live_drift_metrics` (the
+  live-prediction log and its resolution against actual outcomes), and a pure `evaluate_drift` trigger
+  function (below→below alerts on the 2nd consecutive monthly check, below→ok resets, no-baseline never
+  alerts, thin-data (`n_resolved_30d<15`) carries `consecutive_below` forward without a verdict).
+- `workflow.py`: a logging hook inside `predict_and_trade()` (wrapped in try/except — monitoring must
+  never break trading), `monitor_drift()` (decorated like its scheduled siblings), `describe_drift_status()`,
+  a monthly `function_schedule` entry (1st Saturday, 12:00), and a `"describe drift status"` read command.
+
+**Two real bugs found and fixed while building this** (both would have silently produced wrong
+behaviour, not crashes): (1) `Series.astype(str)` on a datetime64 column uses a formatter that drops a
+redundant midnight time-of-day component, while `str()` on a fresh scalar `Timestamp` always includes
+it — this broke the live-prediction log's own dedupe key (`log_live_predictions` would have re-logged
+every prediction on every call rather than skipping duplicates); fixed by using `.apply(str)`
+element-wise instead. (2) Assigning a Python `bool`/`float` into a freshly-read CSV column already
+containing `NaN` raises a `FutureWarning` on current pandas (will be a hard error in a future version);
+fixed with an explicit `.astype(object)` cast before resolution writes.
+
+**Verification**: all core functions round-trip correctly in an ad hoc smoke test mirroring the
+agenda's own §4 verification items — logging idempotency, resolution correctness, and the full
+`evaluate_drift` trigger table. **Not yet exercised in production**: needs a real walk-forward baseline
+generated (`save_walk_forward_baseline` over the 7 current presets) and a few weeks of live
+`predict_and_trade` runs accumulating resolved predictions before `monitor_drift`'s comparisons carry
+any real signal — the 2026-07-27 out-of-sample split check (previous entry) already flags a real,
+unexplained decline in the agent-benchmark edge over time that this system is specifically meant to
+catch going forward.
+
+---
+
+## Inverse-variance weighting: implemented and backtested (2026-07-27)
+
+Added `weighting_scheme='inverse_variance'` to `MultiProductAgent` (`rl_agents.py`) — weights
+`1/predictor_error_variances[name]`, the diagonal (no cross-predictor covariance) case of Bates-Granger
+forecast combination, requested by the user after the discussion of whether a Markowitz/hedging-style
+covariance approach applies to combining predictor signals (it does at this averaging layer; it does
+not at the non-linear threshold→leverage decision layer, which stays a grid-search problem). Per-predictor
+error variance for the backtest: `var(predictions_val[:,-1] - Y_val[:,-1])` from each of the 7 deployed
+checkpoints' own held-out validation split (a single-split estimate, not walk-forward-averaged, since
+these are fresh bootstrap checkpoints rather than fold-trained ones).
+
+**A real methodological pitfall surfaced before the backtest even ran**: raw error variance is
+horizon-dependent, not skill-dependent — b1/b2/c1 (short forecast horizons, small ratio-space moves)
+have numerically tiny variances and therefore enormous implied weights (b1: ~5350, despite ValHR 0.479,
+*worse than random*), while d1/d2/d3 (multi-week horizons, larger moves) get much smaller weights
+(~430-1150) despite being the genuinely skilled presets (ValHR 0.55-0.66, non-collapsed). Naive
+inverse-variance weighting across predictors with different forecast horizons conflates "small natural
+error scale" with "high skill" — see the result below for what this actually does to the backtest.
+
+**Result — confirms the pitfall, `inverse_variance` underperforms both alternatives:**
+
+| Weighting | Mean | Sharpe |
+|---|---|---|
+| `equal` | +3.26% | 0.244 |
+| `skill` (ValHR) | +2.87% | 0.222 |
+| `inverse_variance` | +1.71% | 0.135 |
+
+`inverse_variance` is worst of the three, exactly as the horizon-scale confound predicted — it
+effectively over-weights b1/b2/c1 (small natural error scale, weak-to-collapsed actual skill) at the
+expense of d1/d2/d3 (large natural error scale, the genuinely skilled presets). Kept as reusable infra
+(mechanistically correct for a same-horizon predictor pool) but not adopted as implemented; a real fix
+would horizon-normalise the variance (e.g. per-day rather than per-forecast-window) before inverting, or
+restrict the scheme to same-category predictor pools — neither tried yet.
+
+---
+
+## Live config brought in line with the validated setup, dashboard hosted on the tailnet and reorganized (2026-07-27)
+
+`input/env_configuration.txt` — the file `env_config_manager` actually reads to decide what runs live
+in `predict_and_trade()` — was still `predictors_to_include: c2, d2` / `potential_steps: .0025, .04, .1`,
+a stale config predating the #21/#24 representation-and-volume fixes and the #25 gate-passing 7-preset
+config. Updated to `b1, b2, c1, c2, d1, d2, d3` / `.0025, .0075, .015`, matching the winning benchmark
+exactly. Until this change, none of the validated architecture work this month (`#21`, `#24`, `#25`)
+had actually reached live trading — the same "designed/validated but never deployed" gap `FINDINGS_LEDGER.md`
+exists to catch, just at the config layer instead of the code layer.
+
+**Dashboard hosted on the tailnet.** The user asked for remote access via Tailscale, already installed
+on this machine (tailnet IP `100.77.75.74`) — matching `DASHBOARD_AGENDA.md`'s own anticipated
+"SSH tunnel or Tailscale-style VPN" remote-access design. Launched Streamlit bound to the tailnet IP
+instead of `127.0.0.1`, so it's reachable from the user's other tailnet devices without any public
+exposure.
+
+**Fixed a `ModuleNotFoundError: No module named 'src'` on launch**: Streamlit only adds the launched
+script's own directory (`src/dashboard/`) to `sys.path`, not the repo root or cwd, so
+`from src.dashboard import data_access as da` in `app.py` failed. Fixed two ways for redundancy: a
+`PYTHONPATH="$(pwd):$PYTHONPATH"` launch prefix (now documented in `CLAUDE.md`'s Running section), and
+a self-sufficient `sys.path.insert` bootstrap added directly to the top of `app.py` itself (mirroring
+`data_access.py`'s own existing bootstrap), so the app works even without the external env var set.
+
+**Dashboard reorganized into Production vs. Development sections**, per the user's explicit request
+("letzte prediction, letzten trades, aktuelles Portfolio immer unter Production; sweeps/configs/backtests
+unter Development"). Replaced the old implicit `pages/*.py` numeric-prefix auto-discovery with explicit
+`st.Page`/`st.navigation({"Production": [...], "Development": [...]})`. Added three new pages —
+`last_prediction.py` (reads the drift-monitoring `live_predictions.csv` log), `last_trades.py` (reads a
+new `log_trade_recommendations` hook off `TradeImplementor.action_log`), `open_positions.py` (reads a new
+`log_portfolio_snapshot` hook) — both hooks added to `workflow.py`'s `predict_and_trade()`, wrapped in
+try/except so monitoring can never break trading, matching the drift-monitoring hook's own established
+pattern. Renamed the old "Portfolio" page to "Available Certificates" and moved it into Development: it
+shows the scraped certificate *universe* (what's tradeable), not current holdings — a real naming
+ambiguity now that a genuine Open Positions page exists, which the user correctly flagged as misleading.
+
+Deliberately logs the **real scraped wikifolio state** (`wf_cash`/`wf_value`/`wf_shares_p_isin` from
+`update_env_from_scrape`) for Open Positions, not `env.cash`/`env.shares_per_product` — the latter is the
+RL environment's own internal simulated bookkeeping used for decision-making, not the actual account
+state, and would have been a materially misleading thing to show as "your positions."
+
+**A second bug found while finishing the `st.Page`/`st.navigation` rewrite**: the rewrite left a stray
+old "At a glance" summary block in `app.py` that referenced `data_access`/`render_freshness_badge`
+imports which had already been removed from the top of the file, and separately omitted the required
+`nav.run()` call — without it, `st.navigation()` sets up routing but never actually renders the selected
+page's body, so the app would have shown an empty shell. Fixed by removing the orphaned block (its
+function is now fully covered by the new dedicated pages) and adding `nav.run()`.
+
+**Verified**: all touched files compile (`py_compile`); the relaunched process
+(`PYTHONPATH=... streamlit run src/dashboard/app.py --server.address=100.77.75.74 --server.port=8501`)
+serves HTTP 200 with no server-side exceptions in its log.
+
+**Resolved (2026-07-28)**: `add_products_to_wikifolio` rewritten in `web_interaction.py`, replacing the
+old stale absolute-XPath implementation with the confirmed-real selectors
+(`input[name="add-underlyings-input"]` + `.tt-suggestion.tt-selectable`). Running the actual production
+function (not the scratch session-server script used for manual verification) surfaced three more real
+bugs the manual click-through never hit:
+
+1. `login_to_wikifolio` used to return immediately after clicking submit, before wikifolio's
+   login→home→target-page redirect chain finished — a caller acting right away could hit a mid-redirect
+   page. Fixed with a `WebDriverWait` for the URL to contain `/trade/{wikifolio_id}`, raising a clear
+   `TimeoutException` (mentioning 2FA) if login never actually lands on the target page.
+2. The page has a *second*, unrelated Twitter-Typeahead widget (the trade-history filter, further down
+   the page) whose hidden dropdown could also match on ISIN text — the wrong, hidden suggestion could
+   get selected. Fixed by filtering matches to `is_displayed()`.
+3. `safe_click_element`'s `scrollIntoView(true)` fires a scroll event this widget listens for to
+   auto-close its own dropdown (close-on-scroll UX pattern) — so by the time the retry-click loop fired,
+   the suggestion had already been detached, and the resulting `ElementClickInterceptedException` was
+   clicking a stale node, not a genuine overlay. Fixed by clicking via
+   `driver.execute_script("arguments[0].click();", ...)` directly — no scroll needed (the widget is
+   within the initial viewport), and a script-dispatched click also sidesteps coordinate-based
+   interception entirely.
+
+**Verified end-to-end through the real functions** (login → add ISIN → immediately
+`scrape_portfolio_holdings_from_wikifolio`): the freshly-added ISIN appeared correctly with `shares=0.0`
+among 16 total scraped ISINs, no errors — confirming the existing portfolio scraper correctly picks up a
+newly-added product without needing any separate fix.
+
+---
+
+## Dashboard nav gap fixed, stale drift-status text corrected, prediction-history chart added (2026-07-28)
+
+While finishing the Wikifolio fix above, checked the dashboard for fallout from the `st.Page`/
+`st.navigation` rewrite (previous entry) and found two more real issues, neither caused by that rewrite
+directly but both surfaced while re-auditing it:
+
+- **`4_predictions.py` (the "Prediction Plot Gallery" page) had been silently dropped** from both the
+  Production and Development `st.Page` lists during the rewrite — a pre-existing, working page that
+  simply never made it into either section. Restored to Production (`app.py`).
+- **`6_drift_status.py` and `data_access.load_drift_status()` both still said "not implemented yet"**,
+  copy written before the drift-monitoring backend (`log_live_predictions`/`monitor_drift`/
+  `evaluate_drift`) landed in code on 2026-07-27 (`FINDINGS_LEDGER.md` #31). The page's own text had
+  been wrong for a full day — a small instance of the exact doc/code drift `CLAUDE.md`'s documentation
+  discipline section exists to catch. Rewrote both to state the actual current blocker: the code is
+  done, but there's no live data yet because (1) no walk-forward baseline has ever been saved
+  (`save_walk_forward_baseline` never called against real data — confirmed via `ls`,
+  `data/walk_forward_baselines/` doesn't exist) and (2) `predict_and_trade` hasn't run enough times in
+  production to clear `evaluate_drift`'s own `min_n_resolved=15` gate.
+
+**New chart**: added a "prediction history: recent vs. previous" section to `last_prediction.py`
+(Production), per the user's request to visualize predicted vs. actual prices over time. Design:
+
+- A new `data_access.load_prediction_history(predictor_name=None)` loader reads the full
+  `live_predictions.csv` (not just the latest round `load_last_prediction` already showed), optionally
+  filtered to one predictor.
+- The page lets the user pick a predictor (defaulting to one from the latest round), then builds two
+  overlaid Altair series: an "Actual price" line (the known `reference_price` at prediction time, chained
+  with resolved `actual_price` at target time — together one continuous known-price series) and a
+  "Predicted price" line (`predicted_price` at `target_timestamp`).
+- **Corridor decision** (the user asked to check best practices before deciding whether to include one):
+  added an optional shaded band around the predicted line, ±1 empirical std of that specific predictor's
+  own resolved live prediction errors, converted from `sq_error_scaled`'s ratio-space scaling back into
+  price space via each row's own `reference_price`. The band is **withheld below 15 resolved
+  predictions** for that predictor — the same `min_n_resolved` threshold `evaluate_drift` itself
+  requires before trusting a metric, reused here for consistency. Best-practice reasoning: a confidence
+  band built from a handful of points is decorative, not a real uncertainty estimate, and this project
+  already has a documented cautionary tale for treating small/degenerate samples as informative
+  (`FINDINGS_LEDGER.md` #32's horizon-scale confound — different predictors have very different natural
+  error scales, so a shared/global band width would be actively misleading; a per-predictor, data-gated
+  band is the only honest choice).
+- Used Altair (already an installed Streamlit dependency, confirmed via `python -c "import altair"` —
+  no new dependency added) rather than Plotly (not installed) for the layered line+area chart.
+- Verified the loader and the exact chart-construction logic (not just that it compiles) against a
+  synthetic 20-round CSV with 17 resolved predictions before wiring it into the real page — corridor
+  math, Altair layering, and the show/hide-corridor threshold all confirmed working; the synthetic file
+  was removed afterward since no real `live_predictions.csv` exists in production yet.
+
+---
+
+## Local Postgres price store: dual-write scalability upgrade (2026-07-28)
+
+User asked to move price data into a SQL database "for scalability," initially suggesting Supabase.
+The concrete, already-visible problem: `StockPriceDataManager.update_interpolated_data()` writes a
+brand-new, full-history CSV snapshot per resolution on *every single run* — `data/interpolated_prices_dax/`
+alone is ~177MB across ~378 files with zero de-duplication across runs, and `data/minutely_price_downloads/`
+adds another ~120MB on the same pattern. This is the real scalability problem (unbounded, ever-duplicating
+file growth), not raw row count.
+
+**Local Postgres, not Supabase** — recommended and the user agreed after being asked to choose. Reasoning:
+the actual data volume is small (15min resolution, the largest, is ~162k rows over the full 11-year
+history; 60min/1d/7d are smaller still) — comfortably within SQLite/local-Postgres territory, no cloud
+DB needed. Postgres over SQLite specifically because `workflow.py`'s `WorkflowProcess` and the read-only
+dashboard are separate concurrent processes, and Postgres's connection-based concurrency model is safer
+than SQLite's file-locking model for that. Local Postgres over Supabase specifically because Supabase
+*is* managed Postgres — if remote/cloud access is ever wanted later, it's a `DATABASE_URL` swap, not a
+rewrite.
+
+**Setup**: `brew install postgresql@16`, `brew services start postgresql@16` (persists across
+reboots/logins), `createdb hybrid_rl_trading`. Added `sqlalchemy` + `psycopg2-binary` to
+`environment.yml`. Connection string lives in `input/postgres.env`
+(`DATABASE_URL=postgresql+psycopg2://<macos-user>@localhost:5432/hybrid_rl_trading`) — no password needed
+since local Unix-socket connections use Homebrew Postgres's default trust auth for the owning user;
+`input/` is already gitignored and is this project's established convention for credential/config files
+(matches `workflow.py`'s own `CHATBOT_ENV_FILE` pattern, loaded the same way via `python-dotenv`, already
+a project dependency).
+
+**Schema**: a single table, not one per resolution —
+`interpolated_prices(ticker, series_type, resolution, timestamp, value)`, primary key
+`(ticker, series_type, resolution, timestamp)`. `series_type` (`'price'`/`'volume'`) is included for
+future headroom (the interpolation loop already produces a volume series right alongside price) even
+though only price is written for now, per the user's explicit scope choice ("Preisdaten").
+
+**`src/pipeline/price_db.py`** (new module): `get_engine()` (lazy-cached SQLAlchemy engine),
+`ensure_schema()` (idempotent `CREATE TABLE IF NOT EXISTS`), `upsert_series(series, ticker, resolution,
+series_type)` — uses `psycopg2.extras.execute_values` with `ON CONFLICT ... DO UPDATE` for a single
+batched multi-row upsert (not a naive per-row loop, which would be far too slow for the 15min
+resolution's ~160k rows run daily), and `read_series(...)`.
+
+**Wired into `preprocessing.py`**: `StockPriceDataManager.update_interpolated_data()` now calls a new
+`_upsert_to_price_db(interpolated, resolution, series_type='price')` helper once per resolution, right
+after the existing CSV write, passing the exact same interpolated DataFrame `time_interpolation_new_
+sampling_rate` already returns (previously discarded, only used for its CSV side-effect). Wrapped in
+try/except, printing a warning rather than raising — matches this project's established convention that
+a secondary/monitoring write must never break the primary pipeline (same pattern as the
+drift-monitoring and portfolio-snapshot logging hooks in `workflow.py`).
+
+**This is a dual-write, per the user's explicit choice** — CSV writing is completely untouched and
+remains the read path for `StockPriceDataManager`, the dashboard, and the RL env. SQL accumulates in
+parallel as the intended eventual primary source; flipping reads over is a deliberately separate,
+not-yet-done next step, to be done once the write path has run a while in production without issues.
+
+**Verification**:
+- A synthetic round-trip test (`upsert_series` → `read_series`) confirmed values/index survive intact.
+- An idempotency test (upsert the same timestamps with changed values a second time) confirmed rows are
+  updated in place, not duplicated — the core fix this store exists to deliver, verified directly rather
+  than assumed.
+- **Backfilled all 4 resolutions** from their newest existing CSVs: 162,179 (15min) / 40,840 (60min) /
+  2,918 (1d) / 584 (7d) rows, in under 2 seconds combined. Row counts and date ranges both sanity-check
+  against known history length (11 years × ~261 trading days/year ≈ 2,871, close to the 1d count's 2,918).
+  The 15min backfill's newest source CSV was dated a full month before the other three resolutions' —
+  consistent with, not contradicting, this project's own already-recorded decision to deprioritize
+  a-preset/15min synthetic interpolation (`CLAUDE.md`'s documentation-discipline section references this
+  exact decision as a past example of a partially-implemented roadmap item).
+
+**Not done / explicitly out of scope for this pass**: raw minutely downloads
+(`data/minutely_price_downloads/`) were not migrated (user chose "nur die interpolierten
+Preisreihen"); reads still come from CSV everywhere; no cleanup/retention policy was added for the
+still-growing CSV snapshots (a separate concern from the SQL migration itself).

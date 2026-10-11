@@ -702,10 +702,19 @@ for preset, rw, fh in [('b1', 42, 14), ('b2', 70, 14)]:
         sampling_rate_minutes=60, daily_prediction_hour=16, predict_before_daily_prediction_hour=True,
         rolling_window_size=rw, forecast_horizon=fh,
         price_series=[data_manager.b_interp_prices, data_manager.b_real_intraday_prices],  # the ONE swept axis
-        hidden_lstm_layer_size=64, n_lstm_layers=3, dropout=0.3, input_representation='ratio',
+        hidden_lstm_layer_size=64, n_lstm_layers=3, dropout=0.0, input_representation='returns',
         lambda_dir=0.0, weight_decay=0.0, lambda_cls=0.0, class_balanced=True, lambda_vol=0.0,
         use_volume_feature=False)
 ```
+
+**2026-07-26 correction:** the snippet above originally specified `dropout=0.3, input_representation=
+'ratio'` — the collapse-prone "incumbent" config. That was wrong even when written (2026-07-21): the
+`returns`/`dropout=0.0` fix had already been validated twelve days earlier (2026-07-09, Stage C
+attribution arm) and is this project's current best-known predictor config
+(`FINDINGS_LEDGER.md` #1). Caught during the 2026-07-26 full-history documentation audit
+(`INSIGHT_ACTION_LOG.md` §0.7) before this sweep was ever executed — fixed in place rather than run
+as originally written. Note this doesn't change the point of the sweep (real vs. synthetic b-data,
+non-regression gate on Val HR) — both arms now use the corrected config.
 
 Sweeping `price_series` as a two-element **list** (`isinstance(v, list)`, L3084) is legitimate here
 — `price_series` is not a `STAGE_B_CONFIG_KEYS` entry (it is not meant to be a recorded/grouped

@@ -14,22 +14,52 @@ Hybrid RL Index Trading: a modular trading system combining supervised learning 
 conda env create -f environment.yml
 conda activate rl_env
 python -m playwright install chromium   # one-time: downloads Playwright's managed Chromium build
+
+# One-time: local Postgres for the interpolated price store (2026-07-28, see "Data Pipeline" below).
+brew install postgresql@16
+brew services start postgresql@16       # keeps running across reboots/logins
+createdb hybrid_rl_trading
+# then create input/postgres.env with: DATABASE_URL=postgresql+psycopg2://<macos-user>@localhost:5432/hybrid_rl_trading
 ```
 
-Key deps: Python 3.12, PyTorch, Gymnasium, Stable Baselines3, pandas, yfinance, alpha_vantage, selenium, Playwright, Flask.
+Key deps: Python 3.12, PyTorch, Gymnasium, Stable Baselines3, pandas, yfinance, alpha_vantage, selenium, Playwright, Flask, SQLAlchemy + psycopg2 (local Postgres price store).
 
 ## Running
 
 ```bash
-# Production: starts scheduler + chatbot in two processes
-python src/workflow.py
+# Production: starts scheduler + chatbot in two processes.
+# IMPORTANT (found 2026-07-28): must be run with cwd=src/, NOT from the repo root as the command
+# below might suggest -- workflow.py's own `ROOT = Path().resolve().parent` only resolves correctly
+# with cwd=src/ (it takes the PARENT of cwd; `python src/workflow.py` from the repo root makes ROOT
+# point one level ABOVE the repo entirely, silently breaking every DATA/INPUT_FILES path). But `src`
+# also needs to be importable as a package, so PYTHONPATH must separately include the repo root:
+cd src
+PYTHONPATH="$(cd .. && pwd)" python workflow.py
 
 # Development: use Jupyter notebooks in notebooks/
 jupyter notebook
 
-# Dashboard (read-only, localhost-only, independent of the two processes above):
-streamlit run src/dashboard/app.py --server.address=127.0.0.1
+# Dashboard (read-only, independent of the two processes above; localhost-only by default,
+# or bind to a Tailscale IP instead of 127.0.0.1 for remote access over a tailnet):
+# PYTHONPATH must include the repo root -- streamlit only adds the launched script's own
+# directory (src/dashboard/) to sys.path, not the cwd, so `from src.dashboard import ...`
+# fails with ModuleNotFoundError: No module named 'src' without this (found 2026-07-27).
+PYTHONPATH="$(pwd):$PYTHONPATH" streamlit run src/dashboard/app.py --server.address=127.0.0.1
 ```
+
+**Process supervision (found 2026-07-28): `launchd` cannot supervise either of the above as-is.**
+This repo lives under iCloud Drive (`~/Library/Mobile Documents/com~apple~CloudDocs/...`), and macOS's
+TCC privacy sandboxing blocks `launchd`-spawned agents from accessing iCloud Drive paths at all --
+both `workflow.py` and the dashboard hung indefinitely (no output, no port bound, no crash) when
+launched via a `launchd` LaunchAgent pointed at this directory, while the identical command worked
+immediately from an interactive Terminal-launched `nohup`. Confirmed via a bash-wrapped `ProgramArguments`
+variant, which surfaced the real underlying error: `shell-init: error retrieving current directory:
+getcwd: cannot access parent directories: Operation not permitted`. Until either (a) Full Disk Access is
+granted to the relevant binaries/Terminal in System Settings → Privacy & Security, or (b) the repo is
+moved outside iCloud Drive, both processes must be started manually (`nohup ... &`, `disown`) each
+session/reboot -- they do NOT currently auto-restart on crash or survive a logout/reboot. Two
+ready-to-use (but currently unloaded) LaunchAgent plists already exist at
+`~/Library/LaunchAgents/com.paulrusing.hybridrl.{workflow,dashboard}.plist` for once this is resolved.
 
 ## Architecture
 
@@ -37,7 +67,7 @@ The system has a pipeline architecture orchestrated by `src/workflow.py`:
 
 **Orchestration** (`src/workflow.py`): Two-process design using multiprocessing — a `WorkflowProcess` runs scheduled tasks (fine-tuning, backtesting, trading) via cron-like scheduling, and a `ChatbotProcess` runs a Flask server for WhatsApp/Email interaction. They communicate via `multiprocessing.Array` + `Event` for shared memory IPC.
 
-**Data Pipeline** (`src/pipeline/preprocessing.py`): `StockPriceDataManager` downloads daily prices from Alpha Vantage, interpolates to multiple sampling rates (15min, 60min, 1d, 7d), and creates rolling window views as (X, Y) pairs for model training.
+**Data Pipeline** (`src/pipeline/preprocessing.py`): `StockPriceDataManager` downloads daily prices from Alpha Vantage, interpolates to multiple sampling rates (15min, 60min, 1d, 7d), and creates rolling window views as (X, Y) pairs for model training. Every `update_interpolated_data()` call also dual-writes the freshly interpolated price series into a local Postgres database (`src/pipeline/price_db.py`, 2026-07-28) via an idempotent upsert, alongside the existing full-history CSV snapshot in `data/interpolated_prices_dax/` (kept as a fallback for now). This exists because the CSV path writes a brand-new complete snapshot every run with no de-duplication (~300MB and growing) — a real scalability problem the SQL store fixes going forward; reads still come from CSV for now (dual-write, not yet a read-path migration). Connection info lives in `input/postgres.env` (`DATABASE_URL=postgresql+psycopg2://<user>@localhost:5432/hybrid_rl_trading`), loaded via `python-dotenv`. Local Postgres was chosen over a cloud DB (e.g. Supabase) because the data volume (~160k rows for the largest resolution) doesn't need one — Postgres is a straightforward later swap to Supabase if ever wanted, since Supabase is managed Postgres.
 
 **Predictors** (`src/pipeline/predictors.py`): `PredictorManager` manages multiple LSTM and Transformer models with different time horizon presets (b1/b2 hourly, c1/c2 daily, d1/d2/d3 weekly). Models are fine-tuned periodically and kept for 30 days.
 
@@ -74,3 +104,89 @@ The system has a pipeline architecture orchestrated by `src/workflow.py`:
 - Google-style docstrings on all major classes and methods (Parameters, Returns, Raises, Notes sections)
 - Path constants defined at top of `workflow.py` using `pathlib.Path` (ROOT, DATA, DOWNLOADED_PRICES, etc.)
 - Utility decorators in `src/utils/function_decorators.py` (timing, retry)
+
+## Research & decision documentation discipline
+
+This project runs a long-lived ML research thread across many sessions, tracked in root-level
+`.md` docs (`RESEARCH_ROADMAP.md`, `ARCHITECTURE_IMPROVEMENT_PROPOSAL.md`,
+`DIRECTION_SIGNAL_INVESTIGATION.md`, `FINDINGS_LEDGER.md`, and per-topic `*_AGENDA.md`/
+`*_ASSESSMENT.md` files). To avoid re-litigating or silently missing decisions already made in an
+earlier session:
+
+- **Before starting any new architecture/config/data experiment, read `FINDINGS_LEDGER.md` first.**
+  It is a compact, one-line-per-finding table specifically built to prevent this exact failure mode:
+  on 2026-07-09 this project validated that `input_representation='returns', dropout=0.0` (vs. the
+  production-default `'ratio', dropout=0.3`) dramatically reduces LSTM collapse — then spent two
+  more weeks of sessions (checkpoint retraining, a full walk-forward-retraining pass) never
+  re-checking whether that already-known fix applied, because the finding lived only in a code
+  comment and one CSV file, not in any doc actually consulted. `FINDINGS_LEDGER.md` exists so a
+  30-second table scan answers "has this already been tried?" before new compute gets spent.
+- **Before answering any question about data quality/availability, architecture choices, or
+  research status, grep the relevant living docs first** — especially `RESEARCH_ROADMAP.md`'s
+  "Decisions Made" and "Decision Issues vs Research Issues" sections, and
+  `ARCHITECTURE_IMPROVEMENT_PROPOSAL.md`'s "Explicitly not proposed" list — rather than reasoning
+  from scratch or from conversation memory alone. A decision made two sessions ago is still a
+  decision; check before treating a question as new.
+- **When a decision only gets partially implemented** (e.g. a roadmap item drops one preset but a
+  sibling preset with the identical justification is left untouched), say so explicitly rather than
+  letting the partial state pass as "done" — this is the actual failure mode that prompted this
+  section (2026-07-21: the a-preset/15min synthetic-interpolation removal was decided and shipped,
+  but the b-preset/60min synthetic interpolation, flagged by the *same* sentence in the roadmap,
+  was never revisited).
+- **Any new finding, decision, or status change surfaced during a session must be appended to the
+  relevant living doc before moving on to the next task** — not left to conversation memory, which
+  does not survive to the next session. **For empirically-validated architecture/config findings
+  specifically, also add a one-line row to `FINDINGS_LEDGER.md`** (in addition to, not instead of,
+  the full write-up in the relevant `RESEARCH_ROADMAP.md`/agenda doc) — the full write-up is where
+  detail lives, the ledger is what future sessions actually check first.
+
+## Empirical rigor for sweeps and validation runs
+
+A full-history audit on 2026-07-26 (`INSIGHT_ACTION_LOG.md`) found a recurring cluster of failure
+modes across this project's sweeps and validation runs — not one-off mistakes but a pattern, and one
+that is corrosive specifically because it produces *confident-looking wrong conclusions* that then
+redirect weeks of follow-up work. The cost of a bad sweep here isn't just wasted compute — it's a
+broken feedback loop that points the whole research thread in the wrong direction. Treat the following
+as load-bearing, not optional, before trusting or acting on any sweep/validation result:
+
+- **Verify the config a run actually used, not the config you intended.** This project has repeatedly
+  shipped sweeps where a kwarg silently fell back to a wrong default: the 2026-07-11 Transformer
+  sanity sweep ran at `dropout=0.3` because it was never explicitly passed (absent from the grid axes,
+  the sidecar, and the CSV columns) — invalidating its own headline "no directional skill" reading,
+  discovered only a day later by a separate assessment pass. The B1′ sweep independently lost
+  `input_representation` to a CSV-recording bug for the same underlying reason (a scalar constant
+  never became a tracked column). **Before trusting a sweep's output, confirm every config axis that
+  matters for the conclusion was actually recorded per-row (not just intended/passed at the call
+  site) and actually varies the way you think it does** — print/log the resolved kwargs, don't infer
+  them from what you meant to pass.
+- **A null result on a downstream mechanism is not informative if the upstream signal was already
+  known-degenerate.** The 2026-07-22 patience-mechanism sweep (signal smoothing, min-holding-period)
+  concluded "no effect" — but it tested those mechanisms against a predictor ensemble whose averaged
+  potential was already known (same day, same doc) to be a near-constant, bias-collapsed signal.
+  Smoothing or holding a constant is still a constant; the correct conclusion was "untestable under
+  this input," not "the mechanism doesn't matter." The same mechanism, re-tested three days later
+  against a genuinely time-varying signal, showed a large, real effect. **Before concluding a
+  mechanism/lever has no effect, check whether the signal it operates on is known to have real
+  variance at the time of the test** — if the input is flat, a flat output proves nothing about the
+  mechanism.
+- **"Validated" in a benchmark or scratch script is not the same as "shipped."** This project spent
+  three weeks validating `input_representation='returns', dropout=0.0` reduces LSTM collapse — through
+  a benchmark, a walk-forward re-run, and a full patience-mechanism sweep — while the actual deployed
+  checkpoints in `data/saved_models/` and the scheduled `fine_tune_predictors()` call in `workflow.py`
+  never changed and still default to the collapse-prone config. A finding is only load-bearing once it
+  changes what's actually running, not once it's proven in a `ReplayPredictor`/scratch context. When
+  recording a finding as `adopted` in `FINDINGS_LEDGER.md`, say explicitly whether it's adopted
+  *in code/production* or only *in benchmarks* — these are different claims and get conflated easily.
+  Periodically verify production state directly (`ls` checkpoint file dates, `grep` class defaults and
+  the scheduled call sites) rather than trusting a doc's claim that something was "fixed" or "adopted."
+- **Before treating a negative/rejected verdict as closed, state the exact config it was measured
+  under and cross-check it against `FINDINGS_LEDGER.md`'s current best-known config.** Several
+  "rejected" or "no skill" verdicts in this project's history (the Transformer's geometry×dropout
+  sweep, the volume-feature ablation) were measured before a later-validated fix landed, without that
+  being flagged anywhere near the verdict itself. A negative result under a stale or wrong
+  configuration doesn't close the question — it just means that particular run doesn't answer it.
+- **When picking up a stale or long-running investigation thread, re-verify the premises directly
+  against code/filesystem state before building on them** — don't take a living doc's status
+  ("adopted", "fixed", "in production") at face value if the conclusion is about to drive new,
+  expensive work. A 30-second `ls`/`grep` against the actual artifact is cheap; discovering three
+  weeks in that the premise was already stale is not.
