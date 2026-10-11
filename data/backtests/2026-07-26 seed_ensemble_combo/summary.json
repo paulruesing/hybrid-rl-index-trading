@@ -1,0 +1,11 @@
+{
+  "candidate": "d3_attribution",
+  "per_seed_fold_mean_auc": {
+    "seed0": 0.5934247331973725,
+    "seed1": 0.6568428859116746,
+    "seed2": 0.659004125407473
+  },
+  "ensembled_fold_mean_auc": 0.6623128388782413,
+  "ensembled_fold_mean_psr": 0.17436074330127654,
+  "single_seed0_baseline": 0.5934247331973725
+}

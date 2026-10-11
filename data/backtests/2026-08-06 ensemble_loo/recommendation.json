@@ -1,0 +1,26 @@
+{
+  "full": {
+    "Mean": 0.024283527223476067,
+    "Sharpe": 0.21701368470811816
+  },
+  "recommendation": {
+    "keep": [
+      "LSTM_c2_ValHR0.5641",
+      "LSTM_d2_ValHR0.6606",
+      "LSTM_b1_ValHR0.4789",
+      "LSTM_d3_ValHR0.6602",
+      "LSTM_d1_ValHR0.6182"
+    ],
+    "drop_candidates": [
+      "LSTM_b2_ValHR0.5466",
+      "LSTM_c1_ValHR0.5608"
+    ],
+    "note": "Contributions are measured one-at-a-time; dropping several members together is a different configuration and must be re-backtested as its own subset before adoption."
+  },
+  "winner_config": {
+    "abs_potential_threshold_steps": "(0.0025, 0.0075, 0.015)",
+    "weighting_scheme": "equal",
+    "signal_smoothing_halflife_days": "None",
+    "min_holding_days": "0"
+  }
+}

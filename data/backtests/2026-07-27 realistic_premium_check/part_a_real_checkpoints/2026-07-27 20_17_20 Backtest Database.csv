@@ -1,0 +1,14 @@
+predictor_instances,abs_potential_threshold_steps,weighting_scheme,signal_smoothing_halflife_days,min_holding_days,Mean,Median,StdDev,Min,Max,SharpeRatio,volume_series,date
+"[LSTM_d3_ValHR0.6602, LSTM_d1_ValHR0.6182, LSTM_d2_ValHR0.6606, LSTM_c2_ValHR0.5641, LSTM_c1_ValHR0.5608, LSTM_b2_ValHR0.5466, LSTM_b1_ValHR0.4789]","(0.0025, 0.0075, 0.015)",equal,,0,0.0331042673707937,0.018784048152363342,0.11365330188984528,-0.23933999197030492,0.39287490359600663,0.2450969261791751,"date
+2014-10-23 16:00:00     7300.000
+2014-10-23 16:15:00     7381.250
+2014-10-23 16:30:00     7462.500
+2014-10-23 16:45:00     7543.750
+2014-10-23 17:00:00     7625.000
+                         ...    
+2026-06-18 15:00:00    22012.500
+2026-06-18 15:15:00    21968.875
+2026-06-18 15:30:00    21925.250
+2026-06-18 15:45:00    21881.625
+2026-06-18 16:00:00    21838.000
+Name: volume, Length: 170241, dtype: float64",2026-07-27

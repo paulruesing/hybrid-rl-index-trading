@@ -1,0 +1,22 @@
+{
+  "part_a_real_checkpoints": {
+    "with_premium": {
+      "Mean": 0.0331042673707937,
+      "Sharpe": 0.2450969261791751
+    },
+    "zero_premium_baseline": {
+      "Mean": 0.03259864893597347,
+      "Sharpe": 0.24353696798547614
+    }
+  },
+  "part_b_attribution_arm": {
+    "with_premium": {
+      "Mean": 0.038123367063201574,
+      "Sharpe": 0.3290022083403531
+    },
+    "zero_premium_baseline": {
+      "Mean": 0.03660069397260511,
+      "Sharpe": 0.33330112697607345
+    }
+  }
+}

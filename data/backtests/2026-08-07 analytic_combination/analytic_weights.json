@@ -1,0 +1,28 @@
+{
+  "weights": {
+    "LSTM_b1_ValHR0.4789": 0.0,
+    "LSTM_b2_ValHR0.5466": 0.0,
+    "LSTM_c1_ValHR0.5608": 4.413989812586642e-18,
+    "LSTM_c2_ValHR0.5641": 0.022715271404859908,
+    "LSTM_d1_ValHR0.6182": 6.733589538642543e-18,
+    "LSTM_d2_ValHR0.6606": 0.013951138474789241,
+    "LSTM_d3_ValHR0.6602": 0.9633335901203509
+  },
+  "shrinkage": 0.006502026298036363,
+  "dropped": [
+    "LSTM_b1_ValHR0.4789",
+    "LSTM_b2_ValHR0.5466",
+    "LSTM_c1_ValHR0.5608",
+    "LSTM_d1_ValHR0.6182"
+  ],
+  "n_samples": 2814,
+  "horizons_days": {
+    "LSTM_b1_ValHR0.4789": 1.0,
+    "LSTM_b2_ValHR0.5466": 1.0,
+    "LSTM_c1_ValHR0.5608": 3.0,
+    "LSTM_c2_ValHR0.5641": 5.0,
+    "LSTM_d1_ValHR0.6182": 10.0,
+    "LSTM_d2_ValHR0.6606": 15.0,
+    "LSTM_d3_ValHR0.6602": 30.0
+  }
+}
