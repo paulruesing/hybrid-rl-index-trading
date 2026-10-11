@@ -576,24 +576,37 @@ class KOCertificate:
 
             # get integer positions in date_index:
             if self._date_base_price_tuple2 is None:  # construct second price tuple from slope if not provided:
-                try:  # set second date one year ahead:
-                    date2 = self.date_base_price_tuple[0] + pd.Timedelta('364d')  # 364 equals exactly 52 weeks
-                    _ = self.underlying_price_series[date2]
+                # Bounds-check against the series' actual date range, not exact-timestamp bracket
+                # indexing -- date0 +/- 364d/28d can legitimately land off the interpolated series'
+                # native sampling grid (weekend/holiday/off-grid time) even though real coverage exists
+                # nearby, and the old `series[date2]` KeyError check treated "off-grid" the same as
+                # "out of range", cascading through all three fallbacks to an uncaught KeyError that
+                # crashed the entire WorkflowProcess in production (2026-07-29, live).
+                series_start, series_end = self.underlying_price_series.index.min(), self.underlying_price_series.index.max()
+                date2 = self.date_base_price_tuple[0] + pd.Timedelta('364d')  # 364 equals exactly 52 weeks
+                if date2 <= series_end:
                     is_one_month = False
-                except KeyError:  # if +1 Year is beyond provided data, set date back one year:
-                    try:
-                        date2 = self.date_base_price_tuple[0] - pd.Timedelta('364d')
-                        _ = self.underlying_price_series[date2]
+                else:  # if +1 Year is beyond provided data, set date back one year:
+                    date2 = self.date_base_price_tuple[0] - pd.Timedelta('364d')
+                    if date2 >= series_start:
                         is_one_month = False
-                    except KeyError:
+                    else:
                         date2 = self.date_base_price_tuple[0] - pd.Timedelta('28d')
-                        _ = self.underlying_price_series[date2]
                         is_one_month = True  # smaller timedelta (4 weeks) leads to smaller base price change in below formula:
+                        # even 28d can exceed a very short underlying series' coverage -- clamp rather
+                        # than ever raising:
+                        if date2 < series_start:
+                            date2 = series_start
 
                 self._date_base_price_tuple2 = (date2, self.date_base_price_tuple[1] * ((1 + self.base_price_change_per_annum) ** (1/12 if is_one_month else 1)))
 
-            provided_dates = [self.date_index.get_loc(date) for date in
-                              [self.date_base_price_tuple[0], self.date_base_price_tuple2[0]]]
+            # get_indexer(..., method='nearest'), not get_loc -- date0/date2 are arithmetic offsets
+            # (+/-364d/28d) that need not land exactly on the underlying series' own sampling grid
+            # (weekends/holidays/off-grid times); get_loc's exact-match requirement was the second half
+            # of the 2026-07-29 production crash (the bounds-check above only fixed which offset is
+            # chosen, not whether that offset is itself a real grid point). 'nearest' never raises.
+            provided_dates = self.date_index.get_indexer(
+                [self.date_base_price_tuple[0], self.date_base_price_tuple2[0]], method='nearest')
             provided_prices = [self.date_base_price_tuple[1], self.date_base_price_tuple2[1]]
 
             # do interpolation and safe series:
@@ -1386,27 +1399,77 @@ class KOCertificateSet:
             return isins
 
     @staticmethod
+    def _leverage_span_tuples(leverage_categories: [float], include_open_leverage_category: bool) -> list:
+        """
+        Shared bucket-construction logic, factored out of `_check_leverage_availability_per_row` so
+        `check_current_leverage_coverage` (2026-08-03) uses the exact same bucket boundaries as the
+        historical availability check, rather than a second, potentially drifting definition.
+        """
+        span_tuples = [(start, np.inf if ind + 1 == len(leverage_categories) else leverage_categories[ind + 1])
+                      for ind, start in enumerate(leverage_categories)]
+        if not include_open_leverage_category:
+            span_tuples = span_tuples[:-1]
+            leverage_categories = leverage_categories[:-1]
+        return list(zip(leverage_categories, span_tuples))
+
+    def check_current_leverage_coverage(self, date, leverage_categories: [float] = (1.0, 2.0, 3.0, 4.0, 5.0),
+                                        include_open_leverage_category: bool = False) -> pd.DataFrame:
+        """
+        Report, for every (direction, leverage bucket) combination an agent's action space could
+        produce, whether at least one currently tradeable certificate covers it right now -- and
+        which ISIN, using the exact same `get_product_from_leverage_span` matching logic the live
+        trading step itself uses (2026-08-03, DASHBOARD_AGENDA.md follow-up + live-gap-filling
+        workflow). This is the single source of truth both the dashboard's coverage view and
+        `workflow.py`'s `ensure_leverage_coverage` are built on, so "covered" always means exactly
+        "the agent could actually execute a recommendation in this bucket today."
+
+        Parameters
+        ----------
+        date
+            Timestamp to check coverage at (typically `env.current_step_timestamp`, i.e. "now").
+        leverage_categories : list of float, optional
+            Bucket lower bounds, matching `RLTradingEnv.leverage_categories`. Defaults to the
+            production config (1,2,3,4,5).
+        include_open_leverage_category : bool, optional
+            Whether the last bucket is open-ended (up to inf) rather than dropped, matching
+            `RLTradingEnv.include_open_leverage_category`. Defaults to False (production config).
+
+        Returns
+        -------
+        pd.DataFrame
+            One row per (direction, leverage_category): columns `direction`, `leverage_category`,
+            `leverage_span`, `covered` (bool), `isin` (str or None if uncovered).
+        """
+        bucket_specs = self._leverage_span_tuples(list(leverage_categories), include_open_leverage_category)
+        rows = []
+        for direction in ('long', 'short'):
+            for category, span in bucket_specs:
+                try:
+                    isin = self.get_product_from_leverage_span(date=date, direction=direction, leverage_span=span)
+                    covered, matched_isin = True, isin
+                except KeyError:
+                    covered, matched_isin = False, None
+                rows.append({'direction': direction, 'leverage_category': category, 'leverage_span': span,
+                            'covered': covered, 'isin': matched_isin})
+        return pd.DataFrame(rows)
+
+    @staticmethod
     def _check_leverage_availability_per_row(row: pd.Series, leverage_categories: [float] = None,
                                              include_open_leverage_category: bool = False,
                                              # if True, last category is open to inf.
                                              ) -> pd.Series:
         """ To be applied via pd.DataFrame.apply(axis='columns') to each row of the leverage_frame. """
-        # construct leverage categories to check:
+        # construct leverage categories to check (shared with check_current_leverage_coverage, 2026-08-03):
         if leverage_categories is None: leverage_categories = [1.0, 2.0, 3.0, 4.0, 5.0]
-        leverage_span_tuples = [(start, np.inf if ind + 1 == len(leverage_categories) else leverage_categories[ind + 1])
-                                for ind, start in enumerate(leverage_categories)]
-
-        # remove last category if required:
-        if not include_open_leverage_category:
-            leverage_span_tuples = leverage_span_tuples[:-1]
-            leverage_categories = leverage_categories[:-1]
+        bucket_specs = KOCertificateSet._leverage_span_tuples(leverage_categories, include_open_leverage_category)
+        leverage_categories = [category for category, _ in bucket_specs]
 
         # derive unique leverages:
         unique_leverages = pd.Series(row.unique())
 
         # return series with Bool whether leverage is available per category:
         availabilities = [len(unique_leverages.loc[(upper > unique_leverages) & (unique_leverages > lower)]) != 0 for
-                          lower, upper in leverage_span_tuples]
+                          _, (lower, upper) in bucket_specs]
         return pd.Series(index=leverage_categories, data=availabilities)
 
     def get_leverage_availability(self, product_type: Literal["long", "short"],

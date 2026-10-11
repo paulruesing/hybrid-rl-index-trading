@@ -1,13 +1,13 @@
 """
-Drift-monitoring panel (DASHBOARD_AGENDA.md §3.2.6) -- Tier-2, blocked on other in-flight work.
+Drift-monitoring panel (DASHBOARD_AGENDA.md §3.2.6).
 
-``data/prediction_tracking/drift_checks.csv`` genuinely does not exist yet: this pass verified (via
-grep) that none of ``monitor_drift``/``log_live_predictions``/``evaluate_drift`` from
-``PHASE2_IMPLEMENTATION_AGENDA.md`` item 2.3 has landed in ``src/pipeline/evaluation.py`` or
-``src/workflow.py``. This page shows an explicit "not implemented yet" state rather than crashing
-or silently showing nothing. Once that agenda's schema lands and starts producing the CSV,
-``data_access.load_drift_status`` will start returning real rows automatically -- no change needed
-here beyond removing this placeholder note.
+`PHASE2_IMPLEMENTATION_AGENDA.md` §4's `monitor_drift`/`log_live_predictions`/`evaluate_drift` landed
+in code 2026-07-27 (`FINDINGS_LEDGER.md` #31) -- this is no longer a "not implemented" placeholder.
+It has no rows yet for two live-data reasons, not a code gap: no walk-forward baseline has been saved
+(`save_walk_forward_baseline` never run against real data), and `predict_and_trade` hasn't accumulated
+enough resolved live predictions yet (`evaluate_drift`'s own `min_n_resolved=15` gate). Once both
+exist, `data_access.load_drift_status` starts returning real rows automatically -- no change needed
+here beyond this note becoming stale in turn.
 """
 import streamlit as st
 
@@ -22,11 +22,12 @@ try:
 
     if not result.ok:
         st.markdown(
-            "See **`PHASE2_IMPLEMENTATION_AGENDA.md`§4** for the full design: `log_live_predictions`, "
-            "`monitor_drift()`, and the `data/prediction_tracking/drift_checks.csv` schema "
-            "(`check_date, preset_type, n_resolved_30d, live_hit_rate, live_mse, baseline_mean, "
-            "baseline_std, below_bound, consecutive_below`) are all specified there but not yet "
-            "implemented in code."
+            "Drift monitoring is **implemented in code** (`FINDINGS_LEDGER.md` #31, "
+            "`PHASE2_IMPLEMENTATION_AGENDA.md` §4) but has produced no data yet. Two things still "
+            "need to happen: (1) generate and save a walk-forward baseline via "
+            "`save_walk_forward_baseline` (not yet run against real data); (2) let "
+            "`predict_and_trade` run for a while in production to accumulate resolved predictions "
+            "(`evaluate_drift` needs `n_resolved >= 15` before it will produce a verdict for a preset)."
         )
     else:
         st.dataframe(result.data, width="stretch", height=500)

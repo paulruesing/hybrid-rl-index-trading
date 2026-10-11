@@ -106,69 +106,46 @@ def check_schedule(function_schedule: dict[callable, list[int]], was_executed: l
     """
     now = datetime.now()
     func_to_be_executed = None
+
+    def _unit_matches(scheduled, current) -> bool:
+        """ None = wildcard; a list = any-of; a scalar = exact. """
+        if scheduled is None:
+            return True
+        if isinstance(scheduled, list):
+            return current in scheduled
+        return current == scheduled
+
     for func_ind, (func, schedule) in enumerate(function_schedule.items()):
         day, weekday, hour, minute = schedule
 
-        execute = True
-        # check schedule
-        if day is not None:
-            if isinstance(day, list):
-                if now.day not in day or was_executed[func_ind]:
-                    execute = False
-            elif now.day != day or was_executed[func_ind]:
-                execute = False
+        # Does *now* fall inside this function's scheduled slot? (purely a time question --
+        # deliberately independent of was_executed, unlike the previous implementation)
+        matches_now = (_unit_matches(day, now.day) and _unit_matches(weekday, now.weekday())
+                       and _unit_matches(hour, now.hour) and _unit_matches(minute, now.minute))
 
-        if weekday is not None:
-            if isinstance(weekday, list):
-                if now.weekday() not in weekday or was_executed[func_ind]:
-                    execute = False
-            elif now.weekday() != weekday or was_executed[func_ind]:
-                execute = False
+        # `was_executed` exists only to prevent re-running within the SAME slot (the scheduler polls
+        # far faster than once per minute). So it should be True exactly while we are still inside a
+        # slot that already ran, and False as soon as we leave it.
+        #
+        # It used to be reset by checking "is it now one time-unit AFTER the scheduled value"
+        # (e.g. `now.minute - 1 == minute`). That is unreachable at every wraparound boundary --
+        # for minute=59 it requires now.minute == 60, which never happens -- so such a function was
+        # permanently locked out after its first execution, for the whole lifetime of the process.
+        # `predict_and_trade` is scheduled at exactly 16:59, i.e. it ran ONCE per process start and
+        # then never again; verified 2026-08-03 by simulating two weekdays minute-by-minute (it fired
+        # 1x instead of 2x, while a minute=15 sibling correctly fired 2x). Same latent trap existed
+        # for hour=23, weekday=6 and day=31.
+        if not matches_now:
+            was_executed[func_ind] = False
+            continue
 
-        if hour is not None:
-            if isinstance(hour, list):
-                if now.hour not in hour or was_executed[func_ind]:
-                    execute = False
-            elif now.hour != hour or was_executed[func_ind]:
-                execute = False
-
-        if minute is not None:
-            if isinstance(minute, list):
-                if now.minute not in minute or was_executed[func_ind]:
-                    execute = False
-            elif now.minute != minute or was_executed[func_ind]:
-                execute = False
-
-        if execute:
+        # Inside the slot: run it if it hasn't run yet in this slot. Only ONE function is dispatched
+        # per call (the caller loops), and only the dispatched one is marked -- previously every
+        # simultaneously-matching function was marked executed while just one of them was returned,
+        # silently skipping the others.
+        if not was_executed[func_ind] and func_to_be_executed is None:
             func_to_be_executed = func
             was_executed[func_ind] = True
-
-        # reset was_executed for the next scheduled time
-        reset = True
-        # check only the smallest provided timescale, because that is enough reason to reset
-        if minute is not None:
-            if isinstance(minute, list) and now.minute - 1 not in minute:
-                reset = False
-            elif not isinstance(minute, list) and now.minute - 1 != minute:
-                reset = False
-        elif hour is not None:
-            if isinstance(hour, list) and now.hour - 1 not in hour:
-                reset = False
-            elif not isinstance(hour, list) and now.hour - 1 != hour:
-                reset = False
-        elif weekday is not None:
-            if isinstance(weekday, list) and now.weekday() - 1 not in weekday:
-                reset = False
-            elif not isinstance(weekday, list) and now.weekday() - 1 != weekday:
-                reset = False
-        elif day is not None:
-            if isinstance(day, list) and now.day - 1 not in day:
-                reset = False
-            elif not isinstance(day, list) and now.day - 1 != day:
-                reset = False
-
-        # reset if necessary:
-        if reset: was_executed[func_ind] = False
 
     # return all working memory and func to be executed:
     return (func_to_be_executed is not None), func_to_be_executed, was_executed

@@ -128,14 +128,25 @@ def compute_daily_step_timestamps(price_series: pd.Series, daily_prediction_hour
     """
     step_dates_list = _compute_daily_step_dates(price_series, daily_prediction_hours)
 
+    # Explicit index masking rather than partial-string indexing (fixed 2026-08-18). The previous
+    # implementation did `price_series[f"{date} {hour}"].iloc[0:1]`, which relies on the string
+    # matching MULTIPLE rows so pandas returns a Series. That holds at 15min resolution (16:00,
+    # 16:15, 16:30, 16:45) but breaks the moment the series is hourly: the string then matches
+    # exactly one row, pandas returns a SCALAR, `.iloc` raises, and the bare `except` silently
+    # recorded None for every step -- producing an env with zero valid timestamps and an
+    # IndexError on first use. Masking on the index is resolution-agnostic and cannot regress
+    # that way.
+    normalised = price_series.index.normalize()
+    hours = price_series.index.hour
     temp_list = []
-    # iterate over all pred_hour step_dates combinations
     for step_date, pred_hour in product(step_dates_list, daily_prediction_hours):
-        time_str = f"{step_date} {f'0{pred_hour}' if pred_hour < 10 else pred_hour}"
-        try:  # if no data is present for that timestamp-str
-            temp_list.append(price_series[time_str].iloc[0:1].index.item())
-        except:  # nan for empty spots
+        try:
+            day = pd.Timestamp(step_date).normalize()
+        except (ValueError, TypeError):
             temp_list.append(None)
+            continue
+        matches = price_series.index[(normalised == day) & (hours == pred_hour)]
+        temp_list.append(matches[0] if len(matches) else None)
     return temp_list
 
 
@@ -215,6 +226,14 @@ class RLTradingEnv(gym.Env):
                  price_sampling_rate_minutes: int = 1,
                  price_column='close',
                  date_column='date',
+                 volume_series: pd.Series = None,  # 2026-07-26: live-inference wiring for
+                                                    # use_volume_feature=True predictors (§8); at the
+                                                    # SAME sampling rate as price_series (e.g. the
+                                                    # data_manager's own env_interp_volume), not any
+                                                    # individual predictor's own coarser rate --
+                                                    # get_predictor_volume_input strides through it the
+                                                    # same way get_predictor_input already strides
+                                                    # through price_series for every predictor category.
                  predictor_instances: [LSTMPredictor] = None,  # to be imported for data preparation
                  precalculate_predictor_observations: bool = True,
                  product_set: KOCertificateSet = None,
@@ -248,6 +267,10 @@ class RLTradingEnv(gym.Env):
             Column name in the price dataset to be used as the price. Default is 'close'.
         date_column : str, optional
             Column name in the price dataset used for dates. Default is 'date'.
+        volume_series : pd.Series, optional
+            Volume series at the same sampling rate as price_series (2026-07-26). Only required if
+            any entry in predictor_instances has use_volume_feature=True; used by
+            get_predictor_volume_input to build that predictor's live volume window each step.
         predictor_instances : list of LSTMPredictor, optional
             List of predictor instances that provide features for the environment.
         precalculate_predictor_observations : bool, optional
@@ -347,6 +370,8 @@ class RLTradingEnv(gym.Env):
         self._price_csv_path = price_csv_path
         self._price_column = price_column
         self._date_column = date_column
+        self._volume_series = volume_series  # optional; only required if any predictor_instances
+                                              # has use_volume_feature=True (get_predictor_volume_input)
 
         self.price_sampling_rate_minutes = price_sampling_rate_minutes
 
@@ -689,6 +714,48 @@ class RLTradingEnv(gym.Env):
         self.shares_per_product.iloc[:] = 0
         return self.current_observation, {'Status': 'Starting new episode'}  # info dict
 
+    def _slice_rolling_window(self, series: pd.Series, predictor: LSTMPredictor,
+                              custom_timestamp: pd.Timestamp = None) -> pd.Series:
+        """
+        Shared windowing logic behind get_predictor_input/get_predictor_volume_input (2026-07-26
+        refactor, no behaviour change for the price path): slices `series` at `predictor`'s own
+        rolling_window_size/sampling_rate_minutes/predict_before_daily_prediction_hour, strided
+        against this env's own (finer) price_sampling_rate_minutes -- the same pattern that lets one
+        shared base series serve every predictor category's coarser cadence.
+        """
+        # infer properties:
+        rolling_window_size = predictor.rolling_window_size
+        sampling_rate_minutes = predictor.sampling_rate_minutes
+        predict_before_daily_prediction_hour = predictor.predict_before_daily_prediction_hour
+
+        # convert timestamp to datetime_int_index:
+        timestamp = self.current_step_timestamp if custom_timestamp is None else custom_timestamp
+        date_time_int_index = np.argwhere(series[:timestamp])[-1].item()  # last index = index of timestamp
+
+        # calculate start int index for rolling window (if not predicting before daily prediction hour add 1 index:
+        start_index = int(
+            date_time_int_index - rolling_window_size * sampling_rate_minutes / self.price_sampling_rate_minutes)
+
+        # sanity check:
+        if start_index < 0: raise ValueError("Rolling window size too large for current step.")
+
+        # slice according to start and end index (adjusted by +1 if prediction should be after prediction hour) and sampling rate:
+        sampled_values = series.iloc[
+                         start_index + (not predict_before_daily_prediction_hour):date_time_int_index + (
+                             not predict_before_daily_prediction_hour):int(
+                             sampling_rate_minutes / self.price_sampling_rate_minutes)]
+
+        # assertion to check sampling rate and length of sampled_values matches the predictor's specs
+        assert len(sampled_values) == rolling_window_size, (
+            f"Expected {rolling_window_size} samples, but got {len(sampled_values)}"
+        )
+        """assert (sampled_values.index[1] - sampled_values.index[0]).total_seconds() / 60 == sampling_rate_minutes, (
+            f"Expected sampling rate of {sampling_rate_minutes} minutes, "
+            f"but got {(sampled_values.index[1] - sampled_values.index[0]).total_seconds() / 60} minutes"
+        )"""  # todo: ponder better idea, this doesn't work if e.g. weekends are included
+
+        return sampled_values
+
     def get_predictor_input(self, predictor: LSTMPredictor, custom_timestamp: pd.Timestamp = None) -> pd.Series:
         """
         Calculates a series of sampled prices from the price series based on the rolling window size, sampling rate,
@@ -708,38 +775,31 @@ class RLTradingEnv(gym.Env):
             A series of sampled prices representing the historical price data over a sliding window,
             adjusted by the sampling rate and prediction hour configuration.
         """
-        # infer properties:
-        rolling_window_size = predictor.rolling_window_size
-        sampling_rate_minutes = predictor.sampling_rate_minutes
-        predict_before_daily_prediction_hour = predictor.predict_before_daily_prediction_hour
+        return self._slice_rolling_window(self.price_series, predictor, custom_timestamp)
 
-        # convert timestamp to datetime_int_index:
-        timestamp = self.current_step_timestamp if custom_timestamp is None else custom_timestamp
-        date_time_int_index = np.argwhere(self.price_series[:timestamp])[-1].item()  # last index = index of timestamp
+    def get_predictor_volume_input(self, predictor: LSTMPredictor, custom_timestamp: pd.Timestamp = None) -> pd.Series:
+        """
+        Same rolling-window slicing as get_predictor_input, applied to self.volume_series instead of
+        price (2026-07-26, MULTI_FEATURE_VOLUME_AGENDA.md §8 live-inference wiring). Only called for
+        predictors with use_volume_feature=True.
 
-        # calculate start int index for rolling window (if not predicting before daily prediction hour add 1 index:
-        start_index = int(
-            date_time_int_index - rolling_window_size * sampling_rate_minutes / self.price_sampling_rate_minutes)
+        Parameters
+        ----------
+        predictor : LSTMPredictor
+            The predictor instance; must have use_volume_feature=True.
+        custom_timestamp : pd.Timestamp, optional
+            A custom timestamp to use for slicing the series instead of the current step's timestamp.
 
-        # sanity check:
-        if start_index < 0: raise ValueError("Rolling window size too large for current step.")
-
-        # slice according to start and end index (adjusted by +1 if prediction should be after prediction hour) and sampling rate:
-        sampled_prices = self.price_series.iloc[
-                         start_index + (not predict_before_daily_prediction_hour):date_time_int_index + (
-                             not predict_before_daily_prediction_hour):int(
-                             sampling_rate_minutes / self.price_sampling_rate_minutes)]
-
-        # assertion to check sampling rate and length of sampled_prices matches the predictor's specs
-        assert len(sampled_prices) == rolling_window_size, (
-            f"Expected {rolling_window_size} samples, but got {len(sampled_prices)}"
-        )
-        """assert (sampled_prices.index[1] - sampled_prices.index[0]).total_seconds() / 60 == sampling_rate_minutes, (
-            f"Expected sampling rate of {sampling_rate_minutes} minutes, "
-            f"but got {(sampled_prices.index[1] - sampled_prices.index[0]).total_seconds() / 60} minutes"
-        )"""  # todo: ponder better idea, this doesn't work if e.g. weekends are included
-
-        return sampled_prices
+        Returns
+        -------
+        pd.Series
+            A series of sampled volume values over the same sliding window get_predictor_input would
+            return for this predictor.
+        """
+        if self.volume_series is None:
+            raise ValueError(f"Predictor '{predictor.name}' has use_volume_feature=True but this "
+                             f"RLTradingEnv has no volume_series.")
+        return self._slice_rolling_window(self.volume_series, predictor, custom_timestamp)
 
     def init_start_step(self):
         """
@@ -757,7 +817,14 @@ class RLTradingEnv(gym.Env):
                 # real predictor's rolling-window infeasibility already is. For a real predictor this
                 # adds one extra live forward pass per warm-up step (negligible cost, already-loaded
                 # model) -- a harmless generalisation, not a behaviour change.
-                _ = [predictor.predict(self.get_predictor_input(predictor), dtype='numpy')
+                # volume_input only passed for predictors that actually declare use_volume_feature --
+                # ReplayPredictor (and any other minimal-contract duck-typed stand-in) has neither the
+                # attribute nor the kwarg, so it must not be passed one at all (getattr default False
+                # -> no volume_input key -> its own narrower predict(input_values, dtype=...) signature
+                # is untouched, 2026-07-26).
+                _ = [predictor.predict(self.get_predictor_input(predictor), dtype='numpy',
+                                       **({'volume_input': self.get_predictor_volume_input(predictor)}
+                                          if getattr(predictor, 'use_volume_feature', False) else {}))
                     for predictor in self.predictor_instances]
                 step_too_small = False  # if successful, step is sufficient
             except ValueError:  # if current step too small for rolling window view, increase by 1
@@ -922,6 +989,21 @@ class RLTradingEnv(gym.Env):
         self._step_dates_list = self._step_timestamp_list = None
 
     @property
+    def volume_series(self):
+        """
+        Underlying volume series (2026-07-26) at the same sampling rate as price_series, used only by
+        get_predictor_volume_input for predictors with use_volume_feature=True. None if not supplied --
+        harmless unless such a predictor is actually present in predictor_instances.
+        """
+        return self._volume_series
+
+    @volume_series.setter
+    def volume_series(self, value: pd.Series):
+        self._potential_estimates_dict = None  # volume feeds into potentials for volume-feature
+                                                # predictors -- invalidate the cache like price_series does
+        self._volume_series = value
+
+    @property
     def price_csv_path(self):
         """ File path of csv file containing price series. """
         return self._price_csv_path
@@ -1030,7 +1112,12 @@ class RLTradingEnv(gym.Env):
             # normal operation, so this is a no-op for every existing real-predictor caller.
             try:
                 predictor_input = self.get_predictor_input(predictor, custom_timestamp=custom_timestamp)
-                prices, dates = predictor.predict(predictor_input, dtype='numpy')
+                # volume_input only passed for predictors that actually declare use_volume_feature --
+                # ReplayPredictor (and any other minimal-contract duck-typed stand-in) has neither the
+                # attribute nor the kwarg (2026-07-26, see init_start_step's identical pattern above).
+                extra_kwargs = ({'volume_input': self.get_predictor_volume_input(predictor, custom_timestamp=custom_timestamp)}
+                               if getattr(predictor, 'use_volume_feature', False) else {})
+                prices, dates = predictor.predict(predictor_input, dtype='numpy', **extra_kwargs)
             except ValueError:
                 continue  # happens if step is too low for rolling window, or (ReplayPredictor only)
                           # outside the stitched series' coverage range
@@ -1532,7 +1619,19 @@ class RLTradingEnv(gym.Env):
         ##### display and eventual saving:
         if save_fig_directory is not None:  # eventually save result plot:
             plt.savefig(save_fig_directory / filemgmt.file_title("Prediction Visualisation", ".png"))
-        plt.show()
+        # `hidden` was declared but never actually consulted here -- plt.show() ran unconditionally,
+        # which on a GUI-capable backend (e.g. macOS's default 'MacOSX' backend, since nothing in this
+        # codebase ever calls matplotlib.use() to force a non-interactive one) opens a real window and
+        # blocks the calling thread FOREVER waiting for it to be closed. In `workflow.py`'s unattended,
+        # headless `predict_and_trade` (running via nohup, nobody there to close a window), this hung
+        # the entire scheduler indefinitely on every single call reaching this point -- confirmed live
+        # 2026-07-31 via a stack trace showing the main thread blocked in NSApplication's event loop.
+        # No exception is raised, so retry_decorator/the scheduler's try/except (both of which only
+        # catch raised exceptions) never even see this -- a hang, not a crash, is the failure mode.
+        if not hidden:
+            plt.show()
+        plt.close(fig)  # always close -- a long-running process would otherwise accumulate one
+                        # matplotlib Figure per call, forever, regardless of hidden
 
 ####### Auxiliary Backtesting Functions #######
 def _drop_duplicates_tolerant(df: pd.DataFrame) -> pd.DataFrame:
@@ -1585,14 +1684,18 @@ def _drop_duplicates_tolerant(df: pd.DataFrame) -> pd.DataFrame:
 # list of tuple-of-tuples configs when swept (isinstance(v, list) at the grid-detection line below),
 # with a bare None entry usable as one of the swept values for an explicit no-cap baseline arm.
 AGENT_ONLY_KEYS = ['abs_potential_threshold_steps', 'weighting_scheme', 'predictor_weights',
-                   'predictor_skill_scores', 'signal_smoothing_halflife_days', 'min_holding_days',
-                   'vol_regime_series', 'vol_leverage_caps']
+                   'predictor_skill_scores', 'predictor_error_variances', 'signal_smoothing_halflife_days',
+                   'min_holding_days', 'vol_regime_series', 'vol_leverage_caps']
 
 # Env-level cost/sizing kwargs that ma_agent_parametrisation_loop routes to RLTradingEnv rather than
 # MovingAverageAgent, so they can be shared, identical constants across both drivers for a fair
 # comparison (agenda §4.2/§4.3.3) without the caller having to split them manually.
+# volume_series added 2026-07-26: the MA-side paired env still runs init_start_step/predict() on its
+# anchor predictor for day-stepping (its potentials are never read by MovingAverageAgent, but predict()
+# still executes) -- if that anchor has use_volume_feature=True, the paired env needs volume_series too
+# or its own warm-up crashes.
 MA_ENV_SHARED_KEYS = ['commission_rate', 'leverage_categories', 'starting_cash',
-                     'trading_quantity_per_leverage_factor']
+                     'trading_quantity_per_leverage_factor', 'volume_series']
 
 
 def env_parametrisation_loop(env_price_sampling_rate_minutes: int,
@@ -1833,6 +1936,8 @@ def _check_ma_agent_anchor_warmup(env_price_sampling_rate_minutes: int,
         'price_sampling_rate_minutes': env_price_sampling_rate_minutes,
         'product_set': env_product_set,
         'predictor_instances': anchor_predictor_instances,
+        'volume_series': combined.get('volume_series'),  # 2026-07-26: needed if the anchor has
+                                                          # use_volume_feature=True, see MA_ENV_SHARED_KEYS
     }
     if env_price_series is not None:
         probe_kwargs['price_series'] = env_price_series
@@ -2204,12 +2309,16 @@ def run_agent_benchmark(env_price_sampling_rate_minutes: int,
         first_ensemble = first_ensemble[0] if isinstance(first_ensemble[0], list) else first_ensemble
         anchor_predictor_instances = [first_ensemble[0]]
 
-    # §4.3/§5 item 7: fairness-constraint asserts, before running either sweep.
-    probe_multi_env = RLTradingEnv(price_series=env_price_series,
+    # §4.3/§5 item 7: fairness-constraint asserts, before running either sweep. volume_series (if the
+    # anchor predictor has use_volume_feature=True, 2026-07-26) is read from multi_product_grid, the
+    # same place run_agent_benchmark already reads predictor_instances from -- these probe envs run
+    # their own init_start_step() at construction time, which calls predict() on the anchor.
+    probe_volume_series = multi_product_grid.get('volume_series')
+    probe_multi_env = RLTradingEnv(price_series=env_price_series, volume_series=probe_volume_series,
                                    price_sampling_rate_minutes=env_price_sampling_rate_minutes,
                                    predictor_instances=anchor_predictor_instances,
                                    product_set=env_product_set, verbose=False)
-    probe_ma_env = RLTradingEnv(price_series=env_price_series,
+    probe_ma_env = RLTradingEnv(price_series=env_price_series, volume_series=probe_volume_series,
                                 price_sampling_rate_minutes=env_price_sampling_rate_minutes,
                                 predictor_instances=anchor_predictor_instances,
                                 product_set=env_product_set, verbose=False)

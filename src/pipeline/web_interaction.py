@@ -1,7 +1,7 @@
 import src.utils.str_conversion as strconv
 import src.utils.file_management as filemgmt
 
-from typing import Union
+from typing import Union, Optional, Literal
 import time
 import re
 from selenium import webdriver
@@ -10,7 +10,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support.select import Select
 from selenium.webdriver.support import expected_conditions as EC
-from selenium.common.exceptions import ElementClickInterceptedException
+from selenium.common.exceptions import ElementClickInterceptedException, TimeoutException
 
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
 
@@ -302,6 +302,39 @@ def fetch_ko_certificates_from_onvista(underlying_name: str = "DAX",
         finally:
             browser.close()
     return pd.DataFrame(rows_out)
+
+
+def find_isin_for_leverage_gap(onvista_df: pd.DataFrame, direction: Literal['long', 'short'],
+                               leverage_span: (float, float)) -> Optional[str]:
+    """
+    Pick a candidate ISIN to fill one uncovered (direction, leverage_span) bucket
+    (`KOCertificateSet.check_current_leverage_coverage`, 2026-08-03), from a bulk onvista scrape
+    (`fetch_ko_certificates_from_onvista`'s own return shape: `isin`, `direction`, `leverage` columns).
+
+    Picks the smallest-leverage match inside the span, mirroring
+    `KOCertificateSet.get_product_from_leverage_span`'s own `search_ascending=True` convention, so a
+    newly-added product sits at the same "closest to the bucket's lower bound" position the live
+    trading step would itself prefer once the product becomes tradeable.
+
+    Parameters
+    ----------
+    onvista_df : pd.DataFrame
+        Output of `fetch_ko_certificates_from_onvista`.
+    direction : {'long', 'short'}
+    leverage_span : (float, float)
+        Inclusive lower/upper leverage bounds (upper may be `np.inf`).
+
+    Returns
+    -------
+    str or None
+        The chosen ISIN, or None if no candidate in `onvista_df` falls inside the span (e.g. the
+        market genuinely doesn't offer a product at that leverage right now).
+    """
+    candidates = onvista_df[onvista_df['direction'] == direction].dropna(subset=['leverage'])
+    candidates = candidates[(candidates['leverage'] >= leverage_span[0]) & (candidates['leverage'] <= leverage_span[1])]
+    if candidates.empty:
+        return None
+    return candidates.sort_values('leverage', ascending=True).iloc[0]['isin']
 
 
 # DEPRECATED (SCRAPER_MIGRATION_AGENDA.md §2): superseded by Playwright's bundled/auto-managed
@@ -646,16 +679,25 @@ def login_to_wikifolio(username: str, password: str, wikifolio_id: str = "wfprtr
     # Set zoom to 50% (zoom out) to prevent display size issues
     driver.execute_script("document.body.style.zoom='50%'")
 
-    # cookie button:
-    cookie_button = wait_for_then_locate_element(driver, "/html/body/div[1]/div/div[4]/div[1]/div/div[2]/button[2]")
-    safe_click_element(driver, cookie_button)
+    # cookie button -- found 2026-07-27: this popup only appears on a fresh browser profile/session
+    # (not once a cookie-consent choice is already recorded), so a hard-required wait_for_then_locate_element
+    # here would time out and abort the whole login on an already-consented session. Optional, not mandatory:
+    try:
+        cookie_button = wait_for_then_locate_element(driver, "/html/body/div[1]/div/div[4]/div[1]/div/div[2]/button[2]", timeout=5)
+        safe_click_element(driver, cookie_button)
+    except TimeoutException:
+        pass  # already consented / popup didn't appear this session -- not an error
 
-    # region button (appears after mouse movement)
+    # region button (appears after mouse movement) -- same conditional-popup reasoning as the cookie
+    # button above; also optional.
     time.sleep(1)
     actions = webdriver.ActionChains(driver)
     actions.move_by_offset(10, 5).perform()  # moves mouse 10px right, 5px down from current position
-    region_button = wait_for_then_locate_element(driver, "/html/body/div[7]/div[3]/div/section/footer/div/button")
-    safe_click_element(driver, region_button)
+    try:
+        region_button = wait_for_then_locate_element(driver, "/html/body/div[7]/div[3]/div/section/footer/div/button", timeout=5)
+        safe_click_element(driver, region_button)
+    except TimeoutException:
+        pass
 
     # login query button:
     login_query_button = wait_for_then_locate_element(driver, "/html/body/div[5]/div[3]/div/section/div/div[1]/button")
@@ -670,35 +712,104 @@ def login_to_wikifolio(username: str, password: str, wikifolio_id: str = "wfprtr
     submit_button = wait_for_then_locate_element(driver, "/html/body/div[5]/div[3]/div/section/div/form/div/button")
     safe_click_element(driver, submit_button)
 
+    # Wait for the post-login redirect to actually land on the target page -- found 2026-07-28, live:
+    # this function used to return immediately after the submit click, but wikifolio's own redirect
+    # chain (login form -> /home?ReturnUrl=... -> the real target URL) is asynchronous, so a caller
+    # acting immediately (e.g. add_products_to_wikifolio) could hit the page mid-redirect and fail to
+    # find elements that are genuinely there a moment later.
+    try:
+        WebDriverWait(driver, 15).until(EC.url_contains(f"/trade/{wikifolio_id.lower()}"))
+    except TimeoutException:
+        raise TimeoutException(
+            f"Login submitted but never redirected to the target page ({url}); ended up at "
+            f"{driver.current_url!r} -- login likely failed or requires an additional step "
+            f"(e.g. 2FA) this function does not handle.")
+
     return driver
 
 
-def add_products_to_wikifolio(driver: webdriver.Chrome, isins_to_add: list[str]):
+def add_products_to_wikifolio(driver: webdriver.Chrome, isins_to_add: list[str], timeout: int = 10) -> None:
     """
-    Adds a list of products identified by their ISINs to a wikifolio.
+    Adds a list of products identified by their ISINs to a wikifolio, via the "Neue Wertpapiere zum
+    wikifolio hinzufügen" search box (a Twitter-Typeahead autocomplete widget).
+
+    Live-verified 2026-07-27/28 against the real account (`FINDINGS_LEDGER.md` #33): the real control
+    is ``input[name="add-underlyings-input"]``, with matches appearing in a
+    ``div.tt-suggestion.tt-selectable`` dropdown -- this replaces an old hardcoded absolute-XPath
+    implementation that was confirmed stale (never found on the live page). ``element.clear()`` does
+    not reliably reset this widget's internal JS query state (a second search appended to the first
+    instead of replacing it, e.g. producing "DE000SX0LHS4DE000SX0LHS4" and a "Kein Ergebnis" dropdown)
+    -- the input is cleared via a direct JS value reset + dispatched ``input`` event instead, which the
+    framework's own listener picks up correctly.
 
     Parameters
     ----------
     driver : webdriver.Chrome
-        An instance of Chrome WebDriver. The driver must be logged in to wikifolio.
+        An instance of Chrome WebDriver, already logged in via ``login_to_wikifolio``.
     isins_to_add : list[str]
-        A list of ISINs to add to the wikifolio. If an ISIN is already included, no action will be taken for it.
+        ISINs to add. If an ISIN is already included in the wikifolio, re-adding it is a no-op on
+        wikifolio's own side (confirmed live) -- safe to call unconditionally.
+    timeout : int, optional
+        Seconds to wait for the typeahead dropdown to render a suggestion after typing an ISIN.
+        Defaults to 10.
 
+    Raises
+    ------
+    ValueError
+        If no suggestion whose text contains the queried ISIN appears within ``timeout`` seconds
+        (invalid ISIN, an untradeable product, or a genuine "Kein Ergebnis") -- raised explicitly
+        rather than silently clicking an unrelated suggestion or timing out uninformatively.
     """
-    # Set zoom to 50% (zoom out) to prevent display size issues
-    driver.execute_script("document.body.style.zoom='50%'")
+    if not isins_to_add:
+        return
 
-    ### add isins from provided list (if already included, doesn't matter)
-    # driver has to be logged into wikifolio already
-    if isins_to_add is not None:
-        for isin in isins_to_add:
-            add_isin_input = wait_for_then_locate_element(driver,
-                                                          "/html/body/div[3]/main/div[3]/div[2]/div[1]/div/div/div[1]/div[2]/div/div/div[2]/div[1]/div[1]/div/div[2]/div/span[1]/input[2]")
-            add_isin_input.send_keys(isin)  # slow down to prevent errors
-            add_product_button = wait_for_then_locate_element(driver,
-                                                              "/html/body/div[3]/main/div[3]/div[2]/div[1]/div/div/div[1]/div[2]/div/div/div[2]/div[1]/div[1]/div/div[2]/div/span[1]/div/div/div[2]")
-            safe_click_element(driver, add_product_button)
-            time.sleep(2)  # slow down to prevent errors
+    input_selector = 'input[name="add-underlyings-input"]'
+    suggestion_selector = '.tt-suggestion.tt-selectable'
+
+    for isin in isins_to_add:
+        # WebDriverWait, not a bare find_element: login_to_wikifolio's final redirect (login page ->
+        # home -> the actual trade page) is asynchronous, so the input may not be in the DOM yet the
+        # instant this function is called right after login (found 2026-07-28, live).
+        add_isin_input = WebDriverWait(driver, timeout).until(
+            EC.presence_of_element_located((By.CSS_SELECTOR, input_selector))
+        )
+        driver.execute_script(
+            "arguments[0].value = ''; arguments[0].dispatchEvent(new Event('input', {bubbles:true}));",
+            add_isin_input)
+        add_isin_input.send_keys(isin)
+
+        try:
+            WebDriverWait(driver, timeout).until(
+                EC.visibility_of_element_located((By.CSS_SELECTOR, suggestion_selector))
+            )
+        except TimeoutException:
+            raise ValueError(
+                f"No product suggestion appeared for ISIN {isin!r} within {timeout}s "
+                f"(invalid ISIN, or the product is untradeable/unrecognised -- 'Kein Ergebnis').")
+
+        # The page has >1 Twitter-Typeahead widget (this add-products box, and a separate, unrelated
+        # trade-history filter further down the page) -- the CSS selector alone doesn't scope to just
+        # this widget's dropdown, and a stale/hidden suggestion in the OTHER widget's menu can also
+        # match on ISIN text (found 2026-07-28, live: this caused safe_click_element to scroll to and
+        # try clicking a hidden element in the "Offene Orders" section, raising
+        # ElementClickInterceptedException). is_displayed() correctly excludes suggestions whose
+        # dropdown ancestor is hidden, since Selenium's visibility check accounts for ancestor display.
+        matching_suggestions = [s for s in driver.find_elements(By.CSS_SELECTOR, suggestion_selector)
+                                if isin in s.text and s.is_displayed()]
+        if not matching_suggestions:
+            raise ValueError(
+                f"Typeahead dropdown rendered for ISIN {isin!r}, but no *visible* suggestion's text "
+                f"contained that ISIN -- refusing to click a hidden/unrelated product.")
+        # A direct JS click, not safe_click_element -- found 2026-07-28, live: safe_click_element's
+        # scrollIntoView(true) call triggers a page scroll event that this typeahead widget listens for
+        # to auto-close its own dropdown (a common close-on-scroll UX pattern), so by the time
+        # safe_click_element's retry loop actually clicks, the suggestion has already been detached/
+        # hidden -- confirmed via a screenshot showing the page scrolled well past the search box with
+        # no dropdown in sight. The widget is already within the initial viewport at page-load scroll
+        # position, so no scroll is needed at all; a script-dispatched click also sidesteps normal
+        # mouse-coordinate interception entirely.
+        driver.execute_script("arguments[0].click();", matching_suggestions[0])
+        time.sleep(1)  # let the widget reset before the next ISIN
 
 
 def scrape_portfolio_holdings_from_wikifolio(driver: webdriver.Chrome) -> tuple[float, float, dict[str, float], dict[str, float]]:

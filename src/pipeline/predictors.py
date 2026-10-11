@@ -1967,12 +1967,12 @@ class NNPredictor:
     def predict(self, input_values: Union[pd.Series, np.array],
                 input_dates: np.array = None,
                 dtype: Literal['pandas', 'numpy'] = 'numpy',
-                return_tendency: bool = False,):
+                return_tendency: bool = False,
+                volume_input: Union[pd.Series, np.array] = None,):
         """ Predict prices on new values. """
-        if self.use_volume_feature:
-            raise NotImplementedError("Live single-window inference with a volume channel is not wired "
-                                      "yet (MULTI_FEATURE_VOLUME_AGENDA.md §8) -- volume models are "
-                                      "research-only until the §7.5 gate passes.")
+        if self.use_volume_feature and volume_input is None:
+            raise ValueError(f"Predictor '{self.name}' has use_volume_feature=True: predict() requires "
+                             f"volume_input (RLTradingEnv.get_predictor_volume_input supplies this).")
         try:
             input_dates = np.array(input_values.index, dtype=np.datetime64) if input_dates is None else input_dates
             dates_provided = True
@@ -1998,9 +1998,23 @@ class NNPredictor:
         if self.input_representation == 'returns':
             model_input = np.diff(normalised_input) * 100.0
 
-        # convert to required shape (batch_size, sequence_length, features)
-        input_tensor = torch.unsqueeze(torch.Tensor(model_input), dim=0)
-        input_tensor = torch.unsqueeze(input_tensor, dim=2)
+        if self.use_volume_feature:
+            # mirrors prepare_data's multi-feature branch exactly (§5.1/§4.4): channel 0 = price (same
+            # transform as above), channel 1 = per-window z-scored log-volume, column-aligned by
+            # dropping the first entry under 'returns' the same way the price diff shrinks by one.
+            volume_values = np.array(volume_input, dtype=np.float64)
+            if len(volume_values) != self.rolling_window_size:
+                raise ValueError(f"volume_input length needs to match model's rolling window size "
+                                 f"({self.rolling_window_size}), got {len(volume_values)}.")
+            Z_v = preprocessing.normalise_volume_windows(volume_values.reshape(1, -1))[0]
+            if self.input_representation == 'returns':
+                Z_v = Z_v[1:]
+            stacked_input = np.stack([model_input, Z_v], axis=-1)  # (seq_len, 2), channel 0 = price
+            input_tensor = torch.unsqueeze(torch.Tensor(stacked_input), dim=0)  # (1, seq_len, 2)
+        else:
+            # convert to required shape (batch_size, sequence_length, features)
+            input_tensor = torch.unsqueeze(torch.Tensor(model_input), dim=0)
+            input_tensor = torch.unsqueeze(input_tensor, dim=2)
         expected_len = self.rolling_window_size - 1 if self.input_representation == 'returns' else self.rolling_window_size
         if input_tensor.size()[1] != expected_len:
             raise ValueError(
@@ -2285,6 +2299,21 @@ class LSTMPredictor(NNPredictor):
         self._hidden_lstm_layer_size = value.lstm.hidden_size
         self._n_lstm_layers = value.lstm.num_layers
         self._dropout = value.lstm.dropout
+        # restore input_representation from the loaded module too -- without this, reconstructing a
+        # predictor from a saved checkpoint (e.g. PredictorManager.instantiate_predictor, which never
+        # passes input_representation explicitly) would silently keep the constructor default
+        # ('ratio') even for a checkpoint actually trained on 'returns', corrupting predict()'s window
+        # preparation with no error. Found 2026-07-26 while auditing why validated fixes never reached
+        # production checkpoints (INSIGHT_ACTION_LOG.md §0.1).
+        self._input_representation = value.input_representation
+        # same class of bug for use_volume_feature (2026-07-26): whether the loaded model expects a
+        # volume channel is directly readable from its own pre-FC layer's in_features (2 vs 1) -- no
+        # new metadata needed. NOTE this restores the *flag* only; self._volume_series itself is live
+        # data, not a model attribute, and can't be recovered this way -- PredictorManager.
+        # instantiate_predictor must proactively resolve+pass it (see there), or predict() will raise
+        # its own clear "use_volume_feature=True requires volume_series" error rather than silently
+        # running on stale/missing data.
+        self._use_volume_feature = bool(self._use_pre_lstm_fc_layer and value.linear_1.in_features > 1)
         self._predictions_val = self._predictions_train = None
 
     # important to allow methods of base-class to work:
@@ -2526,6 +2555,14 @@ class TransformerPredictor(NNPredictor):
         self._n_transformer_heads = value.n_heads
         self._hidden_transformer_layer_size = value.hidden_layer_size
         self._n_transformer_layers = value.transformer_encoder.num_layers
+        # same restoration as LSTMPredictor.lstm_model's setter -- see that comment for why this
+        # matters (2026-07-26, INSIGHT_ACTION_LOG.md §0.1). Note dropout is NOT restored here:
+        # TransformerModel never keeps it as a plain attribute (only passed into the encoder/decoder
+        # layer constructors), unlike LSTMModel's nn.LSTM.dropout.
+        self._input_representation = value.input_representation
+        # same use_volume_feature restoration as LSTMPredictor.lstm_model's setter -- TransformerModel
+        # always builds linear_1 (never None), so no use_pre_lstm_fc_layer gating needed here.
+        self._use_volume_feature = bool(value.linear_1.in_features > 1)
 
         # reset predictions:
         self._predictions_val = self._predictions_train = None
@@ -2925,13 +2962,44 @@ class PredictorManager:
         preset_category = predictor_dict['preset_type'][0]  # first letter indicates time resolution
         price_series = self._resolve_price_series(preset_category)
 
+        # Proactively resolve a candidate volume_series (2026-07-26): whether a given checkpoint
+        # actually needs it can only be determined AFTER the model file is loaded (lstm_model/
+        # transformer_model's setters restore use_volume_feature from the loaded module's own
+        # architecture, since that's the only place it's recorded) -- but volume_series itself is
+        # live data, not something recoverable from the checkpoint, so it must already be available
+        # at construction time for a volume-trained checkpoint to reconstruct correctly. Harmless for
+        # checkpoints that don't need it (the attribute is simply never consulted). An explicit
+        # volume_series in predictor_kwargs still wins via the merge below.
+        default_kwargs = {}
+        try:
+            volume_series = self._resolve_volume_series(preset_category)
+            # Clip BOTH series to their common coverage (2026-08-09). The price series carries scraped
+            # intraday rows while volume is built from daily AlphaVantage data only, so price structurally
+            # runs ~1 trading day ahead of volume. `align_primary_secondary` deliberately refuses to
+            # silently intersect (that would move the val-block boundary depending on which feature set is
+            # in use -- a real cross-config comparability leak), so an unaligned pair is a hard ValueError.
+            # That makes every volume-feature predictor (d1/d2/d3) un-trainable whenever price is fresher
+            # than volume -- reproduced live: all 6 d-preset seed replicates failed with "1 primary
+            # timestamps missing from the secondary series" until the two were clipped. Clipping here,
+            # symmetrically and before construction, keeps the strict downstream guard intact (both series
+            # genuinely share an index) rather than weakening it, and is a no-op when they already align.
+            price_end, volume_end = price_series.index.max(), volume_series.index.max()
+            if price_end != volume_end:
+                common_end = min(price_end, volume_end)
+                price_series = price_series.loc[:common_end]
+                volume_series = volume_series.loc[:common_end]
+            default_kwargs['volume_series'] = volume_series
+        except ValueError:
+            pass  # no volume series available for this category/data_manager -- fine if not needed
+        merged_kwargs = {**default_kwargs, **predictor_kwargs}
+
         if architecture == 'LSTM':
             return LSTMPredictor(model_load_file_path=predictor_dict['file_path'],
                                  price_series=price_series,
                                  preset_type=predictor_dict['preset_type'],
                                  name=name,
                                  verbose=False,
-                                 **predictor_kwargs
+                                 **merged_kwargs
                                  )
         elif architecture == 'Transformer':
             return TransformerPredictor(model_load_file_path=predictor_dict['file_path'],
@@ -2939,7 +3007,7 @@ class PredictorManager:
                                         preset_type=predictor_dict['preset_type'],
                                         name=name,
                                         verbose=False,
-                                        **predictor_kwargs
+                                        **merged_kwargs
                                         )
         else:
             raise ValueError(f"Invalid architecture: {architecture}, has to be one of 'LSTM' or 'Transformer'.")
@@ -3016,6 +3084,25 @@ class PredictorManager:
             return self.data_manager.c_interp_prices
         elif preset_category == 'd':
             return self.data_manager.d_interp_prices
+        else:
+            raise ValueError(f"Invalid preset category: {preset_category}, has to be one of 'b', 'c' or 'd'.")
+
+    def _resolve_volume_series(self, preset_category: str) -> pd.Series:
+        """
+        Resolves the interpolated volume series associated with a preset category ('b', 'c' or 'd')
+        via self.data_manager. Mirrors _resolve_price_series; used by instantiate_predictor (2026-07-26)
+        to reconstruct checkpoints trained with use_volume_feature=True -- unlike input_representation/
+        dropout, volume_series is live data that can't be recovered from the loaded model object, so it
+        must be resolved and supplied proactively at construction time.
+        """
+        if self.data_manager is None: raise ValueError(
+            "self.data_manager required to resolve a volume series.")
+        if preset_category == 'b':
+            return self.data_manager.b_interp_volume
+        elif preset_category == 'c':
+            return self.data_manager.c_interp_volume
+        elif preset_category == 'd':
+            return self.data_manager.d_interp_volume
         else:
             raise ValueError(f"Invalid preset category: {preset_category}, has to be one of 'b', 'c' or 'd'.")
 

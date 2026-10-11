@@ -215,7 +215,16 @@ class StockPriceDataManager:
                  intraday_download_dir: Path = None,        # NEW; None => intraday archive disabled (Phase 3.1)
                  intraday_ticker: str = '^GDAXI',            # NEW; true DAX index (not the AlphaVantage ETF proxy)
                  intraday_duration_days: int = 60,           # NEW; yfinance's own rolling-window ceiling
+                 price_source: str = 'alphavantage_etf',     # NEW (2026-08-18); 'alphavantage_etf' or
+                                                             # 'dukascopy_index'. See _dukascopy_archive_frame.
+                 use_sql_price_store: bool = False,          # NEW (2026-08-04); read interpolated prices from
+                                                             # Postgres rather than the CSV snapshots. The
+                                                             # dual-WRITE happens regardless; this switches only
+                                                             # the READ path, and always falls back to CSV on any
+                                                             # problem (see _read_interp_series).
                  ):
+        self.use_sql_price_store = use_sql_price_store
+        self.price_source = price_source
         self.ticker_symbol = ticker_symbol
         self.scrape_url_comdirect = scrape_url_comdirect
         self.include_scraped_downloads = include_scraped_downloads
@@ -315,82 +324,60 @@ class StockPriceDataManager:
     @property
     def env_interp_prices(self) -> pd.Series:
         """ Interpolated prices sampled at env_sampling_rate_minutes. """
-        return read_price_csv(
-            filemgmt.most_recent_file(self.interpolated_files_dir,
-                                      suffix_to_consider=".csv",
-                                      file_title_keywords=[self.ticker_symbol, self.env_sampling_rate_str, self.price_column]),
-            date_column='date', price_column=self.price_column)
+        return self._read_interp_series(self.env_sampling_rate_str, self.price_column)
+
+    @property
+    def env_interp_volume(self) -> pd.Series:
+        """
+        Interpolated daily-sum volume sampled at env_sampling_rate_minutes (2026-07-26). Mirrors
+        env_interp_prices; used by RLTradingEnv's volume_series to build live single-window volume
+        inputs for any predictor with use_volume_feature=True, regardless of that predictor's own
+        (coarser) preset sampling rate -- the same shared-base-series pattern env_interp_prices
+        already uses for price (MULTI_FEATURE_VOLUME_AGENDA.md §8 live-inference wiring).
+        """
+        return self._read_interp_series(self.env_sampling_rate_str, 'volume', series_type='volume')
 
     @property
     def non_etf_env_interp_prices(self) -> pd.Series:
         """ Interpolated prices sampled at env_sampling_rate_minutes and multiplied by non_etf_price_factor. """
-        return read_price_csv(
-            filemgmt.most_recent_file(self.interpolated_files_dir,
-                                      suffix_to_consider=".csv",
-                                      file_title_keywords=[self.ticker_symbol, self.env_sampling_rate_str, self.price_column]),
-            date_column='date',
-            price_column=self.price_column) * self.non_etf_price_factor  # multiply with non-etf-factor
+        return self._read_interp_series(self.env_sampling_rate_str,
+                                       self.price_column) * self.non_etf_price_factor  # non-etf factor
 
     @property
     def a_interp_prices(self) -> pd.Series:
         """ Interpolated prices sampled at a-predictor-type sampling rate. """
-        return read_price_csv(
-            filemgmt.most_recent_file(self.interpolated_files_dir,
-                                      suffix_to_consider=".csv",
-                                      file_title_keywords=[self.ticker_symbol, self.a_sampling_rate_str, self.price_column]),
-            date_column='date', price_column=self.price_column)
+        return self._read_interp_series(self.a_sampling_rate_str, self.price_column)
 
     @property
     def b_interp_prices(self) -> pd.Series:
         """ Interpolated prices sampled at b-predictor-type sampling rate. """
-        return read_price_csv(
-            filemgmt.most_recent_file(self.interpolated_files_dir,
-                                      suffix_to_consider=".csv",
-                                      file_title_keywords=[self.ticker_symbol, self.b_sampling_rate_str, self.price_column]),
-            date_column='date', price_column=self.price_column)
+        return self._read_interp_series(self.b_sampling_rate_str, self.price_column)
 
     @property
     def c_interp_prices(self) -> pd.Series:
         """ Interpolated prices sampled at c-predictor-type sampling rate. """
-        return read_price_csv(
-            filemgmt.most_recent_file(self.interpolated_files_dir,
-                                      suffix_to_consider=".csv",
-                                      file_title_keywords=[self.ticker_symbol, self.c_sampling_rate_str, self.price_column]),
-            date_column='date', price_column=self.price_column)
+        return self._read_interp_series(self.c_sampling_rate_str, self.price_column)
 
     @property
     def d_interp_prices(self) -> pd.Series:
         """ Interpolated prices sampled at d-predictor-type sampling rate. """
-        return read_price_csv(
-            filemgmt.most_recent_file(self.interpolated_files_dir,
-                                      suffix_to_consider=".csv",
-                                      file_title_keywords=[self.ticker_symbol, self.d_sampling_rate_str, self.price_column]),
-            date_column='date', price_column=self.price_column)
+        return self._read_interp_series(self.d_sampling_rate_str, self.price_column)
 
     ## volume frames (interpolated daily-sum volume; see downloaded_volume + agenda §2.3):
     @property
     def b_interp_volume(self) -> pd.Series:
         """ Interpolated daily-sum volume at b-predictor-type sampling rate. """
-        return read_price_csv(
-            filemgmt.most_recent_file(self.interpolated_files_dir, suffix_to_consider=".csv",
-                                      file_title_keywords=[self.ticker_symbol, self.b_sampling_rate_str, 'volume']),
-            date_column='date', price_column='volume')
+        return self._read_interp_series(self.b_sampling_rate_str, 'volume', series_type='volume')
 
     @property
     def c_interp_volume(self) -> pd.Series:
         """ Interpolated daily-sum volume at c-predictor-type sampling rate. """
-        return read_price_csv(
-            filemgmt.most_recent_file(self.interpolated_files_dir, suffix_to_consider=".csv",
-                                      file_title_keywords=[self.ticker_symbol, self.c_sampling_rate_str, 'volume']),
-            date_column='date', price_column='volume')
+        return self._read_interp_series(self.c_sampling_rate_str, 'volume', series_type='volume')
 
     @property
     def d_interp_volume(self) -> pd.Series:
         """ Interpolated daily-sum volume at d-predictor-type sampling rate. """
-        return read_price_csv(
-            filemgmt.most_recent_file(self.interpolated_files_dir, suffix_to_consider=".csv",
-                                      file_title_keywords=[self.ticker_symbol, self.d_sampling_rate_str, 'volume']),
-            date_column='date', price_column='volume')
+        return self._read_interp_series(self.d_sampling_rate_str, 'volume', series_type='volume')
 
     ## Phase 3.1: real yfinance intraday archive (b-category training data source, see
     ## PHASE3_1_INTRADAY_DATA_AGENDA.md §2-§3). Entirely additive; a/c/d and the existing
@@ -517,6 +504,14 @@ class StockPriceDataManager:
         Most recent price download series according to self.price_column.
         Includes scraped prices if self.include_scraped_prices is True.
         """
+        if self.price_source == 'dukascopy_index':
+            # Pure DAX index (Dukascopy E_DAAX) instead of the AlphaVantage Global X DAX ETF proxy.
+            # The proxy correlates only 0.805 with the index and its European-morning bars are 2-7%
+            # observed (FINDINGS_LEDGER #59/#60) -- the interpolation grid built from it was 84%
+            # manufactured. Scraped-download concat is skipped here: that path exists to top up the
+            # ETF feed intraday and has no meaning for the index archive.
+            return self._dukascopy_archive_frame()[self.price_column]
+
         alpha_vantage_column_renaming = {'1. open': 'open', '2. high': 'high', '3. low': 'low', '4. close': 'close'}
         price_frame = self.downloaded_price_frame.rename(columns=alpha_vantage_column_renaming)
         price_series = price_frame[self.price_column]
@@ -537,6 +532,32 @@ class StockPriceDataManager:
 
         return price_series
 
+    def _dukascopy_archive_frame(self) -> pd.DataFrame:
+        """
+        OHLCV frame from the Dukascopy pure-DAX intraday archive (`intraday_download_dir`).
+
+        This is the source of truth for price data (decided 2026-08-16). Chosen over the AlphaVantage
+        ETF proxy because the proxy is a US-listed, USD-denominated fund whose returns correlate only
+        **0.805** with the DAX, contributing ~35% non-index variance, and whose European-morning bars
+        are 2-7% observed so the interpolation grid built from it ran 84% manufactured
+        (`FINDINGS_LEDGER.md` #59/#60). Validated against the yfinance index archive at corr 0.9997
+        on their overlap before adoption.
+
+        Columns are normalised to lowercase open/high/low/close/volume so both AlphaVantage and
+        Dukascopy paths expose the same interface downstream.
+        """
+        self.intraday_download_dir.mkdir(parents=True, exist_ok=True)
+        frame = pd.read_csv(
+            filemgmt.most_recent_file(self.intraday_download_dir, suffix_to_consider=".csv",
+                                      file_title_keywords=[self.intraday_ticker]))
+        frame['Datetime'] = pd.to_datetime(frame['Datetime'])
+        frame = frame.set_index('Datetime').sort_index()
+        frame.index.name = 'date'
+        frame = frame.rename(columns={c: c.lower() for c in frame.columns})
+        if 'volume' not in frame.columns:
+            frame['volume'] = 0.0
+        return frame[['open', 'high', 'low', 'close', 'volume']].dropna(subset=['open', 'close'])
+
     @property
     def downloaded_volume(self) -> pd.Series:
         """
@@ -549,6 +570,17 @@ class StockPriceDataManager:
         day makes "one day of observed volume" the homogeneous unit. No scraped concat: there is no
         scraped volume source.
         """
+        if self.price_source == 'dukascopy_index':
+            # Dukascopy reports CFD TICK volume, not share volume -- a different quantity from the
+            # ETF's. Both must switch together, or training and deployment would mix two definitions
+            # (the inconsistency data_quality.check_consistency exists to catch). Legitimate as a
+            # feature: it is a real activity measure, and prepare_data z-scores log volume anyway.
+            frame = self._dukascopy_archive_frame()
+            daily = frame['volume'].groupby(frame.index.normalize()).sum()
+            daily.index = daily.index + pd.Timedelta('16h')
+            daily.name = 'volume'; daily.index.name = 'date'
+            return daily
+
         frame = self.downloaded_price_frame.rename(columns={'5. volume': 'volume'})
         daily = frame['volume'].groupby(frame.index.normalize()).sum()
         daily.index = daily.index + pd.Timedelta('16h')
@@ -584,12 +616,91 @@ class StockPriceDataManager:
                                    price_frame_to_concat=self.downloaded_price_frame,)
                                    #time_increment=self.download_time_increment)
 
+    def _read_interp_series(self, resolution: str, price_column: str, series_type: str = 'price') -> pd.Series:
+        """
+        Read one interpolated series, preferring the Postgres price store over the CSV snapshots when
+        `use_sql_price_store` is enabled (2026-08-04; the store itself landed 2026-07-28 as a
+        write-only dual-write, see `price_db.py`).
+
+        Falls back to the CSV path on ANY problem -- store disabled, DB unreachable, empty result --
+        so enabling SQL reads can never take the live trading pipeline down; the CSV snapshots remain
+        a complete, independent copy. A fallback is printed rather than silently swallowed.
+
+        Note on schema: the store keys on `(ticker, series_type, resolution, timestamp)` and does NOT
+        record which `price_column` ('open'/'close'/...) a 'price' row came from -- production has
+        always run a single fixed `price_column`, so rows are unambiguous in practice, but changing
+        `price_column` would require clearing/rewriting the store rather than mixing conventions into
+        one series_type. Volume is not dual-written yet, so `series_type='volume'` always uses CSV.
+        """
+        if getattr(self, 'use_sql_price_store', False):
+            try:
+                from src.pipeline import price_db
+                series = price_db.read_series(ticker=self.ticker_symbol, resolution=resolution,
+                                              series_type=series_type, value_column=price_column)
+                if len(series):
+                    return series.rename(price_column)
+                print(f"SQL price store empty for {self.ticker_symbol}/{resolution}/{series_type} "
+                      f"-- falling back to CSV.")
+            except Exception as e:
+                print(f"SQL price-store read failed for {self.ticker_symbol}/{resolution}/{series_type} "
+                      f"({e!r}) -- falling back to CSV.")
+
+        return read_price_csv(
+            filemgmt.most_recent_file(self.interpolated_files_dir, suffix_to_consider=".csv",
+                                      file_title_keywords=[self.ticker_symbol, resolution, price_column]),
+            date_column='date', price_column=price_column)
+
+    def compare_sql_csv_parity(self, resolution: str, price_column: str = None) -> dict:
+        """
+        Compare the SQL store's series against the CSV snapshot for one resolution, so "can we trust
+        SQL reads?" is answered with measured agreement rather than assumed (2026-08-04).
+
+        Returns
+        -------
+        dict
+            `n_sql`, `n_csv`, `n_shared` (overlapping timestamps), `max_abs_diff` over the overlap,
+            and `sql_last`/`csv_last` for a staleness comparison.
+        """
+        from src.pipeline import price_db
+        price_column = price_column or self.price_column
+        sql = price_db.read_series(ticker=self.ticker_symbol, resolution=resolution, series_type='price')
+        csv = read_price_csv(
+            filemgmt.most_recent_file(self.interpolated_files_dir, suffix_to_consider=".csv",
+                                      file_title_keywords=[self.ticker_symbol, resolution, price_column]),
+            date_column='date', price_column=price_column)
+        shared = sql.index.intersection(csv.index)
+        return {'n_sql': len(sql), 'n_csv': len(csv), 'n_shared': len(shared),
+                'max_abs_diff': float((sql.loc[shared] - csv.loc[shared]).abs().max()) if len(shared) else float('nan'),
+                'sql_last': sql.index.max() if len(sql) else None,
+                'csv_last': csv.index.max() if len(csv) else None}
+
+    def _upsert_to_price_db(self, interpolated: pd.DataFrame, resolution: str, series_type: str) -> None:
+        """
+        Dual-write the freshly interpolated series into the local Postgres price store (2026-07-28),
+        alongside the existing CSV snapshot -- SQL is the intended eventual primary source once
+        validated in production; CSV stays as a fallback for now (user's explicit choice). A DB error
+        here must never break the core price-update pipeline, matching this project's established
+        "monitoring/secondary writes must never break the primary path" convention (see the
+        predict_and_trade logging hooks in workflow.py) -- caught and printed, not raised.
+        """
+        try:
+            from src.pipeline import price_db
+            # value_column records WHICH source column this is ('open'/'close'/... vs 'volume'), so the
+            # store can hold several conventions side by side instead of silently overwriting one with
+            # another under a shared key (2026-08-06 schema change).
+            value_column = 'volume' if series_type == 'volume' else self.price_column
+            price_db.upsert_series(interpolated.iloc[:, 0], ticker=self.ticker_symbol,
+                                   resolution=resolution, series_type=series_type,
+                                   value_column=value_column)
+        except Exception as e:
+            print(f"Warning: failed to upsert interpolated {series_type} ({resolution}) into SQL price store: {e!r}")
+
     def update_interpolated_data(self):
         """ Interpolate and sample all price files based on most recent data download. """
         raw_price_series = self.downloaded_prices
         for sampling_rate_str in [self.a_sampling_rate_str, self.b_sampling_rate_str, self.c_sampling_rate_str,
                                   self.d_sampling_rate_str]:
-            time_interpolation_new_sampling_rate(price_series=raw_price_series,
+            interpolated = time_interpolation_new_sampling_rate(price_series=raw_price_series,
                                                  datetime_column='date',
                                                  new_sampling_rate=sampling_rate_str,
                                                  moving_average_window_size=None,
@@ -601,6 +712,7 @@ class StockPriceDataManager:
                                                  manual_operating_hours=self.manual_operating_h_tuple,
                                                  save_path=self.interpolated_files_dir,
                                                  save_title_identifier=f'{self.ticker_symbol} {self.price_column}')
+            self._upsert_to_price_db(interpolated, resolution=sampling_rate_str, series_type='price')
 
         # interpolate volume alongside price, reusing the same function unchanged (agenda §2.2).
         # Semantics: interpolation point-samples the daily-volume level at each grid timestamp; it
@@ -609,7 +721,7 @@ class StockPriceDataManager:
         raw_volume_series = self.downloaded_volume
         for sampling_rate_str in [self.a_sampling_rate_str, self.b_sampling_rate_str, self.c_sampling_rate_str,
                                   self.d_sampling_rate_str]:
-            time_interpolation_new_sampling_rate(price_series=raw_volume_series,
+            interpolated_volume = time_interpolation_new_sampling_rate(price_series=raw_volume_series,
                                                  datetime_column='date',
                                                  new_sampling_rate=sampling_rate_str,
                                                  moving_average_window_size=None,
@@ -621,6 +733,9 @@ class StockPriceDataManager:
                                                  manual_operating_hours=self.manual_operating_h_tuple,
                                                  save_path=self.interpolated_files_dir,
                                                  save_title_identifier=f'{self.ticker_symbol} volume')
+            # dual-write volume too (2026-08-06) -- previously only price reached the store, so the
+            # volume feature d1/d2/d3 actually trade on stayed CSV-only
+            self._upsert_to_price_db(interpolated_volume, resolution=sampling_rate_str, series_type='volume')
 
     def update(self, force_include_scraped: bool = None):
         """

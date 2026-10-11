@@ -300,10 +300,11 @@ class MultiProductAgent:
                  include_open_leverage_category: bool = False,
                  abs_potential_threshold_steps: (float, float, float) = (.0025, .0075, .015),
                  potential_treshold_horizon_days: int = 90,
-                 weighting_scheme: Literal['equal', 'explicit', 'skill'] = 'equal',
+                 weighting_scheme: Literal['equal', 'explicit', 'skill', 'inverse_variance'] = 'equal',
                  predictor_weights: [float] = None,
                  predictor_names: [str] = None,
                  predictor_skill_scores: dict = None,
+                 predictor_error_variances: dict = None,
                  signal_smoothing_halflife_days: float = None,
                  min_holding_days: int = 0,
                  vol_regime_series: pd.Series = None,
@@ -336,12 +337,22 @@ class MultiProductAgent:
             Thresholds unit is expected return on investment over next 30 days.
         potential_treshold_horizon_days : int, default is 90
             Days corresponding to defined potential tresholds. Environment observations will be scaled to such.
-        weighting_scheme : {'equal', 'explicit', 'skill'}, default 'equal'
+        weighting_scheme : {'equal', 'explicit', 'skill', 'inverse_variance'}, default 'equal'
             How `get_decision` averages `potential_estimates` across predictors.
             - 'equal': plain, unweighted mean (byte-identical to the historical `np.mean` behaviour).
             - 'explicit': weighted average using the caller-supplied `predictor_weights` vector.
             - 'skill': weighted average using per-predictor weights resolved from
               `predictor_skill_scores`, ordered according to `predictor_names`.
+            - 'inverse_variance': weighted average with weights `1/predictor_error_variances[name]`
+              (2026-07-27) -- the diagonal (no cross-predictor covariance) case of classical
+              forecast-combination theory (Bates-Granger): a noisier predictor counts less. Distinct
+              from 'skill' (which uses a positive-is-better score like ValHR directly as the weight,
+              not its inverse-error-variance); this is the first weighting scheme in this class with an
+              actual statistical minimum-variance-combination justification. The full covariance-matrix
+              version (accounting for correlated errors across predictors, not just each one's own
+              variance) is NOT implemented here -- it requires cross-predictor residuals aligned on a
+              shared time index, which categories b/c/d don't share (different native cadences); left
+              as a documented follow-up, not a silent simplification.
         predictor_weights : list of float, optional
             Required iff `weighting_scheme == 'explicit'`. Averaging weights, in the same order as
             the 'potential'-typed entries of `observation_types`.
@@ -355,6 +366,11 @@ class MultiProductAgent:
             caller-resolved from whichever source it trusts (e.g. `PredictorManager`'s
             `validation_hit_rate`, or a manually-verified Stage C Dir AUC mapping). Not resolved
             inside this class -- `rl_agents.py` stays decoupled from `predictors.py`.
+        predictor_error_variances : dict, optional
+            Required iff `weighting_scheme == 'inverse_variance'`. `{predictor_name: positive float}`
+            mapping of each predictor's own forecast-error variance (e.g. `var(predictions_val[:,-1] -
+            targets_val[:,-1])` from its own held-out validation split or walk-forward folds) --
+            caller-resolved, same decoupling rationale as `predictor_skill_scores`.
         signal_smoothing_halflife_days : float, optional
             `None`/`0` (default) preserves today's exact behaviour unchanged. When set, `get_decision`
             maintains a private trailing EMA of the already-resolved `avg_potential` scalar (i.e. the
@@ -505,6 +521,21 @@ class MultiProductAgent:
             if not np.all(np.isfinite(raw)) or np.any(raw <= 0):
                 raise ValueError("predictor_skill_scores must be finite and strictly positive (they are averaging weights).")
             self._predictor_weights = raw
+        elif weighting_scheme == 'inverse_variance':
+            if predictor_names is None or predictor_error_variances is None:
+                raise ValueError("weighting_scheme='inverse_variance' requires both predictor_names and "
+                                 "predictor_error_variances.")
+            if len(set(predictor_names)) != len(predictor_names):
+                raise ValueError("predictor_names must be unique -- a duplicate name would silently misalign "
+                                 "weights against potential_estimates (agenda §1.2).")
+            missing = [n for n in predictor_names if n not in predictor_error_variances]
+            if missing:
+                raise ValueError(f"predictor_error_variances missing entries for: {missing}")
+            variances = np.array([predictor_error_variances[n] for n in predictor_names], dtype=float)
+            if not np.all(np.isfinite(variances)) or np.any(variances <= 0):
+                raise ValueError("predictor_error_variances must be finite and strictly positive.")
+            self._predictor_weights = 1.0 / variances  # np.average normalises internally -- no need to
+                                                        # divide by the sum ourselves
         else:
             raise ValueError(f"Unknown weighting_scheme: {weighting_scheme}")
 

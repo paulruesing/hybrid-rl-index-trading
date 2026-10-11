@@ -27,3 +27,6 @@ dependencies:
       - python-dotenv
       - streamlit
       - playwright        # also requires a one-time `python -m playwright install chromium`
+      - sqlalchemy        # local Postgres price store (2026-07-28) -- see CLAUDE.md's Setup section
+      - psycopg2-binary   # for the Postgres driver used by sqlalchemy above
+      - dukascopy-python  # free deep intraday history (13y hourly DAX); see DATA_SOURCE_MAP.md

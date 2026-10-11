@@ -3,6 +3,8 @@ import urllib3.exceptions
 
 from src.pipeline.preprocessing import StockPriceDataManager
 from src.pipeline.predictors import PredictorManager, predictor_parametrisation_loop
+from src.pipeline.evaluation import (log_live_predictions, resolve_live_predictions,
+                                     compute_live_drift_metrics, load_latest_baseline, evaluate_drift)
 from src.pipeline.rl_environments import RLTradingEnv, env_parametrisation_loop, TradeImplementor
 from src.pipeline.rl_agents import MultiProductAgent
 from src.pipeline.financial_products import KOCertificate, KOCertificateSet
@@ -53,6 +55,11 @@ WORKING_DIR_PREDICTORS = SAVED_MODELS / "working_dir_pred_manager"
 SAVED_PORTFOLIOS = DATA / "portfolios"
 SCRAPE_TRACKING = DATA / "scrape_tracking"  # SCRAPER_MIGRATION_AGENDA.md §6.1
 
+PREDICTION_TRACKING = DATA / "prediction_tracking"  # NEW -- live prediction log + drift checks
+                                                     # (PHASE2_IMPLEMENTATION_AGENDA.md §4)
+WALK_FORWARD_BASELINES = DATA / "walk_forward_baselines"  # NEW -- walk-forward fold-aggregate
+                                                           # baselines monitor_drift compares against
+
 SAVED_BACKTESTS = DATA / "backtests"
 
 TRAINING_LOGS = ROOT / "output" / "rl_training_logs"
@@ -82,18 +89,41 @@ data_manager = StockPriceDataManager(ticker_symbol='DAX',
                                     download_dir=DOWNLOADED_PRICES,
                                     interpolated_files_dir=INTERPOLATED_PRICES,
                                     alpha_vantage_api_key=AV_API_KEY,
-                                    env_sampling_rate_minutes=15,
-                                    is_etf_price_data=True,
-                                    non_etf_time_price_tuples=[('2026-06-18 16:00:00', 24996.54),
-                                                               ('2026-06-17 16:00:00', 24816.96),
-                                                               ('2026-06-16 16:00:00', 24942.73),
-                                                               ('2026-06-15 16:00:00', 25068.37)],
+                                    # Match the source's own resolution (2026-08-18). The Dukascopy
+                                    # archive is hourly, so a 15min env grid could only be produced by
+                                    # inventing 3 of every 4 bars -- the gate measured that grid as 75.5%
+                                    # manufactured. A grid finer than its source is fake precision, and the
+                                    # agent steps once daily at 16:00 regardless.
+                                    env_sampling_rate_minutes=60,
+                                    # Pure DAX index via Dukascopy, replacing the Global X DAX ETF proxy
+                                    # (2026-08-18). The proxy correlated only 0.805 with the index and
+                                    # produced an 84%-manufactured interpolation grid (#59/#60); every
+                                    # backtest in #25-#54 ran on it. is_etf_price_data=False also retires
+                                    # the non_etf_price_factor calibration (was 547.65) and its four
+                                    # hand-pinned June-2026 reference tuples -- a manual, silently
+                                    # driftable conversion that no longer has anything to convert.
+                                    price_source='dukascopy_index',
+                                    is_etf_price_data=False,
+                                    # Real XETRA cash session. The default (8,22) was inherited from the
+                                    # US-listed ETF proxy and spans two different sessions: it forced the
+                                    # interpolation grid to manufacture hours 08:00 and 18:00-21:00, which
+                                    # the DAX does not trade (#60 measured 2-7% observed there). (9,18)
+                                    # yields hours 09:00-17:00 inclusive, matching the Dukascopy archive.
+                                    manual_operating_h_tuple=(9, 18),
                                     include_scraped_downloads=False, #(scenario == "deployment"),
                                      scrape_raw_download_dir=SCRAPED_RAW_DOWNLOADS,
                                     intraday_download_dir=INTRADAY_PRICE_DOWNLOADS,  # Phase 3.1: start accumulating
                                                                                      # the real intraday archive now
                                                                                      # (intraday_ticker/duration_days
                                                                                      # left at their defaults)
+                                    # Read interpolated prices from Postgres rather than the CSV snapshots
+                                    # (2026-08-04). Enabled only after measuring parity on real data: all four
+                                    # resolutions matched the CSVs exactly -- identical row counts (172091/43023/
+                                    # 3074/615), identical last timestamps, max abs diff 7.1e-15 (float64
+                                    # round-trip noise). CSV writing continues unchanged and _read_interp_series
+                                    # falls back to it automatically if the DB is ever unreachable or empty, so
+                                    # this cannot take the trading pipeline down.
+                                    use_sql_price_store=True,
                                     )
 
 pred_manager = PredictorManager(data_manager=data_manager, initialisation_dir=SAVED_MODELS, recursive=True,
@@ -113,6 +143,11 @@ backtest_portfolio = KOCertificateSet.load_from_csv(
 
 # initialise environment:
 env = RLTradingEnv(price_series=data_manager.env_interp_prices,
+                   volume_series=data_manager.env_interp_volume,  # 2026-07-26: live-inference wiring
+                                                                    # for any use_volume_feature=True
+                                                                    # predictor (MULTI_FEATURE_VOLUME_
+                                                                    # AGENDA.md §8); harmless if none
+                                                                    # of predictors_to_include use it.
                    price_sampling_rate_minutes=data_manager.env_sampling_rate_minutes,
                    predictor_instances=[pred_manager.get_predictors_by_type_sorted(architecture='LSTM',
                                                                    preset_type=p_type,
@@ -133,14 +168,11 @@ agent = MultiProductAgent(observation_types=env.observation_types,
                           potential_treshold_horizon_days=env.potential_horizon_days,
                           )
 
-chatter = MailChatbot(CHATBOT_ENV_FILE, verbose=True)  # WhatsAppChatbot(CHATBOT_ENV_FILE, verbose=True)
-
-try:  # Telegram push notifications; requires TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in input/chatbot.env.
-    telegram_chatter = TelegramChatbot(CHATBOT_ENV_FILE, verbose=True)
-except ValueError:
-    telegram_chatter = None
-    print(f"TelegramChatbot not configured yet: add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID to {CHATBOT_ENV_FILE}, "
-          "then call telegram_chatter.set_webhook(<ngrok-url> + '/telegram-webhook') once to register the webhook.")
+# Telegram-only (2026-07-29, user request) -- was MailChatbot(CHATBOT_ENV_FILE, verbose=True); requires
+# TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in input/chatbot.env (already configured, confirmed via a live
+# run). If this ever needs to fall back, call chatter.set_webhook(<ngrok-url> + '/telegram-webhook') once
+# to (re-)register the webhook.
+chatter = TelegramChatbot(CHATBOT_ENV_FILE, verbose=True)  # MailChatbot(...) / WhatsAppChatbot(...)
 
 
 ###################### DESCRIPTIVE FUNCTIONS ######################
@@ -469,6 +501,138 @@ def describe_scrape_status(n_last_runs: int = 5) -> str:
     return output_str
 
 
+# Monthly drift monitoring (PHASE2_IMPLEMENTATION_AGENDA.md item 2.3, §4) -- designed since that agenda
+# was written, never implemented until 2026-07-27. Logic lives in evaluation.py (import-light, testable
+# without a live data_manager); this is the thin workflow-level wrapper supplying live objects, per the
+# same split fine_tune_predictors/update_portfolio already use for their own tracking logs.
+_STALENESS_GUARD_DAYS = {'b': 2, 'c': 3, 'd': 10}  # generous vs. each category's own cadence (weekly for d)
+
+
+def _resolve_actual_price(preset_category: str, target_timestamp) -> float:
+    """
+    `price_resolver` callable for `evaluation.resolve_live_predictions` -- looks up the actual
+    interpolated price nearest to (at or before) `target_timestamp` for `preset_category`'s own series,
+    guarding against resolving against a stale/missing match (PHASE2_IMPLEMENTATION_AGENDA.md §4b step 1).
+    """
+    series = {'b': data_manager.b_interp_prices, 'c': data_manager.c_interp_prices,
+             'd': data_manager.d_interp_prices}[preset_category]
+    matched_price = series.asof(target_timestamp)
+    if matched_price is None or pd.isna(matched_price):
+        return None
+    matched_ts = series.index[series.index <= target_timestamp][-1]
+    if (target_timestamp - matched_ts) > pd.Timedelta(days=_STALENESS_GUARD_DAYS[preset_category]):
+        return None  # too stale -- leave unresolved, retry next check
+    return float(matched_price)
+
+
+@timed_callback_decorator(callback=chatter)
+@retry_decorator(on_error_callback=chatter)
+def monitor_drift():
+    """
+    Resolve matured live predictions, compute rolling 30-day live hit-rate/MSE per preset, compare
+    against the latest walk-forward baseline, and alert once a preset's live hit-rate has sat below
+    its walk-forward lower bound for 2 consecutive monthly checks (PHASE2_IMPLEMENTATION_AGENDA.md §4b).
+
+    All logic (resolution, metric computation, the below-bound/alert decision) lives in
+    `evaluation.py` and is independently unit-tested there; this function only supplies live objects
+    (the tracking file, `data_manager`, `chatter`) and persists the per-check row.
+    """
+    tracking_file = PREDICTION_TRACKING / "live_predictions.csv"
+    n_resolved = resolve_live_predictions(tracking_file, _resolve_actual_price)
+    live_metrics = compute_live_drift_metrics(tracking_file)
+
+    baseline = load_latest_baseline(WALK_FORWARD_BASELINES)
+    if baseline is None:
+        chatter(f"Drift check: no walk-forward baseline found yet -- logging live metrics only "
+               f"({n_resolved} newly resolved predictions). Run the walk-forward baseline "
+               f"(evaluation.py) to enable drift comparison.")
+    # a stale-procedure baseline is worse than none (§1d/§4d) -- production currently runs 'fresh'
+    # (no two-stage pretrain/fine-tune procedure is wired up yet, RESEARCH_ROADMAP.md's 2.1 correction):
+    elif baseline.get('procedure') != 'fresh':
+        chatter(f"Drift check: latest baseline was built under procedure {baseline.get('procedure')!r}, "
+               f"which doesn't match current production ('fresh') -- treating as no-baseline rather "
+               f"than risk a stale-procedure comparison.")
+        baseline = None
+
+    check_date = pd.Timestamp.now().normalize()
+    drift_log_path = PREDICTION_TRACKING / "drift_checks.csv"
+    prev_by_preset = {}
+    if drift_log_path.exists():
+        prev_df = pd.read_csv(drift_log_path)
+        for preset_type, group in prev_df.groupby('preset_type'):
+            prev_by_preset[preset_type] = int(group.iloc[-1]['consecutive_below'])
+
+    all_presets = set(live_metrics) | (set(baseline['presets']) if baseline else set())
+    new_rows = []
+    for preset_type in sorted(all_presets):
+        metrics = live_metrics.get(preset_type, {'live_hit_rate': np.nan, 'live_mse': np.nan, 'n_resolved': 0})
+        baseline_entry = baseline['presets'].get(preset_type) if baseline else None  # preset absent from
+                                                                                     # baseline => None,
+                                                                                     # same as no-baseline
+        prev_consecutive = prev_by_preset.get(preset_type, 0)
+        verdict = evaluate_drift(metrics['live_hit_rate'], metrics['n_resolved'], baseline_entry, prev_consecutive)
+        new_rows.append({'check_date': check_date, 'preset_type': preset_type,
+                         'n_resolved_30d': metrics['n_resolved'], 'live_hit_rate': metrics['live_hit_rate'],
+                         'live_mse': metrics['live_mse'], 'baseline_mean': verdict['baseline_mean'],
+                         'baseline_std': verdict['baseline_std'], 'below_bound': verdict['below_bound'],
+                         'consecutive_below': verdict['consecutive_below']})
+        if verdict['alert']:
+            chatter(f"*DRIFT ALERT* {preset_type}: live 30d hit-rate {metrics['live_hit_rate']:.1%} has "
+                   f"been below the walk-forward lower bound {verdict['baseline_mean'] - verdict['baseline_std']:.1%} "
+                   f"for {verdict['consecutive_below']} consecutive monthly checks (n={metrics['n_resolved']}). "
+                   f"Per the operational schedule this triggers an architecture reassessment / walk-forward re-run.")
+        elif verdict['baseline_mean'] is not None and metrics['n_resolved'] > 0:
+            chatter(f"Drift check {preset_type}: live 30d hit-rate {metrics['live_hit_rate']:.1%} vs. "
+                   f"walk-forward bound {verdict['baseline_mean'] - verdict['baseline_std']:.1%} "
+                   f"(n={metrics['n_resolved']}, below_bound={verdict['below_bound']}).")
+
+    if new_rows:
+        PREDICTION_TRACKING.mkdir(parents=True, exist_ok=True)
+        pd.DataFrame(new_rows).to_csv(drift_log_path, mode='a', header=not drift_log_path.exists(), index=False)
+
+
+# Real portfolio-snapshot / trade-recommendation logging (2026-07-27) -- the "no structured row anywhere"
+# gap DASHBOARD_AGENDA.md's own Tier-3 discussion flagged (predict_and_trade only ever sent chat text;
+# TradeImplementor.action_log and the scraped wf_cash/wf_shares_p_isin were discarded every call). Logs
+# the REAL scraped wikifolio state (not env.cash/shares_per_product, which is the RL env's own internal
+# simulated bookkeeping used for decisions, not the authoritative live position).
+def log_portfolio_snapshot(cash: float, value: float, shares_p_isin: dict) -> None:
+    """ Append one row (snapshot_timestamp, cash, value, non-zero holdings as JSON) to portfolio_snapshots.csv. """
+    log_path = PREDICTION_TRACKING / "portfolio_snapshots.csv"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    non_zero_holdings = {isin: shares for isin, shares in shares_p_isin.items() if shares}
+    row = pd.DataFrame([{'snapshot_timestamp': pd.Timestamp.now(), 'cash': cash, 'value': value,
+                         'holdings_json': json.dumps(non_zero_holdings)}])
+    row.to_csv(log_path, mode='a', header=not log_path.exists(), index=False)
+
+
+def log_trade_recommendations(action_log: dict) -> None:
+    """ Append each TradeImplementor.action_log entry (one per recommended trade) to trade_log.csv. """
+    if not action_log:
+        return
+    log_path = PREDICTION_TRACKING / "trade_log.csv"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    rows = [{'recommendation_timestamp': ts, **details} for ts, details in action_log.items()]
+    pd.DataFrame(rows).to_csv(log_path, mode='a', header=not log_path.exists(), index=False)
+
+
+def describe_drift_status(n_last_checks: int = 10) -> str:
+    """ Formatted tail of `data/prediction_tracking/drift_checks.csv` -- read-only, mirrors describe_scrape_status. """
+    log_file_path = PREDICTION_TRACKING / "drift_checks.csv"
+    if not log_file_path.exists():
+        return "No drift check has been logged yet."
+    log_frame = pd.read_csv(log_file_path)
+    if len(log_frame) == 0:
+        return "No drift check has been logged yet."
+    recent = log_frame.tail(n_last_checks)
+    output_str = f"Last {len(recent)} drift check row(s):\n\n"
+    for _, row in recent.iterrows():
+        output_str += (f"- {row['check_date']} {row['preset_type']}: live hit-rate "
+                       f"{row['live_hit_rate']:.1%} (n={row['n_resolved_30d']}), "
+                       f"below_bound={row['below_bound']}, consecutive_below={row['consecutive_below']}\n")
+    return output_str
+
+
 ###################### WORKFLOW FUNCTIONS ######################
 # SATURDAYS
 @timed_callback_decorator(callback=chatter)
@@ -706,8 +870,71 @@ def update_portfolio(issue_date_offset_days: int = 50) -> None:
     portfolio = KOCertificateSet.load_from_csv(
         file_path=filemgmt.most_recent_file(SAVED_PORTFOLIOS, ".csv", ["Scraped"]),
         underlying_price_series=data_manager.non_etf_env_interp_prices, )
+    # `env.product_set` was assigned `portfolio` once at construction time (module-level `env = ...`)
+    # and nothing anywhere in this codebase ever reassigned it since -- found 2026-08-03 while adding
+    # leverage-coverage checking. `portfolio` above is REBOUND to a brand new object every single call,
+    # so without this line `env.product_set` (what get_product_from_leverage_span, i.e. the agent's
+    # actual live trade decisions, queries) would stay frozen at whatever certificate universe existed
+    # at process startup, silently never picking up this function's whole reason for existing (a fresh
+    # daily onvista rebuild). Re-pointing it here keeps the two in sync going forward.
+    env.product_set = portfolio
     chatter(f"Portfolio scrape complete: {report.n_success}/{report.n_total_candidates} clean, "
            f"{report.n_partial} partial, {report.n_failed} failed.")
+
+
+@timed_callback_decorator(callback=chatter)
+def ensure_leverage_coverage() -> None:
+    """
+    Check whether every (direction, leverage bucket) combination the agent's action space could
+    produce is currently covered by at least one tradeable certificate in `env.product_set` -- and
+    if not, search a fresh onvista scrape for a covering ISIN and add it to the wikifolio watchlist
+    (2026-08-03, user request: "scrape a new corresponding ISIN if one of the leverage buckets that
+    could result from an agent recommendation isn't covered").
+
+    Uses `KOCertificateSet.check_current_leverage_coverage`, which calls the exact same
+    `get_product_from_leverage_span` the live trading step (`env.step`) itself uses -- so "covered"
+    here means precisely "the agent could actually execute a recommendation in this bucket right now",
+    not an approximation.
+
+    Scheduled right before `update_portfolio` (`function_schedule`) so a newly-added ISIN is picked
+    up by THAT SAME day's `update_portfolio`/`predict_and_trade` scrapes rather than the next one.
+    Adding a product to the watchlist (not placing a trade) matches the human-in-the-loop boundary
+    already established for this project: real trade execution stays 2FA-gated and manual; this only
+    ever expands what's available to recommend from.
+    """
+    coverage = env.product_set.check_current_leverage_coverage(
+        date=env.current_step_timestamp, leverage_categories=list(env.leverage_categories),
+        include_open_leverage_category=env.include_open_leverage_category)
+    missing = coverage[~coverage['covered']]
+    if missing.empty:
+        chatter("Leverage coverage check: all buckets covered, nothing to do.")
+        return
+
+    chatter(f"Leverage coverage check: {len(missing)} bucket(s) uncovered -- "
+           f"searching onvista for replacement product(s).")
+    onvista_frame = webinteraction.fetch_ko_certificates_from_onvista()
+
+    isins_to_add, still_missing = [], []
+    for _, row in missing.iterrows():
+        isin = webinteraction.find_isin_for_leverage_gap(onvista_frame, row['direction'], row['leverage_span'])
+        if isin is not None:
+            isins_to_add.append(isin)
+        else:
+            still_missing.append(f"{row['direction']} {row['leverage_span']}")
+
+    if still_missing:
+        chatter(f"No onvista product currently exists for: {', '.join(still_missing)} -- "
+               f"the market doesn't offer one at this leverage right now.")
+    if not isins_to_add:
+        return
+
+    driver = webinteraction.login_to_wikifolio(WIKIFOLIO_USER_KEY[0], WIKIFOLIO_USER_KEY[1])
+    try:
+        webinteraction.add_products_to_wikifolio(driver, isins_to_add)
+        chatter(f"Added {len(isins_to_add)} new product(s) to cover previously-uncovered leverage "
+               f"bucket(s): {', '.join(isins_to_add)}.")
+    finally:
+        driver.quit()
 
 
 @timed_callback_decorator(callback=chatter)
@@ -759,11 +986,41 @@ def predict_and_trade(add_missing_isins: bool = False):
     env.price_series = data_manager.env_interp_prices
     portfolio.update_all_price_series(data_manager.non_etf_env_interp_prices)
 
+    # Advance the env to the LATEST step before doing anything that reads from it -- found 2026-08-04.
+    # A freshly-constructed env sits at current_step 0, i.e. 2015-09-24 (the episode start), and the
+    # only thing that ever moved it to "now" was `update_env_from_scrape()`, which runs BELOW this
+    # point. So the prediction log below was capturing 2015 predictions on the first run after every
+    # process restart, and on all later runs it re-derived those same 2015 keys and silently deduped
+    # them away (log_live_predictions returned 0, and the `if n_logged:` guard meant not even a
+    # message was emitted). Net effect: a real daily prediction was never once logged, so drift
+    # monitoring could never have had any data to work with. Setting it here (same assignment
+    # update_env_from_scrape makes) also keeps the log correct when the wikifolio scrape fails.
+    env.current_step = env.total_steps - 2
+
+    # log today's predictions for later drift resolution (PHASE2_IMPLEMENTATION_AGENDA.md §4a) --
+    # independent of trading logic and must never break it, hence the broad except:
+    try:
+        pred_price_dict = env.compute_predicted_prices()  # NOT env.current_potential_estimates -- that
+                                                           # silently skips unfillable predictors, which
+                                                           # would misattribute rows in a log keyed by preset
+        n_logged = log_live_predictions(pred_price_dict, env.predictor_instances,
+                                        PREDICTION_TRACKING / "live_predictions.csv")
+        # log the count unconditionally -- a silent 0 is exactly how the bug above hid for a week
+        chatter(f"Logged {n_logged} live prediction(s) for drift monitoring"
+               f"{' (all already logged for this timestamp)' if n_logged == 0 else ''}.")
+    except Exception as e:
+        chatter(f"Prediction logging failed: {e!r}")
+
     # scrape data from wikifolio
     half_execution = False
     try:
         wf_cash, wf_value, wf_shares_p_isin, _ = update_env_from_scrape(add_missing_isins=add_missing_isins)
         chatter("Hey! I just fetched wikifolio's statistics and today's price data. ")
+        try:  # snapshot the REAL scraped position, not env's internal simulated bookkeeping --
+              # monitoring must never break trading, hence the broad except:
+            log_portfolio_snapshot(wf_cash, wf_value, wf_shares_p_isin)
+        except Exception as e:
+            chatter(f"Portfolio snapshot logging failed: {e!r}")
     except (urllib3.exceptions.ReadTimeoutError, selenium.common.WebDriverException):
         chatter("Failed to fetch data from wikifolio.com...")
         half_execution = True
@@ -774,7 +1031,10 @@ def predict_and_trade(add_missing_isins: bool = False):
 
     ### infer new action:
     action, _ = agent.predict(env.current_observation)  # predict action
-    env.plot_current_predictions(save_fig_directory=PREDICTION_PLOTS, hidden=False)  # save prediction plot
+    # hidden=True -- this runs unattended/headless (nohup); hidden=False used to call plt.show()
+    # unconditionally (a separate bug, since fixed) and hang the entire process forever waiting for a
+    # GUI window nobody is there to close (found live 2026-07-31, see plot_current_predictions).
+    env.plot_current_predictions(save_fig_directory=PREDICTION_PLOTS, hidden=True)  # save prediction plot
 
     # todo: implement try/except, to send prediction plot even if no concrete recommendation could be derived
     # try: (todo)
@@ -789,17 +1049,31 @@ def predict_and_trade(add_missing_isins: bool = False):
                                                  start_new_episode_if_finished=False,
                                                  trade_implementation_callback=trade_implementor)  # step env
 
+    try:  # persist the recommendation regardless of half_execution -- it's still today's real
+         # recommendation even if cash/holdings info was stale (monitoring must never break trading):
+        log_trade_recommendations(trade_implementor.action_log)
+    except Exception as e:
+        chatter(f"Trade recommendation logging failed: {e!r}")
+
     # except: (todo)
 
-    # status messages:
-    predictions_str_list = [f"{round(potential * 100, 2)} % in {round(horizon_minutes / 60 / 14)} days" for
-                            potential, horizon_minutes in
-                            zip(potential_estimates, env.observation_horizons_minutes)]
+    # status messages -- potentials carry an explicit "%/<horizon>d" unit (2026-08-06). Each predictor's
+    # raw potential is over ITS OWN forecast horizon while the average is rescaled to
+    # env.potential_horizon_days, so printing both as a bare "%" invited reading a 1-day and a 90-day
+    # number as the same quantity. The per-predictor label names each one's own horizon; the average
+    # names the common horizon it is scaled to.
+    predictions_str_list = [
+        f"{potential * 100:+.2f} %/{round(horizon_minutes / 60 / 14)}d"
+        for potential, horizon_minutes in zip(potential_estimates, env.observation_horizons_minutes)]
     prediction_str = "\n".join(predictions_str_list)  # will be included in next str:
-    explanatory_string = f"Based on the *predictions*\n\n{prediction_str}\n\n-> an *average predicted potential of {avg_potential * 100:.2f} %* in {env.potential_horizon_days} days, the agent wants to *{info['Action']}*!"
-    chatter.send_message(message=explanatory_string,  # include prediction plot
-                         subject="TradingBot: New Prediction",
-                         attachment_path=filemgmt.most_recent_file(PREDICTION_PLOTS, ".png", "Prediction Visualisation"))
+    explanatory_string = (f"Based on the *predictions*\n\n{prediction_str}\n\n"
+                          f"-> an *average predicted potential of {avg_potential * 100:+.2f} %/"
+                          f"{env.potential_horizon_days}d*, the agent wants to *{info['Action']}*!")
+    # image_path, not attachment_path/subject -- those were MailChatbot-specific kwargs TelegramChatbot's
+    # send_message doesn't accept (2026-07-29, switch to Telegram-only); the subject line is folded into
+    # the message text instead, since Telegram messages don't have a separate subject field.
+    chatter.send_message(message=f"*TradingBot: New Prediction*\n\n{explanatory_string}",  # include prediction plot
+                         image_path=filemgmt.most_recent_file(PREDICTION_PLOTS, ".png", "Prediction Visualisation"))
 
     if half_execution:
         chatter("Since information about cash and holdings is outdated, I cannot derive the respective trades.")
@@ -916,10 +1190,26 @@ function_schedule = {
 
     update_portfolio: [None, [0, 1, 2, 3, 4], 16, 15],  # update portfolio details to prepare prediction
 
-    fine_tune_predictors: [None, 0, 17, 54],
-    back_test_predictors: [[8, 22], None, 17, 0],
-    parametrize_predictors: [15, None, 17, 0],
-    tell_time: [None, None, [13, 15], [15, 45]],
+    # 10min before update_portfolio -- fills any leverage-bucket gap using YESTERDAY's product_set
+    # (today's update_portfolio hasn't rebuilt it yet), so a freshly-added ISIN still gets picked up
+    # by THAT SAME day's update_portfolio/predict_and_trade scrapes (2026-08-03):
+    ensure_leverage_coverage: [None, [0, 1, 2, 3, 4], 16, 5],
+
+    # Times below are spaced so nothing can collide with predict_and_trade (16:59, runs ~15min).
+    # The scheduler is single-threaded and dispatches one function per tick: while predict_and_trade
+    # blocks, any slot that falls inside its runtime is simply MISSED (check_schedule only fires on an
+    # exact minute match). back_test_predictors and parametrize_predictors were both at 17:00 and were
+    # therefore silently skipped on every day they coincided with a trading day (2026-08-16).
+    fine_tune_predictors: [None, 0, 18, 30],      # Mon, after close + after predict_and_trade
+    back_test_predictors: [[8, 22], None, 19, 0],
+    parametrize_predictors: [15, None, 20, 0],
+    # tell_time disabled (2026-07-29, user request) -- was a periodic "it is X.Y and this is a test"
+    # notification twice daily; function itself is kept (still reachable manually if ever needed), just
+    # no longer scheduled.
+
+    # 1st Saturday of the month, 12:00 -- hours before fine_tune_predictors (Mon 17:54), clear of other
+    # Saturday jobs (PHASE2_IMPLEMENTATION_AGENDA.md §4c):
+    monitor_drift: [[1, 2, 3, 4, 5, 6, 7], 5, 12, 0],
 }
 
 def validate_executions(execute_missed_functions: bool = False, verbose=True):
@@ -958,10 +1248,12 @@ request_map = {
     "describe predictors to include": describe_predictors_to_include,
     "describe intraday status": describe_intraday_status,
     "describe scrape status": describe_scrape_status,
+    "describe drift status": describe_drift_status,
     "do update environment": update_env_from_scrape,
     "do update environment predictors": update_env_predictors,
     "do step environment": predict_and_trade,
     "do update portfolio": update_portfolio,
+    "do ensure leverage coverage": ensure_leverage_coverage,
     # "do finetuning": fine_tune_predictors,  # shadow out computationally expensive steps that are also scheduled
     #"do backtesting": back_test_predictors,
     #"do parametrisation": parametrize_predictors,
@@ -1027,7 +1319,17 @@ def responsive_workflow_process(shared_input_str: multiprocessing.Array, shared_
     while True:
         #### SCHEDULER ####
         execute, func, was_executed = check_schedule(function_schedule, was_executed)
-        if execute: func(); log_execution(func)
+        if execute:
+            # A single scheduled function's unhandled exception used to kill this entire process --
+            # confirmed live 2026-07-29: a KeyError deep in update_portfolio's certificate pricing
+            # propagated all the way up through multiprocessing._bootstrap and terminated
+            # WorkflowProcess outright, silently taking every future scheduled trigger (including that
+            # day's predict_and_trade) down with it, with no supervisor to notice or restart it. One
+            # bad function must never be able to do that again.
+            try:
+                func(); log_execution(func)
+            except Exception as e:
+                chatter(f"Scheduled function {func.__name__!r} raised {e!r} -- skipped, scheduler continues.")
 
         #### CHATBOT ANSWERER ####
         ##### at each iteration, check whether the connected chatbot process needs to read out information:
@@ -1040,9 +1342,17 @@ def responsive_workflow_process(shared_input_str: multiprocessing.Array, shared_
             last_chatbot_input, execute_func, describe_func, output_str = check_request_mapping(request_map, input_str, last_chatbot_input)
 
             # execute request:
-            if describe_func is not None: output = describe_func()
-            elif execute_func is not None: execute_func(); output = 'Done!'; log_execution(execute_func)
-            elif output_str is not None: output = output_str
+            try:
+                if describe_func is not None: output = describe_func()
+                elif execute_func is not None: execute_func(); output = 'Done!'; log_execution(execute_func)
+                elif output_str is not None: output = output_str
+                else: output = 'Done!'
+            except Exception as e:
+                # same reasoning as the scheduler's try/except above (2026-07-29) -- a manually
+                # triggered chatbot command must not be able to kill the whole process either
+                # (found 2026-08-03 while auditing the scheduler loop for an unrelated CPU issue).
+                output = f"Error: {e!r}"
+                chatter(f"Chatbot-triggered command {input_str!r} raised {e!r} -- scheduler continues.")
 
             # write in shared memory (properly encoded to bytes)
             max_length = len(shared_output_str)  # Determine the maximum length
@@ -1055,6 +1365,14 @@ def responsive_workflow_process(shared_input_str: multiprocessing.Array, shared_
             chatbot_input_event.clear()  # clear input event
             with input_lock:
                 shared_input_str.value = b"\x00" * max_length  # clear output str
+
+        # This loop had no sleep at all -- found 2026-08-03 while investigating why a day's scheduled
+        # triggers appeared not to have fired: the process was permanently at ~100% CPU on one core,
+        # spinning through check_schedule()/chatbot_input_event.is_set() as fast as physically possible,
+        # forever (confirmed via a stack sample showing constant sem_trywait/sem_post churn with no
+        # actual business-logic frames). check_schedule only needs minute-level resolution, so a short
+        # sleep costs nothing in responsiveness while eliminating a needlessly pegged CPU core.
+        time.sleep(1)
 
 
 def responsive_chatbot_process(shared_input_str: multiprocessing.Array, shared_output_str: multiprocessing.Array,

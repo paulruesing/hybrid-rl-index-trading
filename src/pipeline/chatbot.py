@@ -380,11 +380,26 @@ class TelegramChatbot:
 
     # auxiliary methods:
     def _send_text(self, text: str) -> bool:
-        """ Send a plain text message via the Telegram Bot API. """
+        """
+        Send a text message via the Telegram Bot API.
+
+        Sent with `parse_mode='Markdown'` (several call sites deliberately use `*bold*`), but retried
+        WITHOUT a parse mode if Telegram rejects the markup -- found 2026-08-04: Telegram answers 400
+        and silently drops any message whose Markdown is unbalanced, and many machine-generated
+        messages here contain bare underscores from identifiers (`below_bound=None`,
+        `consecutive_below`, preset names). A single stray `_` made the message vanish with no
+        delivery and no exception -- which meant drift alerts, whose entire purpose is to warn about
+        silent degradation, could never actually have reached anyone. Guaranteed delivery beats
+        formatting, so fall back to unformatted text.
+        """
         text = text[:self._MAX_TEXT_LENGTH]
         url = self._API_BASE.format(token=self._bot_token, method="sendMessage")
-        data = {"chat_id": self._chat_id, "text": text, "parse_mode": "Markdown"}
-        return self._send_message_backend(url, data=data)
+        base = {"chat_id": self._chat_id, "text": text}
+        if self._send_message_backend(url, data={**base, "parse_mode": "Markdown"}):
+            return True
+        if self.verbose:
+            print("Telegram rejected the Markdown payload -- retrying as plain text.")
+        return self._send_message_backend(url, data=base)
 
     def _send_photo(self, caption: str, image_path: Union[str, Path]) -> bool:
         """ Send an image with an optional caption via the Telegram Bot API. """

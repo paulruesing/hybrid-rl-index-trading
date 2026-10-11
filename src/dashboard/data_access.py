@@ -62,9 +62,16 @@ PREDICTION_PLOTS_DIR = OUTPUT / "prediction_plots"
 DOWNLOADED_PRICES_DIR = DATA / "minutely_price_downloads"
 INTERPOLATED_PRICES_DIR = DATA / "interpolated_prices_dax"
 
-# Tier-2 sources (DASHBOARD_AGENDA.md §1.5/§1.6, §3.2) -- do not exist yet, verified this session.
+# Tier-2 sources (DASHBOARD_AGENDA.md §1.5/§1.6, §3.2). As of 2026-07-27 the producers for all of
+# these now exist in code (PHASE2_IMPLEMENTATION_AGENDA.md §4's monitor_drift/log_live_predictions,
+# and the new predict_and_trade portfolio-snapshot/trade-log hooks) -- the files themselves still
+# won't exist until those hooks actually run in production, which these loaders already handle
+# (LoadResult(ok=False) with a clear message, not a crash).
 PREDICTION_TRACKING_DIR = DATA / "prediction_tracking"
 DRIFT_CHECKS_CSV = PREDICTION_TRACKING_DIR / "drift_checks.csv"
+LIVE_PREDICTIONS_CSV = PREDICTION_TRACKING_DIR / "live_predictions.csv"
+PORTFOLIO_SNAPSHOTS_CSV = PREDICTION_TRACKING_DIR / "portfolio_snapshots.csv"
+TRADE_LOG_CSV = PREDICTION_TRACKING_DIR / "trade_log.csv"
 SCRAPE_TRACKING_DIR = DATA / "scrape_tracking"
 SCRAPE_RUN_LOG_CSV = SCRAPE_TRACKING_DIR / "scrape_run_log.csv"
 
@@ -352,6 +359,169 @@ def load_portfolio_snapshot() -> LoadResult:
         return LoadResult(ok=False, data=pd.DataFrame(), message="Error loading portfolio snapshot.", error=str(e))
 
 
+@st.cache_data(ttl=300)
+def load_leverage_coverage(leverage_categories: tuple = (1.0, 2.0, 3.0, 4.0, 5.0),
+                           include_open_leverage_category: bool = False) -> LoadResult:
+    """
+    Per (direction, leverage bucket) coverage matrix (2026-08-03, user request): does at least one
+    currently tradeable certificate exist for every bucket the agent's action space could produce?
+    Reuses `KOCertificateSet.check_current_leverage_coverage` -- the exact same
+    `get_product_from_leverage_span` matching logic the live trading step itself uses -- against the
+    same "certificate universe as of last scrape" data source as `load_portfolio_snapshot` (read-only,
+    no scraping triggered here; see `workflow.py`'s `ensure_leverage_coverage` for the scheduled job
+    that actually fills a gap).
+
+    Parameters
+    ----------
+    leverage_categories : tuple of float, optional
+        Bucket lower bounds. Defaults to the production config (1,2,3,4,5) -- pass the dashboard's own
+        copy if it ever needs to differ from `RLTradingEnv`'s default.
+    include_open_leverage_category : bool, optional
+        Whether the last bucket is open-ended. Defaults to False (production config).
+    """
+    try:
+        if not SAVED_PORTFOLIOS_DIR.is_dir():
+            return LoadResult(ok=False, data=pd.DataFrame(),
+                              message=f"No data yet: {SAVED_PORTFOLIOS_DIR} does not exist.")
+        try:
+            portfolio_path = filemgmt.most_recent_file(SAVED_PORTFOLIOS_DIR, ".csv", ["Scraped"])
+        except (ValueError, FileNotFoundError):
+            return LoadResult(ok=False, data=pd.DataFrame(),
+                              message=f"No data yet: no 'Scraped Certificate Set' CSV found in {SAVED_PORTFOLIOS_DIR}.")
+        portfolio_path = Path(portfolio_path)
+
+        dm = get_read_only_data_manager()
+        try:
+            underlying_prices = dm.non_etf_env_interp_prices
+        except Exception as e:
+            return LoadResult(ok=False, data=pd.DataFrame(),
+                              message=("Cannot compute underlying price series -- no interpolated DAX price CSV "
+                                       f"found in {INTERPOLATED_PRICES_DIR}."),
+                              error=str(e))
+
+        portfolio = KOCertificateSet.load_from_csv(file_path=str(portfolio_path),
+                                                   underlying_price_series=underlying_prices)
+        coverage = portfolio.check_current_leverage_coverage(
+            date=underlying_prices.index.max(), leverage_categories=list(leverage_categories),
+            include_open_leverage_category=include_open_leverage_category)
+
+        n_missing = int((~coverage['covered']).sum())
+        message = (f"All {len(coverage)} leverage buckets covered." if n_missing == 0
+                  else f"{n_missing} of {len(coverage)} leverage bucket(s) uncovered.")
+        return LoadResult(
+            ok=True, data=coverage, message=message,
+            source_path=portfolio_path, mtime=pd.Timestamp.fromtimestamp(portfolio_path.stat().st_mtime))
+    except Exception as e:
+        return LoadResult(ok=False, data=pd.DataFrame(), message="Error loading leverage coverage.", error=str(e))
+
+
+###################### Production panels (2026-07-27) ######################
+# These three read the new predict_and_trade logging hooks (workflow.py, PHASE2_IMPLEMENTATION_AGENDA.md
+# §4 + the portfolio-snapshot/trade-log additions) -- distinct from load_portfolio_snapshot above, which
+# reads the scraped CERTIFICATE UNIVERSE csv (available products, not current holdings).
+
+@st.cache_data(ttl=60)
+def load_last_prediction() -> LoadResult:
+    """ Most recent row(s) per predictor from live_predictions.csv (the drift-monitoring log). """
+    try:
+        if not LIVE_PREDICTIONS_CSV.exists():
+            return LoadResult(ok=False, data=pd.DataFrame(),
+                              message="No prediction has been logged yet -- predict_and_trade hasn't run "
+                                      "since this logging hook landed (2026-07-27).")
+        df = pd.read_csv(LIVE_PREDICTIONS_CSV, parse_dates=['prediction_timestamp', 'target_timestamp'])
+        if df.empty:
+            return LoadResult(ok=False, data=df, message="live_predictions.csv exists but is empty.")
+        latest_ts = df['prediction_timestamp'].max()
+        latest = df[df['prediction_timestamp'] == latest_ts].sort_values('preset_type')
+        return LoadResult(ok=True, data=latest,
+                          message=f"Latest prediction round: {latest_ts} ({len(latest)} predictor(s)).",
+                          source_path=LIVE_PREDICTIONS_CSV,
+                          mtime=pd.Timestamp.fromtimestamp(LIVE_PREDICTIONS_CSV.stat().st_mtime))
+    except Exception as e:
+        return LoadResult(ok=False, data=pd.DataFrame(), message="Error loading last prediction.", error=str(e))
+
+
+@st.cache_data(ttl=60)
+def load_prediction_history(predictor_name: Optional[str] = None) -> LoadResult:
+    """
+    Full prediction history (not just the latest round) from live_predictions.csv, for the
+    recent-vs-previous-predictions chart (2026-07-28 addition). Unlike `load_last_prediction`, this
+    keeps every historical row so the dashboard can plot predicted-vs-actual over time, not just the
+    most recent round.
+
+    Parameters
+    ----------
+    predictor_name : str, optional
+        If given, filter to this predictor only. If None, return all predictors' rows (e.g. to
+        populate a predictor-picker widget with the set of names actually logged).
+    """
+    try:
+        if not LIVE_PREDICTIONS_CSV.exists():
+            return LoadResult(ok=False, data=pd.DataFrame(),
+                              message="No prediction has been logged yet -- predict_and_trade hasn't run "
+                                      "since this logging hook landed (2026-07-27).")
+        df = pd.read_csv(LIVE_PREDICTIONS_CSV, parse_dates=['prediction_timestamp', 'target_timestamp'])
+        if df.empty:
+            return LoadResult(ok=False, data=df, message="live_predictions.csv exists but is empty.")
+        if predictor_name is not None:
+            df = df[df['predictor_name'] == predictor_name]
+            if df.empty:
+                return LoadResult(ok=False, data=df,
+                                  message=f"No logged predictions for predictor {predictor_name!r}.")
+        df = df.sort_values('prediction_timestamp')
+        return LoadResult(ok=True, data=df, message=f"Loaded {len(df)} historical prediction row(s).",
+                          source_path=LIVE_PREDICTIONS_CSV,
+                          mtime=pd.Timestamp.fromtimestamp(LIVE_PREDICTIONS_CSV.stat().st_mtime))
+    except Exception as e:
+        return LoadResult(ok=False, data=pd.DataFrame(), message="Error loading prediction history.", error=str(e))
+
+
+@st.cache_data(ttl=60)
+def load_open_positions() -> LoadResult:
+    """ Most recent real (scraped, not simulated) portfolio snapshot from portfolio_snapshots.csv. """
+    try:
+        if not PORTFOLIO_SNAPSHOTS_CSV.exists():
+            return LoadResult(ok=False, data=pd.DataFrame(),
+                              message="No portfolio snapshot logged yet -- predict_and_trade hasn't run "
+                                      "since this logging hook landed (2026-07-27).")
+        df = pd.read_csv(PORTFOLIO_SNAPSHOTS_CSV, parse_dates=['snapshot_timestamp'])
+        if df.empty:
+            return LoadResult(ok=False, data=df, message="portfolio_snapshots.csv exists but is empty.")
+        latest = df.iloc[-1]
+        holdings = json.loads(latest['holdings_json']) if latest['holdings_json'] else {}
+        holdings_df = pd.DataFrame(
+            [{'isin': isin, 'shares': shares} for isin, shares in holdings.items()]
+        ) if holdings else pd.DataFrame(columns=['isin', 'shares'])
+        return LoadResult(
+            ok=True, data={'timestamp': latest['snapshot_timestamp'], 'cash': latest['cash'],
+                          'value': latest['value'], 'holdings': holdings_df},
+            message=f"As of {latest['snapshot_timestamp']}: cash={latest['cash']:.2f}, value={latest['value']:.2f}, "
+                   f"{len(holdings_df)} open position(s).",
+            source_path=PORTFOLIO_SNAPSHOTS_CSV,
+            mtime=pd.Timestamp.fromtimestamp(PORTFOLIO_SNAPSHOTS_CSV.stat().st_mtime))
+    except Exception as e:
+        return LoadResult(ok=False, data=pd.DataFrame(), message="Error loading open positions.", error=str(e))
+
+
+@st.cache_data(ttl=60)
+def load_last_trades(n_last: int = 20) -> LoadResult:
+    """ Most recent trade recommendations from trade_log.csv. """
+    try:
+        if not TRADE_LOG_CSV.exists():
+            return LoadResult(ok=False, data=pd.DataFrame(),
+                              message="No trade has been logged yet -- predict_and_trade hasn't recommended "
+                                      "a trade since this logging hook landed (2026-07-27).")
+        df = pd.read_csv(TRADE_LOG_CSV, parse_dates=['recommendation_timestamp'])
+        if df.empty:
+            return LoadResult(ok=False, data=df, message="trade_log.csv exists but is empty.")
+        recent = df.sort_values('recommendation_timestamp', ascending=False).head(n_last)
+        return LoadResult(ok=True, data=recent, message=f"Loaded {len(recent)} of {len(df)} logged trade(s).",
+                          source_path=TRADE_LOG_CSV,
+                          mtime=pd.Timestamp.fromtimestamp(TRADE_LOG_CSV.stat().st_mtime))
+    except Exception as e:
+        return LoadResult(ok=False, data=pd.DataFrame(), message="Error loading last trades.", error=str(e))
+
+
 ###################### 4. Prediction plot gallery ######################
 @st.cache_data(ttl=60)
 def list_prediction_plots(n: int = 24) -> LoadResult:
@@ -449,18 +619,23 @@ def load_drift_status() -> LoadResult:
     """
     Drift-monitoring data source (DASHBOARD_AGENDA.md §1.5, §3.2.6).
 
-    Genuinely does not exist yet: ``PHASE2_IMPLEMENTATION_AGENDA.md`` item 2.3 designs
-    ``data/prediction_tracking/drift_checks.csv`` but it hasn't landed in code (verified this
-    session via grep, see agenda §1.5). Once it exists, this function starts returning real data
-    with no page-side changes needed -- the page already renders whatever this returns.
+    `PHASE2_IMPLEMENTATION_AGENDA.md` §4's `monitor_drift`/`log_live_predictions`/`evaluate_drift`
+    landed in code 2026-07-27 (`FINDINGS_LEDGER.md` #31) -- this is no longer blocked on
+    implementation. It's still blocked on two live-data prerequisites no amount of code can skip:
+    (1) a walk-forward baseline must actually be generated and saved via `save_walk_forward_baseline`
+    (as of 2026-07-28, `data/walk_forward_baselines/` does not exist -- never called against real data
+    yet); (2) `predict_and_trade` needs to run in production for a while to accumulate resolved live
+    predictions (`evaluate_drift`'s own `min_n_resolved=15` gate). Once both exist, this function
+    starts returning real data with no page-side changes needed.
     """
     try:
         if not DRIFT_CHECKS_CSV.exists():
             return LoadResult(
                 ok=False, data=pd.DataFrame(),
-                message=("Not implemented yet -- see DASHBOARD_AGENDA.md §3.2.6 / "
-                         "PHASE2_IMPLEMENTATION_AGENDA.md §4. Blocked on that agenda's "
-                         f"`monitor_drift`/`log_live_predictions` landing and producing {DRIFT_CHECKS_CSV}."))
+                message=("Implemented in code (see FINDINGS_LEDGER.md #31), but no live data yet -- "
+                         "needs a saved walk-forward baseline (`save_walk_forward_baseline`, not yet "
+                         "run) and several weeks of live `predict_and_trade` runs to accumulate "
+                         f"resolved predictions before `monitor_drift` produces {DRIFT_CHECKS_CSV}."))
         df = pd.read_csv(DRIFT_CHECKS_CSV)
         return LoadResult(ok=True, data=df, message=f"Loaded {len(df)} drift-check row(s) from {DRIFT_CHECKS_CSV.name}.",
                           source_path=DRIFT_CHECKS_CSV, mtime=pd.Timestamp.fromtimestamp(DRIFT_CHECKS_CSV.stat().st_mtime))

@@ -1164,7 +1164,11 @@ def premium_for_leverage(curve: pd.DataFrame, L: float) -> float:
     for _, row in populated.iterrows():
         if L in row['leverage_bucket']:
             return float(row['median_rel_premium'])
-    mids = populated['leverage_bucket'].apply(lambda iv: iv.mid)
+    # fallback for L outside every bucket (e.g. exactly at the leftmost bucket's open boundary, such as
+    # L=1.0 against a (1,2] bucket -- found 2026-07-27): .apply on a Categorical-dtype column can return
+    # a Series that still carries categorical dtype, which breaks float subtraction below. Force a plain
+    # float array first.
+    mids = pd.Series([float(iv.mid) for iv in populated['leverage_bucket']], index=populated.index)
     nearest = (mids - L).abs().idxmin()
     return float(populated.loc[nearest, 'median_rel_premium'])
 
@@ -1410,3 +1414,268 @@ def transaction_cost_report(fold_results_per_preset: dict, **kwargs) -> pd.DataF
     with pd.option_context('display.max_rows', None, 'display.width', 160):
         print(report.to_string(index=False))
     return report
+
+
+# ============================================================================================
+# Stage E -- live drift monitoring (PHASE2_IMPLEMENTATION_AGENDA.md item 2.3, §4). Logic lives here;
+# workflow.py's monitor_drift() is a thin wrapper supplying live objects (data_manager, chatter). This
+# split mirrors Stage C/D above: evaluation.py stays import-light and independently testable, workflow.py
+# owns scheduling/side-effects only. 2026-07-27: this is the piece that was designed but never built --
+# `DASHBOARD_AGENDA.md`'s drift-status page and `data/prediction_tracking/drift_checks.csv` have been
+# waiting on it.
+# ============================================================================================
+
+def save_walk_forward_baseline(results_per_preset: dict, directory: Path, procedure_label: str) -> Path:
+    """
+    Persist walk-forward fold aggregates (one `aggregate_folds()` dict per preset) as the baseline
+    `monitor_drift` compares live metrics against.
+
+    Parameters
+    ----------
+    results_per_preset : dict
+        `{preset_type: aggregate_folds(fold_results)}` -- as produced by a `walk_forward_validate` +
+        `aggregate_folds` pass over the presets currently in production.
+    directory : Path
+        Directory to write into (`workflow.py`'s `WALK_FORWARD_BASELINES`); created if missing.
+    procedure_label : str
+        e.g. `'fresh'` or `'two_stage_recency'` -- records which training procedure produced the
+        checkpoints these bounds describe. `monitor_drift` refuses to compare against a baseline whose
+        procedure differs from current production (§1d) -- prevents a stale-procedure comparison.
+
+    Returns
+    -------
+    Path
+        The written file's path.
+    """
+    import src.utils.file_management as filemgmt
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    payload = {'created': pd.Timestamp.now().isoformat(), 'procedure': procedure_label,
+              'presets': results_per_preset}
+    file_path = directory / filemgmt.file_title('Walk-Forward Baseline', dtype_suffix='.json')
+    with open(file_path, 'w') as f:
+        json.dump(payload, f, indent=2, default=str)
+    return file_path
+
+
+def load_latest_baseline(directory: Path) -> dict:
+    """
+    Load the most recently-written walk-forward baseline JSON from `directory`.
+
+    Returns
+    -------
+    dict or None
+        `{'created': ..., 'procedure': ..., 'presets': {...}}`, or `None` if `directory` doesn't exist
+        or has no baseline file yet (the explicitly-required "no baseline" edge case, §4d) -- callers
+        must not treat this as an error.
+    """
+    import src.utils.file_management as filemgmt
+    directory = Path(directory)
+    try:
+        file_path = filemgmt.most_recent_file(directory, suffix_to_consider='.json')
+    except (ValueError, FileNotFoundError):
+        return None
+    with open(file_path) as f:
+        return json.load(f)
+
+
+_PREDICTION_LOG_COLUMNS = ('prediction_timestamp', 'predictor_name', 'preset_type', 'architecture',
+                          'reference_price', 'predicted_price', 'predicted_ratio', 'target_timestamp',
+                          'resolved', 'actual_price', 'actual_ratio', 'hit', 'sq_error_scaled')
+
+
+def log_live_predictions(pred_price_dict: dict, predictor_instances: list, tracking_file: Path) -> int:
+    """
+    Append one row per predictor to the live-prediction log (§4a), for later resolution by
+    `resolve_live_predictions`.
+
+    Parameters
+    ----------
+    pred_price_dict : dict
+        `{predictor.name: (predictor_input, predicted_price_series)}` -- `RLTradingEnv.
+        compute_predicted_prices()`'s own return shape. A predictor whose rolling window couldn't be
+        filled that day is already absent from this dict (compute_predicted_prices skips it) and is
+        silently skipped here too, matching that upstream behaviour.
+    predictor_instances : list
+        The env's predictor instances, for `.name`/`.preset_type`/architecture attribution.
+    tracking_file : Path
+        `data/prediction_tracking/live_predictions.csv` in production. Created (with header) on first
+        write.
+
+    Returns
+    -------
+    int
+        Number of NEW rows written (0 if every predictor's row for this timestamp was already logged --
+        idempotent on `(prediction_timestamp, predictor_name)`, since `predict_and_trade` is also
+        invocable via chatbot and must not double-log).
+    """
+    tracking_file = Path(tracking_file)
+    tracking_file.parent.mkdir(parents=True, exist_ok=True)
+
+    existing_keys = set()
+    if tracking_file.exists():
+        # parse_dates, then .apply(str) element-wise (NOT .astype(str)) -- to_csv drops the
+        # time-of-day component for midnight timestamps, and critically, Series.astype(str) on a
+        # datetime64 column uses its own vectorised formatter that ALSO drops a redundant all-midnight
+        # time component, while str() on an individual fresh Timestamp scalar always includes it. Using
+        # astype(str) here would keep silently defeating the dedupe key even after parse_dates.
+        existing = pd.read_csv(tracking_file, usecols=['prediction_timestamp', 'predictor_name'],
+                               parse_dates=['prediction_timestamp'])
+        existing_keys = set(zip(existing['prediction_timestamp'].apply(str), existing['predictor_name']))
+
+    new_rows = []
+    for predictor in predictor_instances:
+        if predictor.name not in pred_price_dict:
+            continue  # rolling window not fillable yet for this predictor today
+        predictor_input, predicted_series = pred_price_dict[predictor.name]
+        prediction_timestamp = predictor_input.index.max()
+        key = (str(prediction_timestamp), predictor.name)
+        if key in existing_keys:
+            continue
+        reference_price = float(predictor_input.iloc[-1])
+        predicted_price = float(predicted_series.iloc[-1])
+        new_rows.append({
+            'prediction_timestamp': prediction_timestamp, 'predictor_name': predictor.name,
+            'preset_type': predictor.preset_type, 'architecture': type(predictor).__name__,
+            'reference_price': reference_price, 'predicted_price': predicted_price,
+            'predicted_ratio': predicted_price / reference_price,
+            'target_timestamp': predicted_series.index.max(),
+            'resolved': False, 'actual_price': np.nan, 'actual_ratio': np.nan,
+            'hit': np.nan, 'sq_error_scaled': np.nan,
+        })
+
+    if not new_rows:
+        return 0
+    new_df = pd.DataFrame(new_rows, columns=_PREDICTION_LOG_COLUMNS)
+    new_df.to_csv(tracking_file, mode='a', header=not tracking_file.exists(), index=False)
+    return len(new_rows)
+
+
+def resolve_live_predictions(tracking_file: Path, price_resolver) -> int:
+    """
+    Resolve every unresolved logged prediction whose `target_timestamp` has passed (§4b step 1),
+    rewriting `tracking_file` in place.
+
+    Parameters
+    ----------
+    tracking_file : Path
+        The log `log_live_predictions` writes to.
+    price_resolver : callable
+        `price_resolver(preset_category: str, target_timestamp) -> float or None`. Must return the
+        actual (interpolated) price at/near `target_timestamp` for that category's series (e.g. via
+        `series.asof(target_timestamp)`), or `None` if no acceptably-close match exists (a staleness
+        guard -- e.g. reject a match more than one sampling interval away) so the row is left unresolved
+        and retried next check, rather than resolved against a stale or missing value. Kept as an
+        injected callable (not a `data_manager` import) to keep this module import-light and testable
+        without a live data manager.
+
+    Returns
+    -------
+    int
+        Number of rows newly resolved this call.
+    """
+    tracking_file = Path(tracking_file)
+    if not tracking_file.exists():
+        return 0
+    df = pd.read_csv(tracking_file, parse_dates=['prediction_timestamp', 'target_timestamp'])
+    # explicit object dtype for the columns resolution writes into -- 'resolved'/'hit' start as bool
+    # False mixed with NaN (object/float64 depending on how pandas inferred the freshly-read column),
+    # and later assigning a Python bool into that column raises a FutureWarning (silent downcast) on
+    # current pandas and will be a hard error in a future version.
+    for col in ('resolved', 'actual_price', 'actual_ratio', 'hit', 'sq_error_scaled'):
+        df[col] = df[col].astype(object)
+    now = pd.Timestamp.now()
+    n_resolved = 0
+    for idx, row in df.iterrows():
+        if bool(row['resolved']):
+            continue
+        if row['target_timestamp'] > now:
+            continue
+        preset_category = str(row['preset_type'])[0]
+        actual_price = price_resolver(preset_category, row['target_timestamp'])
+        if actual_price is None or not np.isfinite(actual_price):
+            continue  # leave unresolved, retry next check (staleness guard / gap in the series)
+        actual_ratio = actual_price / row['reference_price']
+        hit = bool(np.sign(row['predicted_ratio'] - 1.0) == np.sign(actual_ratio - 1.0))
+        sq_error_scaled = float(((row['predicted_ratio'] - actual_ratio) * 100) ** 2)
+        df.loc[idx, ['resolved', 'actual_price', 'actual_ratio', 'hit', 'sq_error_scaled']] = \
+            [True, actual_price, actual_ratio, hit, sq_error_scaled]
+        n_resolved += 1
+    if n_resolved:
+        df.to_csv(tracking_file, index=False)
+    return n_resolved
+
+
+def compute_live_drift_metrics(tracking_file: Path, as_of: pd.Timestamp = None, window_days: int = 30) -> dict:
+    """
+    Rolling live hit-rate/MSE per preset over resolved predictions in the trailing `window_days` (§4b
+    step 2), keyed by `preset_type`.
+
+    Returns
+    -------
+    dict
+        `{preset_type: {'live_hit_rate': float, 'live_mse': float, 'n_resolved': int}}`. A preset absent
+        from the log entirely is simply absent from this dict -- callers treat that like thin data.
+    """
+    tracking_file = Path(tracking_file)
+    if not tracking_file.exists():
+        return {}
+    df = pd.read_csv(tracking_file, parse_dates=['prediction_timestamp', 'target_timestamp'])
+    as_of = pd.Timestamp.now() if as_of is None else as_of
+    window_start = as_of - pd.Timedelta(days=window_days)
+    resolved = df[df['resolved'].astype(bool)
+                 & (df['target_timestamp'] > window_start) & (df['target_timestamp'] <= as_of)]
+
+    out = {}
+    for preset_type, group in resolved.groupby('preset_type'):
+        out[preset_type] = {
+            'live_hit_rate': float(group['hit'].mean()),
+            'live_mse': float(group['sq_error_scaled'].mean()),
+            'n_resolved': int(len(group)),
+        }
+    return out
+
+
+def evaluate_drift(live_hit_rate: float, n_resolved: int, baseline_entry: dict, prev_consecutive: int,
+                   min_n_resolved: int = 15) -> dict:
+    """
+    Pure decision function (§4b step 3-4, unit-testable without any files) -- the trigger table this
+    docstring's own verification requirement pins: below->below => alert on the 2nd; below->ok => reset;
+    no-baseline => never alerts; thin data => `below_bound=None`, `consecutive_below` carried forward
+    unchanged (neither confirmed-fine nor confirmed-drifting).
+
+    Parameters
+    ----------
+    live_hit_rate : float
+        This preset's rolling live hit rate (`compute_live_drift_metrics`'s `'live_hit_rate'`). Ignored
+        if `baseline_entry` is `None` or `n_resolved < min_n_resolved`.
+    n_resolved : int
+        Resolved-prediction count backing `live_hit_rate`.
+    baseline_entry : dict or None
+        `baseline['presets'][preset_type]` (an `aggregate_folds()` dict, needs `hit_rate_mean`/
+        `hit_rate_std`) -- or `None` if no baseline exists yet, the preset is absent from it, or its
+        `procedure` doesn't match current production (the caller resolves all three cases to `None`
+        before calling this, per §4d: a stale-procedure comparison is worse than none).
+    prev_consecutive : int
+        This preset's `consecutive_below` from the previous check (0 if none / first-ever check).
+    min_n_resolved : int, default 15
+        Below this many resolved predictions, skip the bound comparison entirely (§4d thin-data case).
+
+    Returns
+    -------
+    dict
+        `{'below_bound': bool or None, 'consecutive_below': int, 'alert': bool,
+        'baseline_mean': float or None, 'baseline_std': float or None}`.
+    """
+    if baseline_entry is None:
+        return {'below_bound': False, 'consecutive_below': 0, 'alert': False,
+               'baseline_mean': None, 'baseline_std': None}
+    baseline_mean = float(baseline_entry['hit_rate_mean'])
+    baseline_std = float(baseline_entry['hit_rate_std'])
+    if n_resolved < min_n_resolved:
+        return {'below_bound': None, 'consecutive_below': prev_consecutive, 'alert': False,
+               'baseline_mean': baseline_mean, 'baseline_std': baseline_std}
+    below = bool(live_hit_rate < (baseline_mean - baseline_std))
+    consecutive = (prev_consecutive + 1) if below else 0
+    return {'below_bound': below, 'consecutive_below': consecutive, 'alert': consecutive >= 2,
+           'baseline_mean': baseline_mean, 'baseline_std': baseline_std}
