@@ -1,0 +1,38 @@
+=== as-of daily close c/d gate, run 2026-10-24 18:11:38 ===
+daily cache: 1987-12-30 -> 2026-10-23 9817 rows; missing trading days: 0
+
+[c_price] rows 9816  1988-01-04 16:00:00 -> 2026-10-23 16:00:00
+PASS — no issues
+
+[d_price] rows 2026  1988-01-01 16:00:00 -> 2026-10-23 16:00:00
+PASS — no issues
+
+[c_volume] rows 6851  1999-11-02 16:00:00 -> 2026-10-23 16:00:00
+PASS — no issues
+
+[d_volume] rows 1408  1999-11-05 16:00:00 -> 2026-10-23 16:00:00
+PASS — no issues
+
+--- fidelity vs old interpolated-16:00 definition (overlap 2012+) ---
+c [QualityIssue(check='fidelity', severity='fail', message='return correlation with old c is 0.8760 (< 0.97); tracking error 50.4% of reference vol — this series is not a faithful stand-in')]
+d [QualityIssue(check='fidelity', severity='warn', message='only 0 overlapping points with old d; not comparable')]
+
+--- manufactured-data gate ---
+c price: rows built from a settled close on the previous session: 9816 | interpolated: 0 | holiday rows: 0 (old grid: 107 interpolated holiday rows incl. look-ahead)
+d price: 2026 weekly points, 76 (3.8%) fall on a non-session date and carry the latest settled close (as-of, no interpolation, no look-ahead)
+volume: first real print 1999-11-01; 13 zero prints after it (0.19%), forward-filled, longest run 3 sessions
+zero-volume dates after first print by year: {2018: 9, 2024: 4}
+volume level: median 88,264,600; by era median: {1995: 35207000, 2000: 75204000, 2005: 121892000, 2010: 113837000, 2015: 89405000, 2020: 67170000, 2025: 57339000}
+log-volume rolling-z |z|>4: 23 of 6790  (max 10.1 on 2024-03-04)
+price |daily ret|>8%: {'1989-10-16': -0.1409, '1991-08-19': -0.0963, '2001-09-11': -0.0887, '2008-10-13': 0.108, '2008-10-28': 0.1069, '2008-11-24': 0.0984, '2020-03-09': -0.0828, '2020-03-12': -0.1305, '2020-03-24': 0.1041}
+
+--- capacity (LSTM 3x64) ---
+c1: samples old 3,721 -> new 9,799; params 83,907; params/sample 23 -> 9 [QualityIssue(check='capacity', severity='fail', message='9,799 samples for 83,907 parameters (9 params/sample) — severely overparameterised')]
+c2: samples old 3,694 -> new 9,772; params 84,037; params/sample 23 -> 9 [QualityIssue(check='capacity', severity='fail', message='9,772 samples for 84,037 parameters (9 params/sample) — severely overparameterised')]
+d1: samples old 731 -> new 1,391 (with volume, 1999-11+; 2,009 price-only); params 84,098; params/sample 115 -> 60 [QualityIssue(check='capacity', severity='fail', message='1,391 samples for 84,098 parameters (60 params/sample) — severely overparameterised')]
+d2: samples old 722 -> new 1,382 (with volume, 1999-11+; 2,000 price-only); params 84,163; params/sample 117 -> 61 [QualityIssue(check='capacity', severity='fail', message='1,382 samples for 84,163 parameters (61 params/sample) — severely overparameterised')]
+d3: samples old 695 -> new 1,355 (with volume, 1999-11+; 1,973 price-only); params 84,358; params/sample 121 -> 62 [QualityIssue(check='capacity', severity='fail', message='1,355 samples for 84,358 parameters (62 params/sample) — severely overparameterised')]
+
+--- after truncated-print rule (<5% of trailing 20d median -> missing, ffilled) ---
+log-volume rolling-z |z|>4: 21 of 6803; max |z| 6.7 on 2001-06-15 (low side min z -6.6)
+d_volume rows 1408 NaN 0

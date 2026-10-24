@@ -222,6 +222,18 @@ class StockPriceDataManager:
                                                              # dual-WRITE happens regardless; this switches only
                                                              # the READ path, and always falls back to CSV on any
                                                              # problem (see _read_interp_series).
+                 intraday_primary_source: Literal['dukascopy', 'yfinance'] = 'dukascopy',
+                                                             # NEW (2026-10-24); live hourly feed tried
+                                                             # first, the other is the fallback. See
+                                                             # download_new_intraday_data.
+                 daily_download_dir: Path = None,            # NEW (2026-10-24); yfinance daily history
+                                                             # cache (1987+). None disables it.
+                 daily_ticker: str = '^GDAXI',
+                 cd_price_definition: Literal['interpolated_intraday', 'asof_daily_close'] = 'interpolated_intraday',
+                                                             # NEW (2026-10-24); what c/d series mean.
+                                                             # 'asof_daily_close' needs daily_download_dir
+                                                             # and switches price AND volume together.
+                                                             # See build_asof_daily_series.
                  ):
         self.use_sql_price_store = use_sql_price_store
         self.price_source = price_source
@@ -248,6 +260,17 @@ class StockPriceDataManager:
         self.intraday_download_dir = intraday_download_dir
         self.intraday_ticker = intraday_ticker
         self.intraday_duration_days = intraday_duration_days
+        if intraday_primary_source not in ('dukascopy', 'yfinance'):
+            raise ValueError(f"intraday_primary_source must be 'dukascopy' or 'yfinance', got {intraday_primary_source!r}")
+        self.intraday_primary_source = intraday_primary_source
+
+        self.daily_download_dir = daily_download_dir
+        self.daily_ticker = daily_ticker
+        if cd_price_definition not in ('interpolated_intraday', 'asof_daily_close'):
+            raise ValueError(f"Invalid cd_price_definition {cd_price_definition!r}")
+        if cd_price_definition == 'asof_daily_close' and daily_download_dir is None:
+            raise ValueError("cd_price_definition='asof_daily_close' requires daily_download_dir.")
+        self.cd_price_definition = cd_price_definition
 
         # placeholders for properties:
         self._non_etf_price_factor = None
@@ -257,6 +280,8 @@ class StockPriceDataManager:
 
         # read by workflow.py's log_intraday_download_result() after each update() call (agenda §6.2/§6.3):
         self._last_intraday_update_result = None
+        self._last_intraday_source = None      # 'dukascopy' / 'yfinance' -- which feed actually delivered
+        self._last_daily_update_result = None
 
     #### Amenable Properties ####
     @property
@@ -355,12 +380,22 @@ class StockPriceDataManager:
 
     @property
     def c_interp_prices(self) -> pd.Series:
-        """ Interpolated prices sampled at c-predictor-type sampling rate. """
+        """
+        Prices at c-predictor-type sampling rate. Under cd_price_definition='asof_daily_close': one row
+        per session at 16:00 holding the previous settled close (see build_asof_daily_series).
+        """
+        if self.cd_price_definition == 'asof_daily_close':
+            return self._asof_cd_series('c', 'price')
         return self._read_interp_series(self.c_sampling_rate_str, self.price_column)
 
     @property
     def d_interp_prices(self) -> pd.Series:
-        """ Interpolated prices sampled at d-predictor-type sampling rate. """
+        """
+        Prices at d-predictor-type sampling rate. Under cd_price_definition='asof_daily_close': a weekly
+        as-of grid ending at the latest daily row (see build_asof_weekly_series).
+        """
+        if self.cd_price_definition == 'asof_daily_close':
+            return self._asof_cd_series('d', 'price')
         return self._read_interp_series(self.d_sampling_rate_str, self.price_column)
 
     ## volume frames (interpolated daily-sum volume; see downloaded_volume + agenda §2.3):
@@ -371,12 +406,20 @@ class StockPriceDataManager:
 
     @property
     def c_interp_volume(self) -> pd.Series:
-        """ Interpolated daily-sum volume at c-predictor-type sampling rate. """
+        """ Daily-sum volume at c-predictor-type sampling rate (as-of daily volume under 'asof_daily_close'). """
+        if self.cd_price_definition == 'asof_daily_close':
+            return self._asof_cd_series('c', 'volume')
         return self._read_interp_series(self.c_sampling_rate_str, 'volume', series_type='volume')
 
     @property
     def d_interp_volume(self) -> pd.Series:
-        """ Interpolated daily-sum volume at d-predictor-type sampling rate. """
+        """
+        Daily-sum volume at d-predictor-type sampling rate. Under 'asof_daily_close' this is yfinance
+        daily exchange volume (from 2000), NOT the hourly archive's: yfinance hourly ^GDAXI reports 0
+        volume, so the archive-derived series has been all-zero since ~2026-08-06.
+        """
+        if self.cd_price_definition == 'asof_daily_close':
+            return self._asof_cd_series('d', 'volume')
         return self._read_interp_series(self.d_sampling_rate_str, 'volume', series_type='volume')
 
     ## Phase 3.1: real yfinance intraday archive (b-category training data source, see
@@ -425,42 +468,36 @@ class StockPriceDataManager:
         # at day one of real history" -- unlike download_dir, nobody pre-seeds this directory):
         self.intraday_download_dir.mkdir(parents=True, exist_ok=True)
 
-        new_frame = get_data_from_yahoo(ticker=self.intraday_ticker, duration_days=self.intraday_duration_days,
-                                        sampling_rate_minutes=60, sampling_rate_days=None,   # NOT the default (1)!
-                                        verbose=False, m_avg_days=None,                       # avoid unattended plot() / dead MA cols
-                                        price_column='Close')
-
-        # yfinance swallows rate-limit errors and returns an EMPTY frame instead of raising (found
-        # 2026-10-11: yfinance 0.2.54 was rate-limited from 2026-08-24 on, every refresh still logged
-        # 'success', and the archive silently froze at 2026-08-21 while live trading continued on it).
-        # Raise so the caller's failure counter/alerting actually sees it:
-        if len(new_frame) == 0:
-            raise RuntimeError(f"yfinance returned no intraday rows for {self.intraday_ticker} "
-                               f"(likely rate-limited) -- archive NOT refreshed.")
-
-        # the installed yfinance version returns MultiIndex columns (('Datetime', ''), ('Close',
-        # '<ticker>'), ...) even for a single-ticker request; get_data_from_yahoo is untouched (out of
-        # scope), so flatten defensively here, at this method's own boundary, before relying on plain
-        # column labels below:
-        if isinstance(new_frame.columns, pd.MultiIndex):
-            new_frame.columns = new_frame.columns.get_level_values(0)
-
-        new_frame['Datetime'] = pd.to_datetime(new_frame['Datetime'])
-        # yfinance intraday timestamps are tz-aware (exchange-local or UTC depending on version); the
-        # rest of this codebase is uniformly tz-naive (downloaded_price_frame, interpolated files) --
-        # normalise here, once, at the archive boundary, rather than leaking tz-awareness downstream:
-        if new_frame['Datetime'].dt.tz is not None:
-            new_frame['Datetime'] = new_frame['Datetime'].dt.tz_convert('Europe/Berlin').dt.tz_localize(None)
-        new_frame = new_frame.set_index('Datetime')
-
         try:
             existing = pd.read_csv(
                 filemgmt.most_recent_file(self.intraday_download_dir, ".csv", [self.intraday_ticker]))
             existing['Datetime'] = pd.to_datetime(existing['Datetime'])
             existing = existing.set_index('Datetime')
-            combined = pd.concat([existing, new_frame]).sort_index()
         except ValueError:   # most_recent_file raises ValueError if no matching file exists yet
-            combined = new_frame
+            existing = None
+
+        # Source order (2026-10-24): Dukascopy first, yfinance as fallback. Dukascopy is the feed the
+        # archive's 2012+ history came from (#57); yfinance was the sole live source and froze
+        # silently for 6 weeks (#62). Each fetcher raises on an empty result, so a dead primary falls
+        # through to the fallback instead of re-saving an unchanged archive as 'success'.
+        fetchers = {'dukascopy': self._fetch_intraday_dukascopy, 'yfinance': self._fetch_intraday_yfinance}
+        order = [self.intraday_primary_source] + [s for s in fetchers if s != self.intraday_primary_source]
+        errors, new_frame = [], None
+        for source in order:
+            try:
+                new_frame = fetchers[source](existing)
+                self._last_intraday_source = source
+                break
+            except Exception as e:
+                print(f"WARNING: intraday fetch from {source} failed: {e!r}")
+                errors.append(f"{source}: {e!r}")
+        if new_frame is None:
+            self._last_intraday_source = None
+            raise RuntimeError("all intraday sources failed -- archive NOT refreshed. " + " | ".join(errors))
+
+        # kind="stable" is required: keep="last" below must mean "the NEWER fetch", and the default
+        # quicksort scrambles duplicate order (found 2026-10-24: 47% of re-fetched bars kept the stale copy).
+        combined = new_frame if existing is None else pd.concat([existing, new_frame]).sort_index(kind="stable")
 
         # dedupe keep='last' (opposite of downloaded_prices' keep='first') -- deliberate: yfinance may
         # revise the most recent, possibly-still-forming hourly bar between two runs, so the NEWER
@@ -475,6 +512,142 @@ class StockPriceDataManager:
                                                 f"{combined.index.max().strftime('%Y-%m-%d')}",
                                          dtype_suffix=".csv")
         combined.reset_index().to_csv(self.intraday_download_dir / save_title, index=False)
+
+    def _fetch_intraday_dukascopy(self, existing: pd.DataFrame = None) -> pd.DataFrame:
+        """
+        Dukascopy window for the archive refresh, indexed by Datetime. It starts 3 days before the
+        archive's last bar, so a multi-week outage is back-filled in one call; the cap is 2 years.
+        """
+        now = datetime.now()
+        start = now - pd.Timedelta(days=self.intraday_duration_days)
+        if existing is not None and len(existing):
+            start = min(start, existing.index.max().to_pydatetime() - pd.Timedelta(days=3))
+        start = max(start, now - pd.Timedelta(days=730))
+        frame = get_data_from_dukascopy(start, now)
+        if len(frame) == 0:
+            raise RuntimeError("Dukascopy returned no hourly rows for E_DAAX.")
+        return frame.set_index('Datetime')
+
+    def _fetch_intraday_yfinance(self, existing: pd.DataFrame = None) -> pd.DataFrame:
+        """ yfinance rolling window (intraday_duration_days) for the archive refresh, indexed by Datetime. """
+        new_frame = get_data_from_yahoo(ticker=self.intraday_ticker, duration_days=self.intraday_duration_days,
+                                        sampling_rate_minutes=60, sampling_rate_days=None,   # NOT the default (1)!
+                                        verbose=False, m_avg_days=None,                       # avoid unattended plot() / dead MA cols
+                                        price_column='Close')
+
+        # yfinance swallows rate-limit errors and returns an EMPTY frame instead of raising (found
+        # 2026-10-11: yfinance 0.2.54 was rate-limited from 2026-08-24 on, every refresh still logged
+        # 'success', and the archive silently froze at 2026-08-21 while live trading continued on it).
+        # Raise so the caller's failure counter/alerting actually sees it:
+        if len(new_frame) == 0:
+            raise RuntimeError(f"yfinance returned no intraday rows for {self.intraday_ticker} "
+                               f"(likely rate-limited) -- archive NOT refreshed.")
+
+        # the installed yfinance version returns MultiIndex columns (('Datetime', ''), ('Close',
+        # '<ticker>'), ...) even for a single-ticker request; flatten defensively here before relying
+        # on plain column labels below:
+        if isinstance(new_frame.columns, pd.MultiIndex):
+            new_frame.columns = new_frame.columns.get_level_values(0)
+
+        new_frame['Datetime'] = pd.to_datetime(new_frame['Datetime'])
+        # yfinance intraday timestamps are tz-aware (exchange-local or UTC depending on version); the
+        # rest of this codebase is uniformly tz-naive -- normalise here, at the archive boundary:
+        if new_frame['Datetime'].dt.tz is not None:
+            new_frame['Datetime'] = new_frame['Datetime'].dt.tz_convert('Europe/Berlin').dt.tz_localize(None)
+        return new_frame.set_index('Datetime')
+
+    @property
+    def intraday_archive_missing_trading_days(self) -> int:
+        """ Weekdays without a bar since the archive's last bar (see count_missing_trading_days). """
+        return count_missing_trading_days(self._dukascopy_archive_frame().index.max())
+
+    ## Daily history (2026-10-24): yfinance ^GDAXI daily closes back to 1987-12-30, the c/d source
+    ## under cd_price_definition='asof_daily_close'.
+    def download_new_daily_data(self):
+        """
+        Refresh the daily-history cache: fetch the full ^GDAXI daily history (settled rows only),
+        merge it over the existing cache (keep='last') and save a new snapshot.
+
+        Raises whatever get_daily_data_from_yahoo raises. On failure the previous cache stays
+        untouched, and `daily_missing_trading_days` exposes its staleness.
+        """
+        self.daily_download_dir.mkdir(parents=True, exist_ok=True)
+        new_frame = get_daily_data_from_yahoo(self.daily_ticker)
+        try:
+            combined = pd.concat([self.daily_price_frame, new_frame]).sort_index(kind="stable")  # stable: keep="last" = newer
+            combined = combined[~combined.index.duplicated(keep='last')]
+        except ValueError:   # no cache yet
+            combined = new_frame
+        save_title = filemgmt.file_title(title=f"{self.daily_ticker} daily price data "
+                                                f"{combined.index.min().strftime('%Y-%m-%d')} to "
+                                                f"{combined.index.max().strftime('%Y-%m-%d')}",
+                                         dtype_suffix=".csv")
+        combined.reset_index().to_csv(self.daily_download_dir / save_title, index=False)
+
+    @property
+    def daily_price_frame(self) -> pd.DataFrame:
+        """ Most recent daily-history snapshot (settled rows), indexed by normalised session date. """
+        self.daily_download_dir.mkdir(parents=True, exist_ok=True)
+        frame = pd.read_csv(filemgmt.most_recent_file(self.daily_download_dir, suffix_to_consider=".csv",
+                                                      file_title_keywords=[self.daily_ticker, 'daily']))
+        frame['date'] = pd.to_datetime(frame['date'])
+        return frame.set_index('date').sort_index()
+
+    @property
+    def daily_missing_trading_days(self) -> int:
+        """ Weekdays without a settled close since the cache's last row. Today counts from 18:00. """
+        return count_missing_trading_days(self.daily_price_frame.index.max(), session_open_hour=18)
+
+    @property
+    def daily_settled_volume(self) -> pd.Series:
+        """
+        Settled daily ^GDAXI volume, cleaned. 0 is a missing print, not a real zero: every row before
+        2000 is 0 (no volume history), plus sporadic zeros in 2018 (3.6%) and 2024 (1.6%). Leading
+        missing rows are dropped, so volume coverage starts at the first real print (2000).
+        Interior gaps are forward-filled with the previous session's volume (as-of logic, no
+        look-ahead). Feeding a 0 into log-volume would be a ~18-sigma outlier.
+
+        Truncated prints count as missing too: below 5% of the trailing 20-session median (measured
+        2026-10-24: exactly 3 rows, 2021-03-16/17 at ~0.7M and 2024-03-04 at 1.2M vs ~80M normal; the
+        next-lowest real sessions are holiday-adjacent at 11-30%). High spikes are real
+        (expiry Fridays, 2016-06-24, 2020-02-28) and are kept.
+        """
+        v = self.daily_price_frame['Volume'].astype(float).where(lambda s: s > 0)
+        trailing_median = v.shift(1).rolling(20, min_periods=5).median()
+        v = v.where(~(v < 0.05 * trailing_median))
+        v = v.loc[v.first_valid_index():].ffill()
+        v.name = 'volume'
+        return v
+
+    def _current_extra_session(self, settled_index: pd.DatetimeIndex):
+        """
+        Today, if it is evidently a trading session that hasn't settled yet. The evidence is the
+        intraday archive holding a bar dated today. That is independent of the daily feed and avoids
+        needing a holiday calendar. With no such evidence, there is no row for today.
+        """
+        try:
+            last_bar = self._dukascopy_archive_frame().index.max()
+        except ValueError:
+            return None
+        today = last_bar.normalize()
+        return today if today > settled_index.max() else None
+
+    def _asof_cd_series(self, category: str, kind: str) -> pd.Series:
+        """ c ('1d') / d ('7d') as-of series for kind 'price' (daily Close) or 'volume'. """
+        if kind == 'price':
+            settled = self.daily_price_frame['Close'].astype(float).rename(self.price_column)
+        else:
+            settled = self.daily_settled_volume
+        # anchor/extra session are taken from the PRICE calendar so price and volume share one grid
+        price_index = self.daily_price_frame.index
+        extra = self._current_extra_session(price_index)
+        daily = build_asof_daily_series(settled, extra_session=extra)
+        if category == 'c':
+            return daily
+        # weekly grid ends at the latest daily as-of PRICE row, so the live d window ends at the
+        # decision day and price/volume grids coincide:
+        anchor = build_asof_daily_series(self.daily_price_frame['Close'], extra_session=extra).index.max()
+        return build_asof_weekly_series(settled, anchor=anchor)
 
     @property
     def b_real_intraday_prices(self) -> pd.Series:
@@ -776,6 +949,17 @@ class StockPriceDataManager:
                 print(f"WARNING: intraday archive refresh failed: {e!r}")
                 intraday_result = repr(e)
         self._last_intraday_update_result = intraday_result   # read by workflow.py's logging step (§6.3)
+
+        # 2026-10-24 -- daily-history refresh, independently caught like the intraday one:
+        daily_result = None
+        if self.daily_download_dir is not None:
+            try:
+                self.download_new_daily_data()
+                daily_result = 'success'
+            except Exception as e:
+                print(f"WARNING: daily history refresh failed: {e!r}")
+                daily_result = repr(e)
+        self._last_daily_update_result = daily_result
 
         # if provided, overwrite include_scraped_downloads temporarily
         if force_include_scraped is not None:
@@ -1203,6 +1387,147 @@ def _filter_to_xetra_hours(frame: pd.DataFrame) -> pd.DataFrame:
     keep = (idx.hour > 9) | ((idx.hour == 9) & (idx.minute >= 0))
     keep &= (idx.hour < 17) | ((idx.hour == 17) & (idx.minute <= 30))
     return frame[keep]
+
+
+def get_data_from_dukascopy(start: datetime, end: datetime = None) -> pd.DataFrame:
+    """
+    Hourly DAX bars from Dukascopy (`E_DAAX`, bid side) in the intraday archive's own format (2026-10-24).
+
+    Primary live source for the intraday archive since 2026-10-24; yfinance is the fallback. The
+    archive was backfilled from this exact feed on 2026-08-12 (#57: corr 0.9998 vs ^GDAXI on their
+    overlap), so live and history now come from one source again. yfinance was the sole live feed
+    and froze silently for 6 weeks (#62).
+
+    Dukascopy timestamps are UTC bar-starts. They are converted to tz-naive Europe/Berlin here,
+    verified against the backfill: 2025-07-01 07:00 UTC == archive 09:00 (identical OHLC).
+
+    Returns
+    -------
+    pd.DataFrame
+        Columns Datetime, Open, High, Low, Close, Volume (capitalised, matching the yfinance archive
+        columns). Volume is Dukascopy CFD tick volume, not exchange share volume. May be empty.
+    """
+    import dukascopy_python
+    from dukascopy_python.instruments import INSTRUMENT_IDX_EUROPE_E_DAAX
+    frame = dukascopy_python.fetch(INSTRUMENT_IDX_EUROPE_E_DAAX, dukascopy_python.INTERVAL_HOUR_1,
+                                   dukascopy_python.OFFER_SIDE_BID, start, end or datetime.now())
+    if frame is None or len(frame) == 0:
+        return pd.DataFrame(columns=['Datetime', 'Open', 'High', 'Low', 'Close', 'Volume'])
+    idx = pd.DatetimeIndex(frame.index)
+    idx = (idx.tz_localize('UTC') if idx.tz is None else idx).tz_convert('Europe/Berlin').tz_localize(None)
+    frame = frame.rename(columns={c: c.capitalize() for c in frame.columns})
+    frame.index = idx
+    return frame[['Open', 'High', 'Low', 'Close', 'Volume']].reset_index(names='Datetime')
+
+
+def get_daily_data_from_yahoo(ticker: str = '^GDAXI', now: pd.Timestamp = None,
+                              settle_hour: int = 18) -> pd.DataFrame:
+    """
+    Full daily history (1987-12-30 onward for ^GDAXI) with unsettled rows removed (2026-10-24).
+
+    During the XETRA session yfinance returns a row for today whose Close is the *current* price.
+    Persisting that would put an unsettled print into a series defined as settled closes, so a row
+    dated today is kept only after `settle_hour` (Berlin). XETRA closes 17:30 plus the closing
+    auction, so 18:00 leaves a margin.
+
+    Note: before 1994 ^GDAXI rows are close-only (Open == High == Low == Close in 100% of 1987-1992
+    rows), and Volume is 0 for every row before 2000. Only Close is homogeneous over the full history.
+
+    Raises
+    ------
+    RuntimeError
+        On an empty fetch. yfinance swallows rate limits and returns an empty frame (#62), so this
+        raises instead of letting a caller save nothing and report success.
+    """
+    frame = yf.download(ticker, period='max', interval='1d', auto_adjust=False, progress=False,
+                        multi_level_index=False)
+    if frame is None or len(frame) == 0:
+        raise RuntimeError(f"yfinance returned no daily rows for {ticker} (likely rate-limited).")
+    if isinstance(frame.columns, pd.MultiIndex):
+        frame.columns = frame.columns.get_level_values(0)
+    frame.index = pd.DatetimeIndex(frame.index).tz_localize(None).normalize()
+    frame.index.name = 'date'
+    now = pd.Timestamp.now(tz='Europe/Berlin').tz_localize(None) if now is None else now
+    settled = (frame.index < now.normalize()) | (now.hour >= settle_hour)
+    frame = frame[settled & (frame.index <= now.normalize())]
+    frame = frame[~frame.index.duplicated(keep='last')].sort_index()
+    return frame[['Open', 'High', 'Low', 'Close', 'Volume']].dropna(subset=['Close'])
+
+
+def build_asof_daily_series(settled: pd.Series, extra_session: pd.Timestamp = None,
+                            hour: int = 16) -> pd.Series:
+    """
+    As-of daily series: one row per trading session D, stamped D `hour`:00, holding the value of the
+    previous session (the latest settled value at that moment) (2026-10-24).
+
+    This is the c/d price definition under `cd_price_definition='asof_daily_close'`. The previous
+    definition (interpolated 16:00 sample of the hourly archive) cannot be extended before 2012
+    (where hourly history ends), and splicing it onto daily closes was rejected on measurement: the
+    two disagree on the sign of 7-9% of 3-5-day returns. Stamping at 16:00 keeps every downstream
+    `daily_prediction_hour=16` mask valid. Shifting by one session keeps the series free of
+    look-ahead at the 16:59 decision time. Holidays are not rows, and no value is interpolated.
+
+    Parameters
+    ----------
+    settled : pd.Series
+        Settled per-session values (e.g. daily Close), indexed by normalised session date.
+    extra_session : pd.Timestamp, optional
+        A session date known to be trading but not yet settled (today, evidenced by intraday bars).
+        It gets a row whose value is the last settled one, so the live window ends at today 16:00.
+    hour : int
+        Hour of the row stamp.
+    """
+    settled = settled.dropna().sort_index()
+    sessions = settled.index
+    if extra_session is not None:
+        extra_session = pd.Timestamp(extra_session).normalize()
+        if extra_session > sessions.max():
+            sessions = sessions.append(pd.DatetimeIndex([extra_session]))
+    asof = settled.reindex(sessions).shift(1).dropna()
+    asof.index = asof.index + pd.Timedelta(hours=hour)
+    asof.index.name = 'date'
+    return asof
+
+
+def build_asof_weekly_series(settled: pd.Series, anchor: pd.Timestamp, hour: int = 16) -> pd.Series:
+    """
+    Weekly as-of grid ending exactly at `anchor` (normally the latest daily as-of row): rows at
+    anchor - 7k days, each holding the last value settled strictly before that row's date
+    (2026-10-24).
+
+    Anchoring at the end, not at the series start, makes the live d window end at the decision day.
+    (The old 7d interpolation grid was phased by the history's first date: every Thursday for a
+    2012-06-14 start.) A grid point falling on a holiday takes the latest settled value, so no
+    future value is ever used.
+    """
+    settled = settled.dropna().sort_index()
+    anchor = pd.Timestamp(anchor).normalize()
+    first = settled.index.min() + pd.Timedelta(days=1)
+    n = int((anchor - first).days // 7)
+    grid = pd.DatetimeIndex([anchor - pd.Timedelta(days=7 * k) for k in range(n, -1, -1)])
+    pos = settled.index.searchsorted(grid, side='left') - 1      # last session strictly before
+    valid = pos >= 0
+    weekly = pd.Series(settled.to_numpy()[pos[valid]], index=grid[valid] + pd.Timedelta(hours=hour),
+                       name=settled.name)
+    weekly.index.name = 'date'
+    return weekly
+
+
+def count_missing_trading_days(last_observation: pd.Timestamp, now: pd.Timestamp = None,
+                               session_open_hour: int = 10) -> int:
+    """
+    Weekdays with no observation since `last_observation` (2026-10-24), as a staleness measure for
+    the live feeds. Today counts once its session should have produced a bar (after
+    `session_open_hour`). A weekday calendar (no holidays), so callers should alert on > 1, which
+    tolerates a single exchange holiday. This is the gate that would have caught #62's archive
+    freezing on 2026-08-21 the next day, not 7 weeks later.
+    """
+    now = pd.Timestamp.now(tz='Europe/Berlin').tz_localize(None) if now is None else pd.Timestamp(now)
+    start = pd.Timestamp(last_observation).normalize() + pd.Timedelta(days=1)
+    end = now.normalize() if now.hour >= session_open_hour else now.normalize() - pd.Timedelta(days=1)
+    if end < start:
+        return 0
+    return int(len(pd.bdate_range(start, end)))
 
 
 def get_data_from_yahoo(ticker: str = '^GDAXI', duration_days: int = None, sampling_rate_minutes: int = None,

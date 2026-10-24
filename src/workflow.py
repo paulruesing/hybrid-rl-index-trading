@@ -44,6 +44,8 @@ INTRADAY_PRICE_DOWNLOADS = DATA / "intraday_price_downloads_dax"   # NEW -- yfin
                                                                     # avoid a file-title substring collision
                                                                     # (PHASE3_1_INTRADAY_DATA_AGENDA.md §2.1)
 INTRADAY_TRACKING = DATA / "intraday_tracking"   # NEW -- intraday download success/failure log (agenda §6.3)
+DAILY_PRICE_DOWNLOADS = DATA / "daily_price_downloads_dax"   # 2026-10-24 -- yfinance ^GDAXI daily history (1987+),
+                                                              # the c/d source under cd_price_definition='asof_daily_close'
 INTERPOLATED_PRICES = DATA / "interpolated_prices_dax"
 SCRAPED_RAW_DOWNLOADS = DATA / "scraped_raw_downloads_archive"
 
@@ -124,6 +126,16 @@ data_manager = StockPriceDataManager(ticker_symbol='DAX',
                                     # falls back to it automatically if the DB is ever unreachable or empty, so
                                     # this cannot take the trading pipeline down.
                                     use_sql_price_store=True,
+                                    # Live hourly feed (2026-10-24): Dukascopy first, yfinance fallback. The
+                                    # archive's 2012+ history is Dukascopy (#57); yfinance as the sole feed
+                                    # froze silently for 6 weeks (#62).
+                                    intraday_primary_source='dukascopy',
+                                    # Daily ^GDAXI history back to 1987 (2.7x the c/d samples). It accrues
+                                    # from now on. c/d keep the OLD definition until the env switch
+                                    # (29f7b15) and the #63 benchmark re-run land together; only then
+                                    # flip to cd_price_definition='asof_daily_close' (FINDINGS_LEDGER #65).
+                                    daily_download_dir=DAILY_PRICE_DOWNLOADS,
+                                    cd_price_definition='interpolated_intraday',
                                     )
 
 pred_manager = PredictorManager(data_manager=data_manager, initialisation_dir=SAVED_MODELS, recursive=True,
@@ -451,14 +463,44 @@ def log_intraday_download_result(data_manager) -> None:
         prev_df = pd.read_csv(log_path)
         if len(prev_df) > 0: prev = int(prev_df.iloc[-1]['consecutive_failures'])
     consecutive, should_alert = evaluate_intraday_download_streak(succeeded, prev)
+    # Staleness gate (2026-10-24): a 'success' does not prove the archive moved forward -- #62's
+    # archive froze at 2026-08-21 while every refresh logged success. Measure the data, not the call.
+    try:
+        missing_intraday = data_manager.intraday_archive_missing_trading_days
+    except Exception as e:
+        missing_intraday = -1; print(f"WARNING: intraday staleness check failed: {e!r}")
+    missing_daily = None
+    if getattr(data_manager, 'daily_download_dir', None) is not None:
+        try:
+            missing_daily = data_manager.daily_missing_trading_days
+        except Exception as e:
+            missing_daily = -1; print(f"WARNING: daily staleness check failed: {e!r}")
     row = pd.DataFrame([{'run_timestamp': pd.Timestamp.now(), 'succeeded': succeeded,
                          'result': data_manager._last_intraday_update_result,
-                         'consecutive_failures': consecutive, 'alerted': should_alert}])
-    row.to_csv(log_path, mode='a', header=not log_path.exists(), index=False)
+                         'consecutive_failures': consecutive, 'alerted': should_alert,
+                         'source': getattr(data_manager, '_last_intraday_source', None),
+                         'missing_trading_days': missing_intraday,
+                         'daily_result': getattr(data_manager, '_last_daily_update_result', None),
+                         'daily_missing_trading_days': missing_daily}])
+    # append with a consistent schema even if older rows predate the new columns:
+    if log_path.exists():
+        old = pd.read_csv(log_path)
+        if list(old.columns) != list(row.columns):
+            pd.concat([old, row], ignore_index=True).to_csv(log_path, index=False)
+        else:
+            row.to_csv(log_path, mode='a', header=False, index=False)
+    else:
+        row.to_csv(log_path, index=False)
     if should_alert:
-        chatter(f"*INTRADAY ARCHIVE ALERT*: yfinance intraday refresh has failed for {consecutive} "
-               f"consecutive runs. b1/b2 training is degrading to synthetic data (§3.2) until this "
-               f"is fixed -- see PHASE3_1_INTRADAY_DATA_AGENDA.md §6.")
+        chatter(f"*INTRADAY ARCHIVE ALERT*: intraday refresh (Dukascopy + yfinance fallback) has failed for "
+               f"{consecutive} consecutive runs. b1/b2 training is degrading to synthetic data (§3.2) until "
+               f"this is fixed -- see PHASE3_1_INTRADAY_DATA_AGENDA.md §6.")
+    if missing_intraday != 0 and (missing_intraday > 1 or missing_intraday < 0):
+        chatter(f"*STALE PRICE ALERT*: the hourly archive's last bar is {missing_intraday} trading day(s) old "
+               f"(-1 = check failed). Live trading is stepping on stale prices.")
+    if missing_daily is not None and (missing_daily > 1 or missing_daily < 0):
+        chatter(f"*STALE PRICE ALERT*: the daily ^GDAXI history is {missing_daily} trading day(s) behind "
+               f"(-1 = check failed; last refresh: {data_manager._last_daily_update_result}).")
 
 
 def describe_intraday_status(n_tail: int = 10) -> str:
