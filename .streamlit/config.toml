@@ -1,0 +1,29 @@
+# Dashboard theme (src/dashboard). Picked up because the launchd job's WorkingDirectory is the repo root.
+# Light and dark are both defined, so the app follows the phone's / browser's system setting.
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+font = "sans-serif"
+baseRadius = "medium"
+showWidgetBorder = true
+
+[theme.light]
+primaryColor = "#2a78d6"
+backgroundColor = "#f9f9f7"
+secondaryBackgroundColor = "#efeee9"
+textColor = "#0b0b0b"
+linkColor = "#2a78d6"
+borderColor = "#e1e0d9"
+
+[theme.dark]
+primaryColor = "#3987e5"
+backgroundColor = "#111110"
+secondaryBackgroundColor = "#1f1f1d"
+textColor = "#f3f2ee"
+linkColor = "#5598e7"
+borderColor = "#2c2c2a"

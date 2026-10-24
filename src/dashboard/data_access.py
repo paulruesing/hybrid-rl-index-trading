@@ -1,667 +1,732 @@
 """
-Read-only loader functions backing the dashboard (DASHBOARD_AGENDA.md §3.1, §7.1, §7.2).
+Read-only loader functions backing the dashboard (DASHBOARD_AGENDA.md §3, §7).
 
-This is the **only** module under ``src/dashboard/`` allowed to import project code
-(``src.pipeline.financial_products.KOCertificateSet``, ``src.pipeline.predictors.PredictorManager``,
-``src.pipeline.preprocessing.StockPriceDataManager``, ``src.utils.file_management``) -- pages call
-into this module, never the reverse. This keeps "which files does the dashboard actually import"
-a mechanical, one-file grep (agenda §8 item 5).
+2026-10-24 redesign: this module no longer imports ``src.pipeline`` (``KOCertificateSet``,
+``PredictorManager``, ``StockPriceDataManager``). Those imports pulled in PyTorch and the
+ETF-era ``StockPriceDataManager`` configuration (which no longer matched production after the
+pure-DAX switch, FINDINGS_LEDGER #61) and made the landing page slow. Everything here is plain
+pandas over the files the live system already writes:
 
-Every function here is strictly read-only:
+- ``data/prediction_tracking/*.csv``    -- live predictions, trade log, portfolio snapshots, drift
+- ``data/intraday_price_downloads_dax`` -- newest hourly ^GDAXI archive (only Datetime/Close/Volume)
+- ``data/portfolios/*Scraped Certificate Set.csv`` -- tradeable certificate universe
+- ``data/saved_models/working_dir_pred_manager`` -- checkpoint *filenames* (never loaded)
+- ``input/schedule_diary.txt``, ``input/env_configuration.txt`` -- last runs, ensemble config
+- ``~/Library/Logs/hybrid_rl_trading/workflow.log`` (tail only) -- scheduled-task failures
+- ``data/backtests/**``, ``output/stage_*``, ``FINDINGS_LEDGER.md`` -- research artefacts
 
-- It never calls ``StockPriceDataManager.update()``/``.download_new_data()`` or touches
-  ``.downloaded_prices`` -- the only paths in that class that do network I/O. Construction and
-  ``.env_interp_prices``/``.non_etf_env_interp_prices`` only read the newest CSV already on disk
-  (verified directly against ``src/pipeline/preprocessing.py`` for this pass, not merely asserted).
-- It never imports ``web_interaction``, ``rl_agents``, or any RLTradingEnv/MultiProductAgent
-  write-capable method.
-- It never writes a file to disk anywhere in this module.
-
-Every loader returns a ``utils.LoadResult`` instead of raising, so a missing/malformed/not-yet-created
-data source degrades to a clear message rather than crashing a page (agenda §7.4).
+Strictly read-only: nothing in ``src/dashboard`` writes a file, opens a network connection, or
+triggers any workflow function. Every loader returns ``utils.LoadResult`` and never raises; missing
+or iCloud-evicted files become a "Datei nicht verfügbar" message.
 """
 from __future__ import annotations
 
 import json
-import sys
-from datetime import datetime
+import re
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
+import numpy as np
 import pandas as pd
 import streamlit as st
 
-# Make `from src...` imports work regardless of the cwd `streamlit run` was launched from.
+from src.dashboard.utils import (
+    FileUnavailable, LoadResult, dataless_files, file_mtime, newest_file, safe_read_csv, safe_read_text,
+)
+
+###################### PATHS (mirror workflow.py's path constants) ######################
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
-
-from src.pipeline.financial_products import KOCertificateSet          # noqa: E402
-from src.pipeline.predictors import PredictorManager                  # noqa: E402
-from src.pipeline.preprocessing import StockPriceDataManager          # noqa: E402
-import src.utils.file_management as filemgmt                          # noqa: E402
-
-from src.dashboard.utils import LoadResult                            # noqa: E402
-
-
-###################### PATHS (mirrors workflow.py's path constants) ######################
 DATA = _REPO_ROOT / "data"
 OUTPUT = _REPO_ROOT / "output"
+INPUT = _REPO_ROOT / "input"
+LOG_DIR = Path.home() / "Library" / "Logs" / "hybrid_rl_trading"
+WORKFLOW_LOG = LOG_DIR / "workflow.log"
 
-STAGE_B_SWEEPS_DIR = OUTPUT / "stage_b_sweeps"
-STAGE_C_WALK_FORWARD_DIR = OUTPUT / "stage_c_walk_forward"
-
-SAVED_BACKTESTS_DIR = DATA / "backtests"
-SAVED_PORTFOLIOS_DIR = DATA / "portfolios"
-
-SAVED_MODELS_DIR = DATA / "saved_models"
-WORKING_DIR_PREDICTORS = SAVED_MODELS_DIR / "working_dir_pred_manager"
-
-PREDICTION_PLOTS_DIR = OUTPUT / "prediction_plots"
-
-DOWNLOADED_PRICES_DIR = DATA / "minutely_price_downloads"
-INTERPOLATED_PRICES_DIR = DATA / "interpolated_prices_dax"
-
-# Tier-2 sources (DASHBOARD_AGENDA.md §1.5/§1.6, §3.2). As of 2026-07-27 the producers for all of
-# these now exist in code (PHASE2_IMPLEMENTATION_AGENDA.md §4's monitor_drift/log_live_predictions,
-# and the new predict_and_trade portfolio-snapshot/trade-log hooks) -- the files themselves still
-# won't exist until those hooks actually run in production, which these loaders already handle
-# (LoadResult(ok=False) with a clear message, not a crash).
 PREDICTION_TRACKING_DIR = DATA / "prediction_tracking"
-DRIFT_CHECKS_CSV = PREDICTION_TRACKING_DIR / "drift_checks.csv"
 LIVE_PREDICTIONS_CSV = PREDICTION_TRACKING_DIR / "live_predictions.csv"
 PORTFOLIO_SNAPSHOTS_CSV = PREDICTION_TRACKING_DIR / "portfolio_snapshots.csv"
 TRADE_LOG_CSV = PREDICTION_TRACKING_DIR / "trade_log.csv"
-SCRAPE_TRACKING_DIR = DATA / "scrape_tracking"
-SCRAPE_RUN_LOG_CSV = SCRAPE_TRACKING_DIR / "scrape_run_log.csv"
+DRIFT_CHECKS_CSV = PREDICTION_TRACKING_DIR / "drift_checks.csv"
+
+HOURLY_PRICES_DIR = DATA / "intraday_price_downloads_dax"
+INTERPOLATED_PRICES_DIR = DATA / "interpolated_prices_dax"
+ETF_DAILY_DIR = DATA / "minutely_price_downloads"
+BACKFILL_STAGING_DIR = DATA / "intraday_backfill_staging"
+INTRADAY_DOWNLOAD_LOG = DATA / "intraday_tracking" / "intraday_download_log.csv"
+SCRAPE_RUN_LOG_CSV = DATA / "scrape_tracking" / "scrape_run_log.csv"
+PORTFOLIOS_DIR = DATA / "portfolios"
+
+WORKING_DIR_PREDICTORS = DATA / "saved_models" / "working_dir_pred_manager"
+PREDICTION_PLOTS_DIR = OUTPUT / "prediction_plots"
+
+SCHEDULE_DIARY = INPUT / "schedule_diary.txt"
+ENV_CONFIGURATION = INPUT / "env_configuration.txt"
+
+SAVED_BACKTESTS_DIR = DATA / "backtests"
+BENCHMARK_63_DIR = SAVED_BACKTESTS_DIR / "2026-10-11 pure_dax_agent_benchmark"
+STAGE_B_SWEEPS_DIR = OUTPUT / "stage_b_sweeps"
+STAGE_C_WALK_FORWARD_DIR = OUTPUT / "stage_c_walk_forward"
+FINDINGS_LEDGER = _REPO_ROOT / "FINDINGS_LEDGER.md"
+
+# The predictor manager only loads checkpoints younger than this (workflow.py: not_older_than_n_days=30).
+CHECKPOINT_LOADING_CUTOFF_DAYS = 30
+
+# PredictorManager.preset_type_dict (src/pipeline/predictors.py) -- (sampling rate min, RW, FH).
+# Duplicated rather than imported: importing predictors.py pulls in PyTorch (slow landing page).
+PRESETS = {
+    "b1": (60, 42, 14), "b2": (60, 70, 14),
+    "c1": (840, 15, 3), "c2": (840, 40, 5),
+    "d1": (4200, 16, 2), "d2": (4200, 24, 3), "d3": (4200, 48, 6),
+}
+PRESET_HORIZON_DE = {
+    "b1": "14 Std.", "b2": "14 Std.", "c1": "3 Handelstage", "c2": "5 Handelstage",
+    "d1": "2 Wochen", "d2": "3 Wochen", "d3": "6 Wochen",
+}
+PRESET_ORDER = list(PRESETS)
+
+# Agent action space (RLTradingEnv defaults: leverage_categories=(1..5), no open category).
+LEVERAGE_BUCKETS = [(1.0, 2.0), (2.0, 3.0), (3.0, 4.0), (4.0, 5.0)]
 
 
-def _newest_mtime(paths) -> Optional[pd.Timestamp]:
-    paths = list(paths)
-    if not paths:
-        return None
-    return pd.Timestamp.fromtimestamp(max(p.stat().st_mtime for p in paths))
+def _fail(message: str, data=None, error: Optional[str] = None) -> LoadResult:
+    return LoadResult(ok=False, data=pd.DataFrame() if data is None else data, message=message, error=error)
 
 
-###################### 1. Stage B sweeps + Stage C walk-forward summaries ######################
+###################### Configuration / scheduler ######################
 @st.cache_data(ttl=60)
-def load_stage_b_sweeps() -> LoadResult:
-    """
-    Load and concatenate all Stage B hyperparameter-sweep CSVs (DASHBOARD_AGENDA.md §1.1, §3.1.1).
-
-    One row per (run, seed/repeat) combination, tagged with which sweep-run CSV it came from.
-    Columns differ slightly across runs (e.g. older sweeps predate a subgroup column) --
-    ``pd.concat(..., sort=False)`` unions the columns and fills the gaps with NaN rather than
-    dropping data or crashing.
-    """
+def load_ensemble_config() -> LoadResult:
+    """``input/env_configuration.txt``: which presets feed the live ensemble, and the thresholds."""
     try:
-        if not STAGE_B_SWEEPS_DIR.is_dir():
-            return LoadResult(ok=False, data=pd.DataFrame(),
-                              message=f"No data yet: {STAGE_B_SWEEPS_DIR} does not exist.")
-        csv_files = sorted(STAGE_B_SWEEPS_DIR.glob("*.csv"))
-        if not csv_files:
-            return LoadResult(ok=False, data=pd.DataFrame(),
-                              message=f"No data yet: no sweep .csv files found in {STAGE_B_SWEEPS_DIR}.")
-
-        frames, failed = [], []
-        for f in csv_files:
-            try:
-                df = pd.read_csv(f)
-            except Exception as e:
-                failed.append(f"{f.name} ({e})")
-                continue
-            df.insert(0, "Sweep Run", f.stem)
-            df.insert(1, "Source File", f.name)
-            frames.append(df)
-
-        if not frames:
-            return LoadResult(ok=False, data=pd.DataFrame(),
-                              message="No data yet: all Stage B sweep CSVs failed to parse.",
-                              error="; ".join(failed) if failed else None)
-
-        combined = pd.concat(frames, ignore_index=True, sort=False)
-        message = f"Loaded {len(csv_files)} Stage B sweep run(s), {len(combined)} rows."
-        if failed:
-            message += f" ({len(failed)} file(s) skipped: {'; '.join(failed)})"
-        return LoadResult(ok=True, data=combined, message=message,
-                          source_path=STAGE_B_SWEEPS_DIR, mtime=_newest_mtime(csv_files))
+        text = safe_read_text(ENV_CONFIGURATION)
+        cfg = {}
+        for line in text.splitlines():
+            if "---" in line:
+                key, val = [s.strip() for s in line.split("---", 1)]
+                cfg[key] = [v.strip() for v in val.split(",") if v.strip()]
+        presets = [p.lower() for p in cfg.get("predictors_to_include", [])]
+        return LoadResult(ok=True, data={"presets": presets, "potential_steps": cfg.get("potential_steps", [])},
+                          message=f"Ensemble: {', '.join(presets)}", source_path=ENV_CONFIGURATION,
+                          mtime=file_mtime(ENV_CONFIGURATION))
+    except FileUnavailable as e:
+        return _fail(str(e), data={"presets": [], "potential_steps": []})
     except Exception as e:
-        return LoadResult(ok=False, data=pd.DataFrame(), message="Error loading Stage B sweeps.", error=str(e))
+        return _fail("Konfiguration nicht lesbar.", data={"presets": [], "potential_steps": []}, error=str(e))
 
 
-@st.cache_data(ttl=60)
-def load_stage_b_sidecars() -> LoadResult:
+def _reconstruct_diary_timestamp(day: int, weekday: int, hour: int, minute: int,
+                                 now: datetime, not_after: Optional[datetime] = None) -> Optional[pd.Timestamp]:
     """
-    Load the `.constants.json` sidecar for every Stage B sweep run (DASHBOARD_AGENDA.md §1.1).
-
-    Returns one row per run with its `_grid_axes` (which columns were actually swept) so pages can
-    offer them as filterable facets, per the harness-settings/constants split each sidecar records.
+    ``schedule_diary.txt`` stores only (day of month, weekday, hour, minute) -- no month or year
+    (workflow.py ``log_execution``). The most recent calendar date <= now (and <= the diary's own
+    mtime, which can't predate any entry) with that day-of-month AND weekday is the only consistent
+    reading; such (day, weekday) pairs recur only every few months, so this is unambiguous in practice.
     """
-    try:
-        if not STAGE_B_SWEEPS_DIR.is_dir():
-            return LoadResult(ok=False, data=pd.DataFrame(),
-                              message=f"No data yet: {STAGE_B_SWEEPS_DIR} does not exist.")
-        json_files = sorted(STAGE_B_SWEEPS_DIR.glob("*.constants.json"))
-        if not json_files:
-            return LoadResult(ok=False, data=pd.DataFrame(),
-                              message=f"No data yet: no .constants.json sidecars found in {STAGE_B_SWEEPS_DIR}.")
-
-        rows, failed = [], []
-        for f in json_files:
-            run_stem = f.name[:-len(".constants.json")]
-            try:
-                with open(f) as fh:
-                    payload = json.load(fh)
-            except Exception as e:
-                failed.append(f"{f.name} ({e})")
-                continue
-            rows.append({
-                "Sweep Run": run_stem,
-                "Source File": f.name,
-                "grid_axes": payload.get("_grid_axes", {}),
-                "harness_settings": payload.get("_harness_settings", {}),
-            })
-
-        if not rows:
-            return LoadResult(ok=False, data=pd.DataFrame(),
-                              message="No data yet: all sidecar JSON files failed to parse.",
-                              error="; ".join(failed) if failed else None)
-
-        df = pd.DataFrame(rows)
-        message = f"Loaded {len(rows)} sidecar(s)."
-        if failed:
-            message += f" ({len(failed)} file(s) skipped: {'; '.join(failed)})"
-        return LoadResult(ok=True, data=df, message=message,
-                          source_path=STAGE_B_SWEEPS_DIR, mtime=_newest_mtime(json_files))
-    except Exception as e:
-        return LoadResult(ok=False, data=pd.DataFrame(), message="Error loading Stage B sidecars.", error=str(e))
+    limit = min(now, not_after) if not_after is not None else now
+    d = limit.date()
+    for _ in range(800):
+        if d.day == day and d.weekday() == weekday:
+            ts = datetime(d.year, d.month, d.day, hour, minute)
+            if ts <= limit + timedelta(minutes=1):
+                return pd.Timestamp(ts)
+        d -= timedelta(days=1)
+    return None
 
 
 @st.cache_data(ttl=60)
-def load_stage_c_summaries() -> LoadResult:
-    """
-    Load and concatenate all Stage C walk-forward `*_summary.csv` files (DASHBOARD_AGENDA.md §1.2, §3.1.1).
+def load_schedule_diary() -> LoadResult:
+    """Last *successful* run per scheduled function (log_execution only fires after success)."""
+    try:
+        text = safe_read_text(SCHEDULE_DIARY)
+        mtime = file_mtime(SCHEDULE_DIARY)
+        now = datetime.now()
+        rows = []
+        for line in text.splitlines():
+            if "---" not in line:
+                continue
+            name, vals = [s.strip() for s in line.split("---", 1)]
+            try:
+                day, weekday, hour, minute = [int(v) for v in vals.split(",")]
+            except ValueError:
+                continue
+            ts = _reconstruct_diary_timestamp(day, weekday, hour, minute, now,
+                                              not_after=mtime.to_pydatetime() if mtime is not None else None)
+            rows.append({"function": name, "last_success": ts})
+        df = pd.DataFrame(rows, columns=["function", "last_success"])
+        return LoadResult(ok=not df.empty, data=df, message=f"{len(df)} Einträge", source_path=SCHEDULE_DIARY,
+                          mtime=mtime)
+    except FileUnavailable as e:
+        return _fail(str(e))
+    except Exception as e:
+        return _fail("Zeitplan-Tagebuch nicht lesbar.", error=str(e))
 
-    One row per candidate/role per validation run. `n Collapsed Folds` is the output-collapse
-    tripwire this project's research has repeatedly gated decisions on -- surfaced as its own column
-    so a page can flag it red when > 0, per the agenda's explicit call-out.
+
+_FAIL_RE = re.compile(r"Scheduled function '(\w+)' raised (.*?) -- skipped")
+_TG_DATE_RE = re.compile(r'"date":(\d{9,11})')
+_LOG_TS_RE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})")
+
+
+@st.cache_data(ttl=60)
+def load_workflow_failures(tail_bytes: int = 2_000_000) -> LoadResult:
+    """
+    Scheduled-task failures from the tail of workflow.log. The failure line itself has no
+    timestamp; the Telegram API response that follows it carries the send time as a unix
+    ``"date"`` field, which is used as the failure time (falls back to the nearest preceding
+    timestamped log line).
     """
     try:
-        if not STAGE_C_WALK_FORWARD_DIR.is_dir():
-            return LoadResult(ok=False, data=pd.DataFrame(),
-                              message=f"No data yet: {STAGE_C_WALK_FORWARD_DIR} does not exist.")
-        csv_files = sorted(STAGE_C_WALK_FORWARD_DIR.glob("*summary.csv"))
-        if not csv_files:
-            return LoadResult(ok=False, data=pd.DataFrame(),
-                              message=f"No data yet: no *_summary.csv files found in {STAGE_C_WALK_FORWARD_DIR}.")
-
-        frames, failed = [], []
-        for f in csv_files:
-            try:
-                df = pd.read_csv(f)
-            except Exception as e:
-                failed.append(f"{f.name} ({e})")
+        text = safe_read_text(WORKFLOW_LOG, tail_bytes=tail_bytes)
+        lines = text.splitlines()
+        rows, last_ts = [], None
+        for i, line in enumerate(lines):
+            m_ts = _LOG_TS_RE.match(line)
+            if m_ts:
+                last_ts = pd.Timestamp(m_ts.group(1))
+            if not line.startswith("Sending message: Scheduled function"):
                 continue
-            df.insert(0, "Validation Run", f.name[:-len("_summary.csv")])
-            df.insert(1, "Source File", f.name)
-            frames.append(df)
-
-        if not frames:
-            return LoadResult(ok=False, data=pd.DataFrame(),
-                              message="No data yet: all Stage C summary CSVs failed to parse.",
-                              error="; ".join(failed) if failed else None)
-
-        combined = pd.concat(frames, ignore_index=True, sort=False)
-        message = f"Loaded {len(csv_files)} Stage C validation run(s), {len(combined)} rows."
-        if failed:
-            message += f" ({len(failed)} file(s) skipped: {'; '.join(failed)})"
-        return LoadResult(ok=True, data=combined, message=message,
-                          source_path=STAGE_C_WALK_FORWARD_DIR, mtime=_newest_mtime(csv_files))
+            m = _FAIL_RE.search(line)
+            if not m:
+                continue
+            ts = None
+            for nxt in lines[i + 1:i + 8]:
+                m_d = _TG_DATE_RE.search(nxt)
+                if m_d:
+                    ts = pd.Timestamp.fromtimestamp(int(m_d.group(1)))
+                    break
+            rows.append({"timestamp": ts if ts is not None else last_ts, "function": m.group(1),
+                         "error": m.group(2)})
+        df = pd.DataFrame(rows, columns=["timestamp", "function", "error"])
+        return LoadResult(ok=True, data=df, message=f"{len(df)} Fehlermeldungen im Log-Ende",
+                          source_path=WORKFLOW_LOG, mtime=file_mtime(WORKFLOW_LOG))
+    except FileUnavailable as e:
+        return _fail(str(e))
     except Exception as e:
-        return LoadResult(ok=False, data=pd.DataFrame(), message="Error loading Stage C summaries.", error=str(e))
+        return _fail("workflow.log nicht lesbar.", error=str(e))
 
 
-###################### 2. Backtest Database leaderboard ######################
+def explain_error(error: str) -> str:
+    """Plain-German gloss for the recurring error types."""
+    if "Resource deadlock avoided" in error or "OSError(11" in error:
+        return "iCloud-Datei nicht lokal verfügbar (OSError 11)"
+    if "TimeoutError" in error and "Locator" in error:
+        return "Web-Scraping: Element nicht gefunden (Timeout)"
+    if "yfinance" in error.lower() or "empty" in error.lower():
+        return "Kursdownload lieferte keine Daten"
+    return error[:140]
+
+
+@st.cache_data(ttl=30)
+def scheduler_process() -> LoadResult:
+    """Is a ``workflow.py`` process running on this Mac? (psutil, read-only process listing)."""
+    try:
+        import psutil
+        for proc in psutil.process_iter(["pid", "cmdline", "create_time"]):
+            cmd = proc.info.get("cmdline") or []
+            if any(c.endswith("workflow.py") for c in cmd) and any("python" in c for c in cmd[:1]):
+                return LoadResult(ok=True, data={"alive": True, "pid": proc.info["pid"],
+                                                 "started": pd.Timestamp.fromtimestamp(proc.info["create_time"])},
+                                  message="läuft")
+        return LoadResult(ok=True, data={"alive": False, "pid": None, "started": None}, message="läuft nicht")
+    except Exception as e:
+        return _fail("Prozessliste nicht lesbar.", data={"alive": None, "pid": None, "started": None}, error=str(e))
+
+
+@st.cache_data(ttl=120)
+def scan_evicted_files() -> LoadResult:
+    """iCloud-evicted (dataless) files the live run needs: all of input/, tracking logs, newest prices."""
+    try:
+        groups = {
+            "input/": [p for p in INPUT.glob("*") if p.is_file()],
+            "data/prediction_tracking/": [p for p in PREDICTION_TRACKING_DIR.glob("*.csv")],
+            "Kursdaten (neueste)": [p for p in [newest_file(HOURLY_PRICES_DIR), newest_file(ETF_DAILY_DIR)]
+                                    + sorted(INTERPOLATED_PRICES_DIR.glob("*.csv"), key=lambda p: p.name)[-8:]
+                                    if p is not None],
+            "Modelle": list(WORKING_DIR_PREDICTORS.glob("**/*.pt")),
+            "Zertifikate (neueste)": [p for p in [newest_file(PORTFOLIOS_DIR, contains="Scraped")] if p is not None],
+        }
+        result = {g: [p.name for p in dataless_files(paths)] for g, paths in groups.items()}
+        result["_checked"] = {g: len(paths) for g, paths in groups.items()}
+        n = sum(len(v) for k, v in result.items() if not k.startswith("_"))
+        return LoadResult(ok=True, data=result, message=f"{n} ausgelagerte Datei(en)")
+    except Exception as e:
+        return _fail("iCloud-Prüfung fehlgeschlagen.", data={}, error=str(e))
+
+
+###################### Prices ######################
 @st.cache_data(ttl=300)
-def load_backtest_leaderboard(criterion: str = "Mean", k_best: Optional[int] = None,
-                              not_older_than: Optional[pd.Timestamp] = None) -> LoadResult:
-    """
-    Load the most recent Backtest Database CSV and sort/select exactly like
-    ``workflow.py``'s ``describe_best_backtests`` (DASHBOARD_AGENDA.md §1.3, §3.1.2) -- reused, not
-    reinvented: ``read_csv`` the most recent file, ``drop_duplicates(keep='first')``, sort by
-    ``criterion`` descending, take ``k_best`` (``None`` here means "return everything sorted", so
-    the page itself can offer a sortable/filterable table rather than only a fixed top-k).
-
-    Parameters
-    ----------
-    criterion : {'Mean', 'Median', 'SharpeRatio'}
-    k_best : int, optional
-        Number of top rows to keep. None returns every (deduplicated, filtered) row.
-    not_older_than : pandas.Timestamp, optional
-    """
+def load_hourly_prices() -> LoadResult:
+    """Newest hourly ^GDAXI archive (the env's price source since #61) -- Datetime/Close/Volume only."""
+    path = newest_file(HOURLY_PRICES_DIR, contains="GDAXI")
+    if path is None:
+        return _fail(f"Kein ^GDAXI-Kursarchiv in {HOURLY_PRICES_DIR.name}/ gefunden.")
     try:
-        if not SAVED_BACKTESTS_DIR.is_dir():
-            return LoadResult(ok=False, data=pd.DataFrame(),
-                              message=f"No data yet: {SAVED_BACKTESTS_DIR} does not exist.")
-        try:
-            most_recent = filemgmt.most_recent_file(SAVED_BACKTESTS_DIR)
-        except (ValueError, FileNotFoundError):
-            return LoadResult(ok=False, data=pd.DataFrame(),
-                              message=f"No data yet: no Backtest Database CSV found in {SAVED_BACKTESTS_DIR}.")
-
-        most_recent = Path(most_recent)
-        backtest_frame = pd.read_csv(most_recent)
-        backtest_frame.drop_duplicates(inplace=True, keep="first")
-
-        backtest_frame["date"] = pd.to_datetime(backtest_frame["date"])
-        if not_older_than is not None:
-            backtest_frame = backtest_frame.loc[backtest_frame["date"] >= not_older_than]
-
-        best = backtest_frame.sort_values(by=criterion, ascending=False)
-        if k_best is not None:
-            best = best.iloc[:k_best]
-        best = best.reset_index(drop=True)
-
-        return LoadResult(
-            ok=True, data=best,
-            message=f"Loaded {len(backtest_frame)} backtest row(s) (after dedup/filter) from {most_recent.name}.",
-            source_path=most_recent, mtime=pd.Timestamp.fromtimestamp(most_recent.stat().st_mtime))
+        df = safe_read_csv(path, usecols=["Datetime", "Close", "Volume"])
+        df["Datetime"] = pd.to_datetime(df["Datetime"], errors="coerce")
+        df = (df.dropna(subset=["Datetime", "Close"]).drop_duplicates("Datetime", keep="last")
+              .sort_values("Datetime").set_index("Datetime"))
+        return LoadResult(ok=not df.empty, data=df, message=f"{len(df)} Stundenkurse aus {path.name}",
+                          source_path=path, mtime=file_mtime(path))
+    except FileUnavailable as e:
+        return _fail(str(e))
     except Exception as e:
-        return LoadResult(ok=False, data=pd.DataFrame(), message="Error loading Backtest Database.", error=str(e))
+        return _fail("Kursarchiv nicht lesbar.", error=str(e))
 
 
-###################### 3. Portfolio / certificate snapshot ######################
-@st.cache_resource
-def get_read_only_data_manager() -> StockPriceDataManager:
+def daily_close(hourly: pd.DataFrame) -> pd.Series:
+    """Last hourly close of each trading day."""
+    return hourly["Close"].groupby(hourly.index.normalize()).last()
+
+
+###################### Live tracking logs (written by predict_and_trade) ######################
+@st.cache_data(ttl=60)
+def load_live_predictions() -> LoadResult:
+    try:
+        df = safe_read_csv(LIVE_PREDICTIONS_CSV, parse_dates=["prediction_timestamp", "target_timestamp"])
+        if df.empty:
+            return _fail("live_predictions.csv ist leer.")
+        df["resolved"] = df["resolved"].astype(str).str.lower().eq("true")
+        df["hit"] = df["hit"].astype(str).str.lower().eq("true")  # only meaningful where resolved
+        # Price source: the pre-#61 ETF proxy trades around 40-50, the pure DAX index around 25,000.
+        df["source"] = np.where(df["reference_price"] > 1000, "DAX", "ETF-Proxy")
+        df["predicted_change"] = df["predicted_ratio"] - 1.0
+        return LoadResult(ok=True, data=df.sort_values("prediction_timestamp"),
+                          message=f"{len(df)} geloggte Vorhersagen", source_path=LIVE_PREDICTIONS_CSV,
+                          mtime=file_mtime(LIVE_PREDICTIONS_CSV))
+    except FileUnavailable as e:
+        return _fail(str(e))
+    except Exception as e:
+        return _fail("live_predictions.csv nicht lesbar.", error=str(e))
+
+
+@st.cache_data(ttl=60)
+def load_trade_log() -> LoadResult:
+    try:
+        df = safe_read_csv(TRADE_LOG_CSV)
+        if df.empty:
+            return _fail("trade_log.csv ist leer.")
+        df["timestamp"] = pd.to_datetime(df["recommendation_timestamp"], format="%Y-%m-%d %H_%M_%S", errors="coerce")
+        df["completed"] = df["completed"].astype(str).str.lower().eq("true")
+        return LoadResult(ok=True, data=df.sort_values("timestamp"), message=f"{len(df)} Empfehlungen",
+                          source_path=TRADE_LOG_CSV, mtime=file_mtime(TRADE_LOG_CSV))
+    except FileUnavailable as e:
+        return _fail(str(e))
+    except Exception as e:
+        return _fail("trade_log.csv nicht lesbar.", error=str(e))
+
+
+@st.cache_data(ttl=60)
+def load_portfolio_snapshots() -> LoadResult:
+    try:
+        df = safe_read_csv(PORTFOLIO_SNAPSHOTS_CSV, parse_dates=["snapshot_timestamp"])
+        if df.empty:
+            return _fail("portfolio_snapshots.csv ist leer.")
+
+        def _n_positions(s):
+            try:
+                return len(json.loads(s)) if isinstance(s, str) and s.strip() else 0
+            except Exception:
+                return np.nan
+
+        df["n_positions"] = df["holdings_json"].apply(_n_positions)
+        return LoadResult(ok=True, data=df.sort_values("snapshot_timestamp"), message=f"{len(df)} Snapshots",
+                          source_path=PORTFOLIO_SNAPSHOTS_CSV, mtime=file_mtime(PORTFOLIO_SNAPSHOTS_CSV))
+    except FileUnavailable as e:
+        return _fail(str(e))
+    except Exception as e:
+        return _fail("portfolio_snapshots.csv nicht lesbar.", error=str(e))
+
+
+@st.cache_data(ttl=60)
+def load_drift_checks() -> LoadResult:
+    try:
+        df = safe_read_csv(DRIFT_CHECKS_CSV)
+        return LoadResult(ok=not df.empty, data=df, message=f"{len(df)} Drift-Checks",
+                          source_path=DRIFT_CHECKS_CSV, mtime=file_mtime(DRIFT_CHECKS_CSV))
+    except FileUnavailable as e:
+        return _fail(str(e))
+    except Exception as e:
+        return _fail("drift_checks.csv nicht lesbar.", error=str(e))
+
+
+###################### Certificate universe ######################
+def _latest_base_price(row: pd.Series) -> tuple[float, Optional[pd.Timestamp], float]:
     """
-    A throwaway, read-only ``StockPriceDataManager`` -- constructed exactly like ``workflow.py``'s
-    module-level ``data_manager`` (workflow.py ~L75-87), minus ever calling ``.update()``.
-
-    ``non_etf_time_price_tuples`` mirrors workflow.py's hardcoded calibration anchors (~L81-84)
-    verbatim. It is duplicated here rather than imported from workflow.py because importing
-    workflow.py executes its module-level side effects (private/input credential loading, live
-    chatbot/agent/env construction) -- exactly what this read-only dashboard must never trigger
-    (DASHBOARD_AGENDA.md §5). Keep these tuples in sync by hand if workflow.py's anchors change.
-
-    Cached with ``st.cache_resource`` (object identity, not data) per agenda §7.2.
+    (base price, its date, drift per day) from a scraped-certificate row. The CSV stores two
+    (date, base price) observations plus an optional last-scrape value; the base price drifts
+    (financing), so the slope between the two observations is used to extrapolate to "now".
     """
-    return StockPriceDataManager(
-        ticker_symbol="DAX",
-        download_dir=DOWNLOADED_PRICES_DIR,
-        interpolated_files_dir=INTERPOLATED_PRICES_DIR,
-        alpha_vantage_api_key="dashboard-read-only-unused",  # never used: .update()/.downloaded_prices never called
-        env_sampling_rate_minutes=15,
-        is_etf_price_data=True,
-        non_etf_time_price_tuples=[
-            ("2026-06-18 16:00:00", 24996.54),
-            ("2026-06-17 16:00:00", 24816.96),
-            ("2026-06-16 16:00:00", 24942.73),
-            ("2026-06-15 16:00:00", 25068.37),
-        ],
-        include_scraped_downloads=False,
-    )
+    pts = []
+    for d_col, p_col in [("date_base_price_tuple_0", "date_base_price_tuple_1"),
+                         ("date_base_price_tuple2_0", "date_base_price_tuple2_1"),
+                         ("last_scrape_date", "last_scrape_base_price")]:
+        d, p = pd.to_datetime(row.get(d_col), errors="coerce"), pd.to_numeric(row.get(p_col), errors="coerce")
+        if pd.notna(d) and pd.notna(p):
+            pts.append((d, float(p)))
+    if not pts:
+        return (np.nan, None, 0.0)
+    pts.sort()
+    slope = 0.0
+    if len(pts) >= 2 and (pts[-1][0] - pts[0][0]).days > 0:
+        slope = (pts[-1][1] - pts[0][1]) / (pts[-1][0] - pts[0][0]).days
+    return (pts[-1][1], pts[-1][0], slope)
 
 
-def _build_portfolio_dataframe(portfolio: KOCertificateSet) -> pd.DataFrame:
-    """Render the exact fields ``workflow.py``'s ``describe_portfolio()`` shows, as a DataFrame."""
+def approx_leverage(direction: str, underlying: float, base: float) -> float:
+    """KO-certificate leverage = S / |S - B| (long: B < S; short: B > S); NaN if knocked out."""
+    if any(pd.isna(v) for v in (underlying, base)):
+        return np.nan
+    gap = (underlying - base) if direction == "long" else (base - underlying)
+    return underlying / gap if gap > 0 else np.nan
+
+
+@st.cache_data(ttl=300)
+def load_certificate_universe(underlying: Optional[float] = None,
+                              at: Optional[pd.Timestamp] = None) -> LoadResult:
+    """
+    Newest "Scraped Certificate Set" CSV plus an approximate current leverage per certificate.
+
+    Approximation (labelled as such in the UI): base price extrapolated linearly from its two
+    scraped observations to ``at``; leverage = S/|S-B|. The live system computes the exact value
+    via KOCertificateSet.leverage_series; this is for orientation only.
+    """
+    path = newest_file(PORTFOLIOS_DIR, contains="Scraped Certificate Set")
+    if path is None:
+        return _fail("Keine 'Scraped Certificate Set'-Datei gefunden.")
+    try:
+        df = safe_read_csv(path)
+        at = pd.Timestamp(at) if at is not None else pd.Timestamp.now()
+        bases = df.apply(_latest_base_price, axis=1, result_type="expand")
+        df["base_price"], df["base_date"], df["base_drift_per_day"] = bases[0], bases[1], bases[2]
+        df["base_now"] = [b + s * max(0, (at - d).days) if d is not None and pd.notna(b) else b
+                          for b, d, s in zip(df["base_price"], df["base_date"], df["base_drift_per_day"])]
+        df["leverage"] = [approx_leverage(dirn, underlying, b) for dirn, b in zip(df["direction"], df["base_now"])]
+        return LoadResult(ok=True, data=df, message=f"{len(df)} Zertifikate aus {path.name}",
+                          source_path=path, mtime=file_mtime(path))
+    except FileUnavailable as e:
+        return _fail(str(e))
+    except Exception as e:
+        return _fail("Zertifikatsliste nicht lesbar.", error=str(e))
+
+
+def leverage_coverage(universe: pd.DataFrame) -> pd.DataFrame:
+    """Per (direction, bucket): is there a certificate with approx. leverage inside it?"""
     rows = []
-    for product in portfolio.ko_certificates:
-        rows.append({
-            "ISIN": product.isin,
-            "Type": product.direction,
-            "Last Leverage": product.leverage_series.iloc[-1].item(),
-            "Base Price Change p.a. (%)": product.base_price_change_per_annum * 100,
-        })
+    for direction in ("long", "short"):
+        sub = universe[universe["direction"] == direction]
+        for lo, hi in LEVERAGE_BUCKETS:
+            cand = sub[(sub["leverage"] >= lo) & (sub["leverage"] <= hi)].sort_values("leverage")
+            rows.append({"direction": direction, "bucket": f"{lo:g}–{hi:g}x", "n": len(cand),
+                         "isin": cand["isin"].iloc[0] if len(cand) else None})
     return pd.DataFrame(rows)
 
 
-@st.cache_data(ttl=300)
-def load_portfolio_snapshot() -> LoadResult:
-    """
-    Load the most recent "Scraped Certificate Set" portfolio CSV via the exact production reuse
-    path DASHBOARD_AGENDA.md §1.8 documents: ``KOCertificateSet.load_from_csv`` +
-    ``StockPriceDataManager.non_etf_env_interp_prices`` -- no re-parsing of the certificate schema.
-
-    Explicitly labeled "certificate metadata as of last successful scrape", not "current holdings"
-    (agenda §1.7's distinction) -- the caller (the page) is responsible for surfacing that label;
-    this loader just supplies the data and its freshness timestamp.
-    """
-    try:
-        if not SAVED_PORTFOLIOS_DIR.is_dir():
-            return LoadResult(ok=False, data=pd.DataFrame(),
-                              message=f"No data yet: {SAVED_PORTFOLIOS_DIR} does not exist.")
-        try:
-            portfolio_path = filemgmt.most_recent_file(SAVED_PORTFOLIOS_DIR, ".csv", ["Scraped"])
-        except (ValueError, FileNotFoundError):
-            return LoadResult(ok=False, data=pd.DataFrame(),
-                              message=f"No data yet: no 'Scraped Certificate Set' CSV found in {SAVED_PORTFOLIOS_DIR}.")
-        portfolio_path = Path(portfolio_path)
-
-        dm = get_read_only_data_manager()
-        try:
-            underlying_prices = dm.non_etf_env_interp_prices
-        except Exception as e:
-            return LoadResult(ok=False, data=pd.DataFrame(),
-                              message=("Cannot compute underlying price series -- no interpolated DAX price CSV "
-                                       f"found in {INTERPOLATED_PRICES_DIR} (this is a separate data source from "
-                                       "the portfolio CSV itself)."),
-                              error=str(e))
-
-        portfolio = KOCertificateSet.load_from_csv(file_path=str(portfolio_path),
-                                                   underlying_price_series=underlying_prices)
-        df = _build_portfolio_dataframe(portfolio)
-
-        return LoadResult(
-            ok=True, data=df,
-            message=f"Loaded {len(df)} certificate(s) from {portfolio_path.name}.",
-            source_path=portfolio_path, mtime=pd.Timestamp.fromtimestamp(portfolio_path.stat().st_mtime))
-    except Exception as e:
-        return LoadResult(ok=False, data=pd.DataFrame(), message="Error loading portfolio snapshot.", error=str(e))
+###################### Model checkpoints (filenames only) ######################
+_CKPT_RE = re.compile(
+    r"^(?P<date>\d{4}-\d{2}-\d{2}) (?P<time>\d{2}_\d{2}_\d{2}) (?P<arch>\w+) Model SR(?P<sr>\d+) RW(?P<rw>\d+) "
+    r"FH(?P<fh>\d+).*?TrainHR(?P<trainhr>[\d.]+)\s*ValHR(?P<valhr>[\d.]+)\.pt$")
 
 
 @st.cache_data(ttl=300)
-def load_leverage_coverage(leverage_categories: tuple = (1.0, 2.0, 3.0, 4.0, 5.0),
-                           include_open_leverage_category: bool = False) -> LoadResult:
-    """
-    Per (direction, leverage bucket) coverage matrix (2026-08-03, user request): does at least one
-    currently tradeable certificate exist for every bucket the agent's action space could produce?
-    Reuses `KOCertificateSet.check_current_leverage_coverage` -- the exact same
-    `get_product_from_leverage_span` matching logic the live trading step itself uses -- against the
-    same "certificate universe as of last scrape" data source as `load_portfolio_snapshot` (read-only,
-    no scraping triggered here; see `workflow.py`'s `ensure_leverage_coverage` for the scheduled job
-    that actually fills a gap).
-
-    Parameters
-    ----------
-    leverage_categories : tuple of float, optional
-        Bucket lower bounds. Defaults to the production config (1,2,3,4,5) -- pass the dashboard's own
-        copy if it ever needs to differ from `RLTradingEnv`'s default.
-    include_open_leverage_category : bool, optional
-        Whether the last bucket is open-ended. Defaults to False (production config).
-    """
-    try:
-        if not SAVED_PORTFOLIOS_DIR.is_dir():
-            return LoadResult(ok=False, data=pd.DataFrame(),
-                              message=f"No data yet: {SAVED_PORTFOLIOS_DIR} does not exist.")
-        try:
-            portfolio_path = filemgmt.most_recent_file(SAVED_PORTFOLIOS_DIR, ".csv", ["Scraped"])
-        except (ValueError, FileNotFoundError):
-            return LoadResult(ok=False, data=pd.DataFrame(),
-                              message=f"No data yet: no 'Scraped Certificate Set' CSV found in {SAVED_PORTFOLIOS_DIR}.")
-        portfolio_path = Path(portfolio_path)
-
-        dm = get_read_only_data_manager()
-        try:
-            underlying_prices = dm.non_etf_env_interp_prices
-        except Exception as e:
-            return LoadResult(ok=False, data=pd.DataFrame(),
-                              message=("Cannot compute underlying price series -- no interpolated DAX price CSV "
-                                       f"found in {INTERPOLATED_PRICES_DIR}."),
-                              error=str(e))
-
-        portfolio = KOCertificateSet.load_from_csv(file_path=str(portfolio_path),
-                                                   underlying_price_series=underlying_prices)
-        coverage = portfolio.check_current_leverage_coverage(
-            date=underlying_prices.index.max(), leverage_categories=list(leverage_categories),
-            include_open_leverage_category=include_open_leverage_category)
-
-        n_missing = int((~coverage['covered']).sum())
-        message = (f"All {len(coverage)} leverage buckets covered." if n_missing == 0
-                  else f"{n_missing} of {len(coverage)} leverage bucket(s) uncovered.")
-        return LoadResult(
-            ok=True, data=coverage, message=message,
-            source_path=portfolio_path, mtime=pd.Timestamp.fromtimestamp(portfolio_path.stat().st_mtime))
-    except Exception as e:
-        return LoadResult(ok=False, data=pd.DataFrame(), message="Error loading leverage coverage.", error=str(e))
-
-
-###################### Production panels (2026-07-27) ######################
-# These three read the new predict_and_trade logging hooks (workflow.py, PHASE2_IMPLEMENTATION_AGENDA.md
-# §4 + the portfolio-snapshot/trade-log additions) -- distinct from load_portfolio_snapshot above, which
-# reads the scraped CERTIFICATE UNIVERSE csv (available products, not current holdings).
-
-@st.cache_data(ttl=60)
-def load_last_prediction() -> LoadResult:
-    """ Most recent row(s) per predictor from live_predictions.csv (the drift-monitoring log). """
-    try:
-        if not LIVE_PREDICTIONS_CSV.exists():
-            return LoadResult(ok=False, data=pd.DataFrame(),
-                              message="No prediction has been logged yet -- predict_and_trade hasn't run "
-                                      "since this logging hook landed (2026-07-27).")
-        df = pd.read_csv(LIVE_PREDICTIONS_CSV, parse_dates=['prediction_timestamp', 'target_timestamp'])
-        if df.empty:
-            return LoadResult(ok=False, data=df, message="live_predictions.csv exists but is empty.")
-        latest_ts = df['prediction_timestamp'].max()
-        latest = df[df['prediction_timestamp'] == latest_ts].sort_values('preset_type')
-        return LoadResult(ok=True, data=latest,
-                          message=f"Latest prediction round: {latest_ts} ({len(latest)} predictor(s)).",
-                          source_path=LIVE_PREDICTIONS_CSV,
-                          mtime=pd.Timestamp.fromtimestamp(LIVE_PREDICTIONS_CSV.stat().st_mtime))
-    except Exception as e:
-        return LoadResult(ok=False, data=pd.DataFrame(), message="Error loading last prediction.", error=str(e))
-
-
-@st.cache_data(ttl=60)
-def load_prediction_history(predictor_name: Optional[str] = None) -> LoadResult:
-    """
-    Full prediction history (not just the latest round) from live_predictions.csv, for the
-    recent-vs-previous-predictions chart (2026-07-28 addition). Unlike `load_last_prediction`, this
-    keeps every historical row so the dashboard can plot predicted-vs-actual over time, not just the
-    most recent round.
-
-    Parameters
-    ----------
-    predictor_name : str, optional
-        If given, filter to this predictor only. If None, return all predictors' rows (e.g. to
-        populate a predictor-picker widget with the set of names actually logged).
-    """
-    try:
-        if not LIVE_PREDICTIONS_CSV.exists():
-            return LoadResult(ok=False, data=pd.DataFrame(),
-                              message="No prediction has been logged yet -- predict_and_trade hasn't run "
-                                      "since this logging hook landed (2026-07-27).")
-        df = pd.read_csv(LIVE_PREDICTIONS_CSV, parse_dates=['prediction_timestamp', 'target_timestamp'])
-        if df.empty:
-            return LoadResult(ok=False, data=df, message="live_predictions.csv exists but is empty.")
-        if predictor_name is not None:
-            df = df[df['predictor_name'] == predictor_name]
-            if df.empty:
-                return LoadResult(ok=False, data=df,
-                                  message=f"No logged predictions for predictor {predictor_name!r}.")
-        df = df.sort_values('prediction_timestamp')
-        return LoadResult(ok=True, data=df, message=f"Loaded {len(df)} historical prediction row(s).",
-                          source_path=LIVE_PREDICTIONS_CSV,
-                          mtime=pd.Timestamp.fromtimestamp(LIVE_PREDICTIONS_CSV.stat().st_mtime))
-    except Exception as e:
-        return LoadResult(ok=False, data=pd.DataFrame(), message="Error loading prediction history.", error=str(e))
-
-
-@st.cache_data(ttl=60)
-def load_open_positions() -> LoadResult:
-    """ Most recent real (scraped, not simulated) portfolio snapshot from portfolio_snapshots.csv. """
-    try:
-        if not PORTFOLIO_SNAPSHOTS_CSV.exists():
-            return LoadResult(ok=False, data=pd.DataFrame(),
-                              message="No portfolio snapshot logged yet -- predict_and_trade hasn't run "
-                                      "since this logging hook landed (2026-07-27).")
-        df = pd.read_csv(PORTFOLIO_SNAPSHOTS_CSV, parse_dates=['snapshot_timestamp'])
-        if df.empty:
-            return LoadResult(ok=False, data=df, message="portfolio_snapshots.csv exists but is empty.")
-        latest = df.iloc[-1]
-        holdings = json.loads(latest['holdings_json']) if latest['holdings_json'] else {}
-        holdings_df = pd.DataFrame(
-            [{'isin': isin, 'shares': shares} for isin, shares in holdings.items()]
-        ) if holdings else pd.DataFrame(columns=['isin', 'shares'])
-        return LoadResult(
-            ok=True, data={'timestamp': latest['snapshot_timestamp'], 'cash': latest['cash'],
-                          'value': latest['value'], 'holdings': holdings_df},
-            message=f"As of {latest['snapshot_timestamp']}: cash={latest['cash']:.2f}, value={latest['value']:.2f}, "
-                   f"{len(holdings_df)} open position(s).",
-            source_path=PORTFOLIO_SNAPSHOTS_CSV,
-            mtime=pd.Timestamp.fromtimestamp(PORTFOLIO_SNAPSHOTS_CSV.stat().st_mtime))
-    except Exception as e:
-        return LoadResult(ok=False, data=pd.DataFrame(), message="Error loading open positions.", error=str(e))
-
-
-@st.cache_data(ttl=60)
-def load_last_trades(n_last: int = 20) -> LoadResult:
-    """ Most recent trade recommendations from trade_log.csv. """
-    try:
-        if not TRADE_LOG_CSV.exists():
-            return LoadResult(ok=False, data=pd.DataFrame(),
-                              message="No trade has been logged yet -- predict_and_trade hasn't recommended "
-                                      "a trade since this logging hook landed (2026-07-27).")
-        df = pd.read_csv(TRADE_LOG_CSV, parse_dates=['recommendation_timestamp'])
-        if df.empty:
-            return LoadResult(ok=False, data=df, message="trade_log.csv exists but is empty.")
-        recent = df.sort_values('recommendation_timestamp', ascending=False).head(n_last)
-        return LoadResult(ok=True, data=recent, message=f"Loaded {len(recent)} of {len(df)} logged trade(s).",
-                          source_path=TRADE_LOG_CSV,
-                          mtime=pd.Timestamp.fromtimestamp(TRADE_LOG_CSV.stat().st_mtime))
-    except Exception as e:
-        return LoadResult(ok=False, data=pd.DataFrame(), message="Error loading last trades.", error=str(e))
-
-
-###################### 4. Prediction plot gallery ######################
-@st.cache_data(ttl=60)
-def list_prediction_plots(n: int = 24) -> LoadResult:
-    """List the N most recent prediction plot PNGs, newest first (DASHBOARD_AGENDA.md §1.7, §3.1.4)."""
-    try:
-        if not PREDICTION_PLOTS_DIR.is_dir():
-            return LoadResult(ok=False, data=[],
-                              message=f"No data yet: {PREDICTION_PLOTS_DIR} does not exist.")
-        pngs = sorted(PREDICTION_PLOTS_DIR.glob("*.png"), key=lambda p: p.stat().st_mtime, reverse=True)
-        if not pngs:
-            return LoadResult(ok=False, data=[],
-                              message=f"No data yet: no .png files found in {PREDICTION_PLOTS_DIR}.")
-
-        items = [
-            {"path": str(p), "name": p.name, "mtime": pd.Timestamp.fromtimestamp(p.stat().st_mtime)}
-            for p in pngs[:n]
-        ]
-        return LoadResult(
-            ok=True, data=items,
-            message=f"Found {len(pngs)} prediction plot(s); showing {len(items)} most recent.",
-            source_path=pngs[0], mtime=items[0]["mtime"])
-    except Exception as e:
-        return LoadResult(ok=False, data=[], message="Error listing prediction plots.", error=str(e))
-
-
-###################### 5. Model checkpoint inventory ######################
-@st.cache_resource
-def _build_predictor_manager() -> PredictorManager:
-    """
-    Read-only checkpoint inventory via ``PredictorManager`` (DASHBOARD_AGENDA.md §1.8, §3.1.5).
-
-    ``data_manager=None`` is safe here: ``add_predictor``/``add_predictors_from_dir`` only touch
-    filenames, ``Path.glob``, and string parsing -- ``data_manager`` is only consulted by
-    ``instantiate_predictor`` (via ``get_predictors_by_type_sorted(return_instances=True)``), which
-    this dashboard never calls (verified against ``src/pipeline/predictors.py`` directly).
-    """
-    return PredictorManager(data_manager=None, initialisation_dir=WORKING_DIR_PREDICTORS, recursive=True)
-
-
-@st.cache_data(ttl=300)
-def load_checkpoint_inventory(retention_days: int = 30) -> LoadResult:
-    """
-    Build a checkpoint inventory DataFrame: one row per *distinct named* predictor as inferred by
-    ``PredictorManager`` (architecture, preset, val/train hit rate, RW/FH, whether it falls within
-    the ``retention_days``-day fine-tune retention window per CLAUDE.md).
-
-    Note: ``PredictorManager.predictors`` is keyed by an inferred name, so two raw `.pt` files that
-    infer to the same name collapse to one entry -- the loader message reports both the raw file
-    count and the distinct-name count so this isn't silently hidden.
-    """
+def load_checkpoints() -> LoadResult:
+    """Every .pt under working_dir_pred_manager, parsed from its filename (preset, ValHR, date)."""
     try:
         if not WORKING_DIR_PREDICTORS.is_dir():
-            return LoadResult(ok=False, data=pd.DataFrame(),
-                              message=f"No data yet: {WORKING_DIR_PREDICTORS} does not exist.")
-        raw_files = list(WORKING_DIR_PREDICTORS.glob("**/*.pt"))
-        if not raw_files:
-            return LoadResult(ok=False, data=pd.DataFrame(),
-                              message=f"No data yet: no .pt checkpoints found in {WORKING_DIR_PREDICTORS}.")
-
-        pm = _build_predictor_manager()
-        cutoff = pd.Timestamp.now() - pd.Timedelta(days=retention_days)
-
+            return _fail(f"{WORKING_DIR_PREDICTORS} existiert nicht.")
+        lookup = {v: k for k, v in PRESETS.items()}
         rows = []
-        for name, info in pm.predictors.items():
-            file_path = Path(info["file_path"])
-            try:
-                file_date = pd.Timestamp(datetime.strptime(file_path.name[:10], "%Y-%m-%d"))
-            except ValueError:
-                file_date = pd.NaT
+        for p in WORKING_DIR_PREDICTORS.glob("**/*.pt"):
+            m = _CKPT_RE.match(p.name)
+            if not m:
+                continue
+            key = (int(m["sr"]), int(m["rw"]), int(m["fh"]))
             rows.append({
-                "Name": name,
-                "Architecture": info["architecture"],
-                "Preset": info["preset_type"],
-                "Val Hit Rate": info["validation_hit_rate"],
-                "Train Hit Rate": info["training_hit_rate"],
-                "Rolling Window": info["rolling_window_size"],
-                "Forecast Horizon": info["forecast_horizon_size"],
-                "File Date": file_date,
-                "Within Retention Window": bool(file_date >= cutoff) if pd.notna(file_date) else None,
-                "File Path": str(file_path),
+                "preset": lookup.get(key, "custom"),
+                "architecture": m["arch"],
+                "trained": pd.Timestamp(f"{m['date']} {m['time'].replace('_', ':')}"),
+                "val_hr": float(m["valhr"].rstrip(".")),
+                "train_hr": float(m["trainhr"].rstrip(".")),
+                "file": p.name,
+                "subdir": str(p.parent.relative_to(WORKING_DIR_PREDICTORS)),
             })
         df = pd.DataFrame(rows)
-
-        message = (f"Found {len(raw_files)} raw .pt checkpoint file(s) on disk; {len(df)} distinct named "
-                   f"predictor(s) after filename-based inference (duplicates by inferred name collapse).")
-        return LoadResult(ok=True, data=df, message=message,
-                          source_path=WORKING_DIR_PREDICTORS, mtime=_newest_mtime(raw_files))
+        if df.empty:
+            return _fail("Keine .pt-Checkpoints gefunden.")
+        df["age_days"] = (pd.Timestamp.now() - df["trained"]).dt.total_seconds() / 86400
+        return LoadResult(ok=True, data=df.sort_values("trained"), message=f"{len(df)} Checkpoints",
+                          source_path=WORKING_DIR_PREDICTORS, mtime=df["trained"].max())
     except Exception as e:
-        return LoadResult(ok=False, data=pd.DataFrame(), message="Error loading checkpoint inventory.", error=str(e))
+        return _fail("Checkpoint-Verzeichnis nicht lesbar.", error=str(e))
 
 
-###################### 6/7. Tier-2 placeholders (drift status, scrape health) ######################
-@st.cache_data(ttl=60)
-def load_drift_status() -> LoadResult:
-    """
-    Drift-monitoring data source (DASHBOARD_AGENDA.md §1.5, §3.2.6).
+@st.cache_data(ttl=120)
+def latest_prediction_plot() -> LoadResult:
+    path = newest_file(PREDICTION_PLOTS_DIR, pattern="*.png")
+    if path is None:
+        return _fail("Keine Vorhersage-Grafik gefunden.", data=None)
+    return LoadResult(ok=True, data=str(path), message=path.name, source_path=path, mtime=file_mtime(path))
 
-    `PHASE2_IMPLEMENTATION_AGENDA.md` §4's `monitor_drift`/`log_live_predictions`/`evaluate_drift`
-    landed in code 2026-07-27 (`FINDINGS_LEDGER.md` #31) -- this is no longer blocked on
-    implementation. It's still blocked on two live-data prerequisites no amount of code can skip:
-    (1) a walk-forward baseline must actually be generated and saved via `save_walk_forward_baseline`
-    (as of 2026-07-28, `data/walk_forward_baselines/` does not exist -- never called against real data
-    yet); (2) `predict_and_trade` needs to run in production for a while to accumulate resolved live
-    predictions (`evaluate_drift`'s own `min_n_resolved=15` gate). Once both exist, this function
-    starts returning real data with no page-side changes needed.
-    """
+
+###################### Data coverage ######################
+_SPAN_RE = re.compile(r"(\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})")
+
+
+@st.cache_data(ttl=300)
+def hourly_coverage_stats() -> LoadResult:
+    """Span, last bar, gaps and zero-volume share for the hourly ^GDAXI archive."""
+    res = load_hourly_prices()
+    if not res.ok:
+        return res
+    df = res.data
+    idx = df.index
+    weekdays = pd.bdate_range(idx.min().normalize(), idx.max().normalize())
+    have = set(idx.normalize())
+    missing = [d for d in weekdays if d not in have]
+    last_year = pd.Timestamp(idx.max()) - pd.Timedelta(days=365)
+    diffs = pd.Series(idx[1:] - idx[:-1], index=idx[1:])
+    largest = diffs.idxmax() if len(diffs) else None
+    vol = df["Volume"]
+    recent = df[df.index >= idx.max() - pd.Timedelta(days=90)]["Volume"]
+    zero_runs_start = None
+    if (vol > 0).any():
+        last_nonzero = vol[vol > 0].index.max()
+        if last_nonzero < idx.max():
+            zero_runs_start = last_nonzero
+    return LoadResult(ok=True, data={
+        "start": idx.min(), "end": idx.max(), "n_bars": len(df),
+        "missing_weekdays_total": len(missing),
+        "missing_weekdays_last_year": sum(1 for d in missing if d >= last_year),
+        "largest_gap": diffs.max() if len(diffs) else None,
+        "largest_gap_end": largest,
+        "zero_volume_share": float((vol.fillna(0) == 0).mean()),
+        "zero_volume_share_90d": float((recent.fillna(0) == 0).mean()) if len(recent) else np.nan,
+        "volume_zero_since": zero_runs_start,
+        "file": res.source_path.name,
+    }, message=res.message, source_path=res.source_path, mtime=res.mtime)
+
+
+@st.cache_data(ttl=300)
+def interpolated_coverage() -> LoadResult:
+    """Newest interpolated file per (series, resolution) -- span parsed from the filename only."""
     try:
-        if not DRIFT_CHECKS_CSV.exists():
-            return LoadResult(
-                ok=False, data=pd.DataFrame(),
-                message=("Implemented in code (see FINDINGS_LEDGER.md #31), but no live data yet -- "
-                         "needs a saved walk-forward baseline (`save_walk_forward_baseline`, not yet "
-                         "run) and several weeks of live `predict_and_trade` runs to accumulate "
-                         f"resolved predictions before `monitor_drift` produces {DRIFT_CHECKS_CSV}."))
-        df = pd.read_csv(DRIFT_CHECKS_CSV)
-        return LoadResult(ok=True, data=df, message=f"Loaded {len(df)} drift-check row(s) from {DRIFT_CHECKS_CSV.name}.",
-                          source_path=DRIFT_CHECKS_CSV, mtime=pd.Timestamp.fromtimestamp(DRIFT_CHECKS_CSV.stat().st_mtime))
+        if not INTERPOLATED_PRICES_DIR.is_dir():
+            return _fail(f"{INTERPOLATED_PRICES_DIR.name}/ existiert nicht.")
+        newest = {}
+        for p in INTERPOLATED_PRICES_DIR.glob("*.csv"):
+            m = re.search(r"DAX (open|volume) Interpolated Prices at (\w+) from", p.name)
+            if not m:
+                continue
+            key = (m.group(1), m.group(2))
+            if key not in newest or p.name > newest[key].name:
+                newest[key] = p
+        rows = []
+        for (series, res), p in newest.items():
+            span = _SPAN_RE.search(p.name)
+            rows.append({"series": series, "resolution": res, "file": p.name,
+                         "start": pd.Timestamp(span.group(1)) if span else pd.NaT,
+                         "end": pd.Timestamp(span.group(2)) if span else pd.NaT,
+                         "written": file_mtime(p)})
+        df = pd.DataFrame(rows)
+        return LoadResult(ok=not df.empty, data=df, message=f"{len(df)} Reihen")
     except Exception as e:
-        return LoadResult(ok=False, data=pd.DataFrame(), message="Error loading drift status.", error=str(e))
+        return _fail("Interpolierte Kurse nicht lesbar.", error=str(e))
 
 
-@st.cache_data(ttl=60)
-def load_scrape_health() -> LoadResult:
-    """
-    Scrape-health data source (DASHBOARD_AGENDA.md §1.6, §3.2.7).
-
-    Genuinely does not exist yet: ``SCRAPER_MIGRATION_AGENDA.md`` §6 designs
-    ``data/scrape_tracking/scrape_run_log.csv`` but it hasn't landed in code (verified this session
-    via grep, see agenda §1.6). Once it exists, this function starts returning real data with no
-    page-side changes needed.
-    """
+@st.cache_data(ttl=300)
+def other_source_spans() -> LoadResult:
+    """Filename-derived spans of the other price sources (no parsing of file contents)."""
+    rows = []
     try:
-        if not SCRAPE_RUN_LOG_CSV.exists():
-            return LoadResult(
-                ok=False, data=pd.DataFrame(),
-                message=("Not implemented yet -- see DASHBOARD_AGENDA.md §3.2.7 / "
-                         "SCRAPER_MIGRATION_AGENDA.md §6. Blocked on that agenda's redesigned "
-                         f"`update_portfolio`/scrape-tracking landing and producing {SCRAPE_RUN_LOG_CSV}."))
-        df = pd.read_csv(SCRAPE_RUN_LOG_CSV)
-        return LoadResult(ok=True, data=df, message=f"Loaded {len(df)} scrape-run row(s) from {SCRAPE_RUN_LOG_CSV.name}.",
-                          source_path=SCRAPE_RUN_LOG_CSV, mtime=pd.Timestamp.fromtimestamp(SCRAPE_RUN_LOG_CSV.stat().st_mtime))
+        etf = newest_file(ETF_DAILY_DIR, contains="DAX price data")
+        if etf is not None:
+            span = _SPAN_RE.search(etf.name)
+            rows.append({"source": "ETF-Proxy (Alpha Vantage, Tageskurse)", "file": etf.name,
+                         "start": pd.Timestamp(span.group(1)) if span else pd.NaT,
+                         "end": pd.Timestamp(span.group(2)) if span else pd.NaT, "written": file_mtime(etf)})
+        summary = BACKFILL_STAGING_DIR / "backfill_summary.json"
+        if summary.exists():
+            try:
+                js = json.loads(safe_read_text(summary))
+                rows.append({"source": "Dukascopy-Backfill (Staging, stündlich)", "file": summary.name,
+                             "start": pd.Timestamp(js.get("start")), "end": pd.Timestamp(js.get("end")),
+                             "written": file_mtime(summary)})
+            except FileUnavailable:
+                pass
+        return LoadResult(ok=bool(rows), data=pd.DataFrame(rows), message=f"{len(rows)} Quellen")
     except Exception as e:
-        return LoadResult(ok=False, data=pd.DataFrame(), message="Error loading scrape health.", error=str(e))
+        return _fail("Quellen nicht lesbar.", error=str(e))
+
+
+@st.cache_data(ttl=120)
+def load_intraday_download_log() -> LoadResult:
+    try:
+        df = safe_read_csv(INTRADAY_DOWNLOAD_LOG, parse_dates=["run_timestamp"])
+        df["succeeded"] = df["succeeded"].astype(str).str.lower().eq("true")
+        return LoadResult(ok=not df.empty, data=df, message=f"{len(df)} Downloads",
+                          source_path=INTRADAY_DOWNLOAD_LOG, mtime=file_mtime(INTRADAY_DOWNLOAD_LOG))
+    except FileUnavailable as e:
+        return _fail(str(e))
+    except Exception as e:
+        return _fail("Download-Log nicht lesbar.", error=str(e))
+
+
+@st.cache_data(ttl=120)
+def load_scrape_log() -> LoadResult:
+    try:
+        df = safe_read_csv(SCRAPE_RUN_LOG_CSV, parse_dates=["run_timestamp"])
+        return LoadResult(ok=not df.empty, data=df, message=f"{len(df)} Scrape-Läufe",
+                          source_path=SCRAPE_RUN_LOG_CSV, mtime=file_mtime(SCRAPE_RUN_LOG_CSV))
+    except FileUnavailable as e:
+        return _fail(str(e))
+    except Exception as e:
+        return _fail("Scrape-Log nicht lesbar.", error=str(e))
+
+
+###################### Benchmark #63 ######################
+ARM_LABELS = {
+    "A_prod_equal": "Agent (Produktion)",
+    "B_all7_equal": "Alle 7 Modelle",
+    "C_all7_minvar": "Alle 7, Min-Varianz",
+    "D1_buyhold_1x": "Buy & Hold 1x",
+    "D2_MA_default": "Gleitender Durchschnitt",
+    "_index_hodl": "DAX-Index (ohne Kosten)",
+}
+
+
+@st.cache_data(ttl=600)
+def load_benchmark_63() -> LoadResult:
+    """Arm summaries, paired-bootstrap CIs and significance metadata for both seeds of #63."""
+    try:
+        if not BENCHMARK_63_DIR.is_dir():
+            return _fail(f"{BENCHMARK_63_DIR.name} nicht gefunden.", data={})
+        out = {"arms": [], "boot": [], "meta": {}, "monthly": {}}
+        for seed in ("seed0", "seed1"):
+            d = BENCHMARK_63_DIR / seed
+            arms = safe_read_csv(d / "arm_summary.csv", index_col=0)
+            arms["seed"] = seed
+            out["arms"].append(arms.reset_index().rename(columns={"index": "arm"}))
+            boot = safe_read_csv(d / "paired_bootstrap.csv", index_col=0)
+            boot["seed"] = seed
+            out["boot"].append(boot.reset_index().rename(columns={"index": "comparison"}))
+            try:
+                out["meta"][seed] = json.loads(safe_read_text(d / "significance.json"))
+            except (FileUnavailable, json.JSONDecodeError):
+                out["meta"][seed] = {}
+            try:
+                mon = safe_read_csv(d / "monthly_policy_returns.csv", index_col=0)
+                mon.index = pd.to_datetime(mon.index, errors="coerce")
+                out["monthly"][seed] = mon
+            except FileUnavailable:
+                pass
+        out["arms"] = pd.concat(out["arms"], ignore_index=True)
+        out["boot"] = pd.concat(out["boot"], ignore_index=True)
+        return LoadResult(ok=True, data=out, message="Benchmark #63 geladen", source_path=BENCHMARK_63_DIR,
+                          mtime=file_mtime(BENCHMARK_63_DIR / "WRITEUP.md"))
+    except FileUnavailable as e:
+        return _fail(str(e), data={})
+    except Exception as e:
+        return _fail("Benchmark-Dateien nicht lesbar.", data={}, error=str(e))
+
+
+###################### Research: ledger, sweeps, legacy backtest DB ######################
+def _ledger_status_tag(status: str) -> str:
+    """Coarse German status tag from the ledger's free-text Status column (keyword rules, in order)."""
+    s = status.lower()
+    rules = [
+        (("rejected", "informative null", "does not replicate"), "Verworfen / Null-Ergebnis"),
+        (("not adopted", "not-adopted", "not yet adopted", "not yet wired", "candidate for adoption"),
+         "Validiert, nicht übernommen"),
+        (("partially",), "Teilweise übernommen"),
+        (("not yet implemented", "not fixed", "no code change", "documented", "deferred", "pending", "open"),
+         "Offen"),
+        (("adopted", "fixed", "resolved", "removed", "built"), "Übernommen / umgesetzt"),
+        (("validated", "confirmed", "measured", "read", "gate", "confirms"), "Gemessen / validiert"),
+    ]
+    for keys, tag in rules:
+        if any(k in s for k in keys):
+            return tag
+    return "Sonstiges"
+
+
+def _ledger_area(category: str) -> str:
+    c = category.lower()
+    if any(k in c for k in ("agent", "ensembl", "backtest", "methodology", "pipeline")):
+        return "Agent & Backtests"
+    if any(k in c for k in ("infra", "deployment", "process")):
+        return "Betrieb & Infrastruktur"
+    if "data" in c:
+        return "Daten"
+    return "Modelle & Training"
+
+
+@st.cache_data(ttl=300)
+def load_findings_ledger() -> LoadResult:
+    try:
+        text = safe_read_text(FINDINGS_LEDGER)
+        rows = []
+        for line in text.splitlines():
+            if not re.match(r"^\|\s*\d+\s*\|", line):
+                continue
+            parts = [p.strip() for p in line.strip().strip("|").split("|")]
+            if len(parts) < 7:
+                continue
+            if len(parts) > 7:  # a stray '|' inside a cell -- fold the extras into the effect column
+                parts = parts[:4] + [" | ".join(parts[4:-2])] + parts[-2:]
+            num, date, category, lever, effect, status, source = parts
+            cat_main, _, headline = category.partition(" — ")
+            date_parsed = pd.to_datetime(re.sub(r"[^\d-]", "", date)[:10], errors="coerce")
+            rows.append({"nr": int(num), "date_raw": date, "date": date_parsed, "category": cat_main.strip(),
+                         "headline": headline.strip(), "area": _ledger_area(cat_main), "lever": lever, "effect": effect, "status": status,
+                         "status_tag": _ledger_status_tag(status), "source": source})
+        df = pd.DataFrame(rows).sort_values("nr", ascending=False)
+        return LoadResult(ok=not df.empty, data=df, message=f"{len(df)} Einträge", source_path=FINDINGS_LEDGER,
+                          mtime=file_mtime(FINDINGS_LEDGER))
+    except FileUnavailable as e:
+        return _fail(str(e))
+    except Exception as e:
+        return _fail("FINDINGS_LEDGER.md nicht lesbar.", error=str(e))
+
+
+def _concat_csvs(directory: Path, pattern: str, label: str, strip_suffix: str) -> LoadResult:
+    if not directory.is_dir():
+        return _fail(f"{directory.name}/ existiert nicht.")
+    files = sorted(directory.glob(pattern))
+    frames, failed = [], []
+    for f in files:
+        try:
+            df = safe_read_csv(f)
+        except Exception as e:
+            failed.append(f.name)
+            continue
+        df.insert(0, label, f.name[:-len(strip_suffix)] if f.name.endswith(strip_suffix) else f.stem)
+        frames.append(df)
+    if not frames:
+        return _fail("Keine lesbaren Dateien.")
+    msg = f"{len(frames)} Läufe" + (f" ({len(failed)} nicht lesbar)" if failed else "")
+    return LoadResult(ok=True, data=pd.concat(frames, ignore_index=True, sort=False), message=msg,
+                      source_path=directory, mtime=max((file_mtime(f) for f in files), default=None))
+
+
+@st.cache_data(ttl=300)
+def load_stage_b_sweeps() -> LoadResult:
+    return _concat_csvs(STAGE_B_SWEEPS_DIR, "*.csv", "Sweep-Lauf", ".csv")
+
+
+@st.cache_data(ttl=300)
+def load_stage_c_summaries() -> LoadResult:
+    return _concat_csvs(STAGE_C_WALK_FORWARD_DIR, "*summary.csv", "Validierungslauf", "_summary.csv")
+
+
+@st.cache_data(ttl=600)
+def load_backtest_database() -> LoadResult:
+    """Newest legacy 'Backtest Database' CSV (pre-#61, ETF era), deduplicated."""
+    path = newest_file(SAVED_BACKTESTS_DIR, contains="Backtest Database")
+    if path is None:
+        return _fail("Keine Backtest-Database-Datei gefunden.")
+    try:
+        df = safe_read_csv(path).drop_duplicates(keep="first")
+        return LoadResult(ok=True, data=df, message=f"{len(df)} Zeilen aus {path.name}", source_path=path,
+                          mtime=file_mtime(path))
+    except FileUnavailable as e:
+        return _fail(str(e))
+    except Exception as e:
+        return _fail("Backtest-Database nicht lesbar.", error=str(e))
