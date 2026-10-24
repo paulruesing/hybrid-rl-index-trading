@@ -141,8 +141,19 @@ backtest_portfolio = KOCertificateSet.load_from_csv(
         underlying_price_series=data_manager.non_etf_env_interp_prices, )
 
 
+def native_env_series() -> dict:
+    """
+    The c/d predictors' own training-grid series, so the env cuts their live windows exactly like training
+    does (FINDINGS_LEDGER #64). Re-read after every data_manager.update() -- the env holds a snapshot.
+    """
+    return {('c', 'price'): data_manager.c_interp_prices,
+            ('d', 'price'): data_manager.d_interp_prices,
+            ('d', 'volume'): data_manager.d_interp_volume}
+
+
 # initialise environment:
 env = RLTradingEnv(price_series=data_manager.env_interp_prices,
+                   native_series=native_env_series(),
                    volume_series=data_manager.env_interp_volume,  # 2026-07-26: live-inference wiring
                                                                     # for any use_volume_feature=True
                                                                     # predictor (MULTI_FEATURE_VOLUME_
@@ -984,6 +995,8 @@ def predict_and_trade(add_missing_isins: bool = False):
     data_manager.update(force_include_scraped=True)
     log_intraday_download_result(data_manager)  # Phase 3.1 (agenda §6.3)
     env.price_series = data_manager.env_interp_prices
+    env.volume_series = data_manager.env_interp_volume  # was never refreshed after startup (found 2026-10-24)
+    env.native_series = native_env_series()
     portfolio.update_all_price_series(data_manager.non_etf_env_interp_prices)
 
     # Advance the env to the LATEST step before doing anything that reads from it -- found 2026-08-04.

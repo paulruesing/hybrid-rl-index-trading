@@ -234,6 +234,11 @@ class RLTradingEnv(gym.Env):
                                                     # get_predictor_volume_input strides through it the
                                                     # same way get_predictor_input already strides
                                                     # through price_series for every predictor category.
+                 native_series: dict = None,  # 2026-10-24: {(category, kind): Series} with category in
+                                              # {'c','d'} and kind in {'price','volume'} -- the predictors'
+                                              # own training series (data_manager.c_interp_prices etc.).
+                                              # When given, c/d windows are as-of lookups into these
+                                              # instead of being re-derived from price_series (#64).
                  predictor_instances: [LSTMPredictor] = None,  # to be imported for data preparation
                  precalculate_predictor_observations: bool = True,
                  product_set: KOCertificateSet = None,
@@ -372,6 +377,7 @@ class RLTradingEnv(gym.Env):
         self._date_column = date_column
         self._volume_series = volume_series  # optional; only required if any predictor_instances
                                               # has use_volume_feature=True (get_predictor_volume_input)
+        self._native_series = dict(native_series) if native_series else {}
 
         self.price_sampling_rate_minutes = price_sampling_rate_minutes
 
@@ -715,7 +721,7 @@ class RLTradingEnv(gym.Env):
         return self.current_observation, {'Status': 'Starting new episode'}  # info dict
 
     def _slice_rolling_window(self, series: pd.Series, predictor: LSTMPredictor,
-                              custom_timestamp: pd.Timestamp = None) -> pd.Series:
+                              custom_timestamp: pd.Timestamp = None, kind: str = 'price') -> pd.Series:
         """
         Shared windowing logic behind get_predictor_input/get_predictor_volume_input (2026-07-26
         refactor, no behaviour change for the price path): slices `series` at `predictor`'s own
@@ -736,6 +742,8 @@ class RLTradingEnv(gym.Env):
         # (8,22) hours); since the (9,18) switch (#61) a day has 9 bars, so c/d windows silently spanned
         # ~1.56x their trained time scale at drifting hours (FINDINGS_LEDGER #63/#64).
         if sampling_rate_minutes >= self.SESSION_SAMPLING_RATE_MINUTES:
+            native = self._native_series_for(predictor, kind)
+            if native is not None: return self._slice_native_window(native, predictor, timestamp)
             return self._slice_calendar_window(series, predictor, timestamp)
 
         date_time_int_index = np.argwhere(series[:timestamp])[-1].item()  # last index = index of timestamp
@@ -767,6 +775,30 @@ class RLTradingEnv(gym.Env):
     # A predictor sampling rate of 840 min is this codebase's legacy unit for "one trading day" (c presets),
     # 4200 = five trading days (d presets). Not tied to the env's operating hours.
     SESSION_SAMPLING_RATE_MINUTES = 840
+
+    def _native_series_for(self, predictor: LSTMPredictor, kind: str):
+        """ The native training-grid series for this predictor's category and `kind`, or None. """
+        preset_type = getattr(predictor, 'preset_type', None)
+        if not getattr(self, '_native_series', None) or not preset_type or preset_type == 'custom': return None
+        return self._native_series.get((preset_type[0], kind))
+
+    @staticmethod
+    def _slice_native_window(native: pd.Series, predictor: LSTMPredictor, timestamp: pd.Timestamp) -> pd.Series:
+        """
+        As-of window into a predictor's own training series: its last `rolling_window_size` rows with
+        index < `timestamp` if `predict_before_daily_prediction_hour`, else index <= `timestamp`. Identical
+        to how training windows are cut, so train and live can't drift apart (#64).
+
+        Raises
+        ------
+        ValueError
+            If fewer than `rolling_window_size` rows precede `timestamp`.
+        """
+        mask = native.index < timestamp if predictor.predict_before_daily_prediction_hour else native.index <= timestamp
+        sampled_values = native[mask].iloc[-predictor.rolling_window_size:]
+        if len(sampled_values) < predictor.rolling_window_size or sampled_values.isna().any():
+            raise ValueError("Rolling window size too large for current step.")
+        return sampled_values
 
     def _slice_calendar_window(self, series: pd.Series, predictor: LSTMPredictor,
                                timestamp: pd.Timestamp) -> pd.Series:
@@ -843,7 +875,7 @@ class RLTradingEnv(gym.Env):
             A series of sampled prices representing the historical price data over a sliding window,
             adjusted by the sampling rate and prediction hour configuration.
         """
-        return self._slice_rolling_window(self.price_series, predictor, custom_timestamp)
+        return self._slice_rolling_window(self.price_series, predictor, custom_timestamp, kind='price')
 
     def get_predictor_volume_input(self, predictor: LSTMPredictor, custom_timestamp: pd.Timestamp = None) -> pd.Series:
         """
@@ -867,7 +899,7 @@ class RLTradingEnv(gym.Env):
         if self.volume_series is None:
             raise ValueError(f"Predictor '{predictor.name}' has use_volume_feature=True but this "
                              f"RLTradingEnv has no volume_series.")
-        return self._slice_rolling_window(self.volume_series, predictor, custom_timestamp)
+        return self._slice_rolling_window(self.volume_series, predictor, custom_timestamp, kind='volume')
 
     def init_start_step(self):
         """
@@ -1070,6 +1102,16 @@ class RLTradingEnv(gym.Env):
         self._potential_estimates_dict = None  # volume feeds into potentials for volume-feature
                                                 # predictors -- invalidate the cache like price_series does
         self._volume_series = value
+
+    @property
+    def native_series(self) -> dict:
+        """ {(category, kind): Series} training-grid series for c/d windows (see __init__). """
+        return self._native_series
+
+    @native_series.setter
+    def native_series(self, value: dict):
+        self._potential_estimates_dict = None  # windows change -> cached potentials are stale
+        self._native_series = dict(value) if value else {}
 
     @property
     def price_csv_path(self):

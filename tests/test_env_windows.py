@@ -77,6 +77,28 @@ def test_hourly_predictors_keep_contiguous_bars():
     assert len(window) == 42 and window.index[-1] == series.index[series.index.get_loc(ts) - 1]
 
 
+def test_native_series_is_used_for_cd_with_asof_semantics():
+    series, env = _session_series(), _env()
+    days = pd.bdate_range('2026-01-05', '2026-06-30')
+    native = pd.Series(np.arange(len(days), dtype=float) * 10, index=days + pd.Timedelta(hours=16))
+    env._native_series = {('c', 'price'): native}
+    ts = pd.Timestamp('2026-03-11 16:00')
+    pred = _predictor(840, 15); pred.preset_type = 'c1'
+    window = env._slice_rolling_window(series, pred, ts, kind='price')
+    assert list(window.index) == list(native.index[native.index < ts][-15:])
+    assert window.iloc[-1] == native[native.index < ts].iloc[-1], "values must come from the native series"
+    pred.predict_before_daily_prediction_hour = False
+    assert env._slice_rolling_window(series, pred, ts).index[-1] == ts, "<= t when not predicting before"
+
+
+def test_native_series_falls_back_when_category_or_kind_missing():
+    series, env = _session_series(), _env()
+    env._native_series = {('c', 'price'): pd.Series(dtype=float)}
+    pred = _predictor(4200, 8); pred.preset_type = 'd1'   # no ('d', 'price') entry -> calendar path
+    window = env._slice_rolling_window(series, pred, pd.Timestamp('2026-04-16 16:00'))
+    assert len(window) == 8 and window.index[-1].hour == 16
+
+
 def test_too_short_history_raises():
     series, env = _session_series(end='2026-01-20'), _env()
     try:
