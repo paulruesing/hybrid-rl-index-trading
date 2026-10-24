@@ -107,3 +107,22 @@ item is therefore load-bearing, not cosmetic. Exponential backoff with jitter wa
 research probe; the same treatment belongs in `preprocessing.py`'s production intraday refresh, whose
 current retry is 4 fixed-delay attempts with no growth. Any bulk historical backfill must also
 **cache to the Postgres store on first fetch** so a re-run never re-hits the API.
+
+## 5. Status update 2026-10-24 — Need A implemented, Need B made primary live (FINDINGS_LEDGER #65-#67)
+
+**Need A (deep daily history) — implemented, not yet live.** yfinance `^GDAXI` 1d, 1987-12-30 onward,
+cached in `data/daily_price_downloads_dax/` (settled rows only) and refreshed on every `update()`.
+c/d use it under `cd_price_definition='asof_daily_close'`: row D 16:00 = previous session's close.
+That definition was chosen because the old 16:00 hourly sample can't be extended before 2012, and a
+splice was measured to disagree on 7-9% of target signs (#65). Before 1994 the feed is close-only,
+so Close is the only column that is homogeneous back to 1987. Volume: real exchange volume from
+1999-11. Zeros and three truncated prints are treated as missing. Production keeps the old
+definition until the #63 benchmark has been re-run on the long history and c/d are retrained.
+
+**Need B (intraday) — Dukascopy is now the primary live hourly feed**, with yfinance as the fallback
+(#66). A staleness gate alerts when the hourly archive or the daily history is >1 trading day behind.
+Its first run found the live archive 9 trading days stale.
+
+**Still single-source:** the daily history (yfinance only). Candidate second source if needed:
+Dukascopy daily bars are CFD bars closing at 22:00, not the XETRA 17:30 close. They would need a
+definition check like #65's before use, so they are not wired in.
