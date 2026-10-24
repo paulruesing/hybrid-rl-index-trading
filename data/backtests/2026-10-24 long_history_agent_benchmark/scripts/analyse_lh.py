@@ -73,7 +73,7 @@ def load(seg, seed, barrier, fin):
     d = RES / f'{seg}_seed{seed}_{barrier}_f{fin:.3f}'
     if not (d / 'resolved_config.json').exists(): return None
     meta = json.load(open(d / 'resolved_config.json'))
-    recs = {p.stem: pd.read_csv(p, index_col=0, parse_dates=True) for p in d.glob('*.csv') if p.stem != 'A_collapse_flags'}
+    recs = {p.stem: pd.read_csv(p, index_col=0, parse_dates=True) for p in d.glob('*.csv') if p.stem not in ('A_collapse_flags', 'step_prices')}
     flags = pd.read_csv(d / 'A_collapse_flags.csv', index_col=0, parse_dates=True)
     return meta, recs, flags
 
