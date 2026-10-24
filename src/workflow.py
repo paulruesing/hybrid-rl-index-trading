@@ -955,6 +955,10 @@ def ensure_leverage_coverage() -> None:
     already established for this project: real trade execution stays 2FA-gated and manual; this only
     ever expands what's available to recommend from.
     """
+    # Advance to the latest step first, as predict_and_trade does: a freshly constructed env sits at its
+    # episode start (2013), so after every restart this checked coverage there and reported all 8 buckets
+    # uncovered (the unexplained "8 of 8" in FINDINGS_LEDGER #41; found 2026-10-24, #70).
+    env.current_step = env.total_steps - 2
     coverage = env.product_set.check_current_leverage_coverage(
         date=env.current_step_timestamp, leverage_categories=list(env.leverage_categories),
         include_open_leverage_category=env.include_open_leverage_category)
@@ -1138,10 +1142,16 @@ def predict_and_trade(add_missing_isins: bool = False):
     # status messages:
     chatter(f"Currently we have {wf_cash:.2f} EUR cash in the wikifolio ({wf_cash / wf_value * 100:.2f}%).")
     trade_str_list = []  # describe recommended trades:
+    desk_isins = list(wf_shares_p_isin.keys())
     for trade_dict in trade_implementor.action_log.values():
         if trade_dict["completed"]: continue  # only uncompleted trade
+        # a freshly scraped ISIN need not be on the wikifolio trading desk yet -- this used to raise
+        # ValueError after the prediction message had already gone out (#70)
+        desk_str = (f"This is row {desk_isins.index(trade_dict['isin'])} in wikifolio's trading desk."
+                    if trade_dict['isin'] in desk_isins else
+                    "It is NOT on wikifolio's trading desk yet -- add it to the watchlist first.")
         trade_str_list.append(
-            f"*{trade_dict['action']} {trade_dict['amount'].item() if isinstance(trade_dict['amount'], np.float16) else trade_dict['amount']} shares* of {trade_dict['isin']}. This is row {list(wf_shares_p_isin.keys()).index(trade_dict['isin'])} in wikifolio's trading desk.")
+            f"*{trade_dict['action']} {trade_dict['amount'].item() if isinstance(trade_dict['amount'], np.float16) else trade_dict['amount']} shares* of {trade_dict['isin']}. {desk_str}")
 
     if len(trade_str_list) > 0:
         chatter("The resulting recommended trades are:")  # send via chatbot
