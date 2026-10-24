@@ -505,6 +505,26 @@ def test_transaction_cost_report_concatenates_and_skips_arrayless_presets():
     assert len(report) == 3                                 # 1 leverage x 3 directions for c1 alone
 
 
+def test_resolve_live_predictions_marks_cross_scale_rows_unscoreable():
+    """ETF-era rows (reference ~47) resolved against the pure-DAX series (~25,000) must not count as hits."""
+    import tempfile
+    cols = ['prediction_timestamp', 'predictor_name', 'preset_type', 'architecture', 'reference_price',
+            'predicted_price', 'predicted_ratio', 'target_timestamp', 'resolved', 'actual_price',
+            'actual_ratio', 'hit', 'sq_error_scaled']
+    rows = [['2026-08-10 16:00', 'p', 'c1', 'LSTM', 47.0, 47.5, 47.5 / 47, '2026-08-13 16:00', False] + [np.nan] * 4,
+            ['2026-08-10 16:00', 'p', 'c1', 'LSTM', 25000.0, 25100.0, 1.004, '2026-08-13 16:00', False] + [np.nan] * 4]
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / 'live.csv'
+        pd.DataFrame(rows, columns=cols).to_csv(f, index=False)
+        assert ev.resolve_live_predictions(f, lambda cat, ts: 25200.0) == 2
+        out = pd.read_csv(f)
+        assert out['resolved'].astype(bool).all()
+        assert pd.isna(out.loc[0, 'hit']) and pd.isna(out.loc[0, 'actual_ratio'])
+        assert out.loc[1, 'hit'] in (True, 'True')
+        metrics = ev.compute_live_drift_metrics(f, as_of=pd.Timestamp('2026-08-20'))
+        assert metrics['c1']['n_resolved'] == 1 and metrics['c1']['live_hit_rate'] == 1.0
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_') and callable(v)]
     failed = 0

@@ -1551,6 +1551,9 @@ def log_live_predictions(pred_price_dict: dict, predictor_instances: list, track
     return len(new_rows)
 
 
+_SCALE_GUARD = (0.5, 2.0)  # plausible actual/reference ratio range for any horizon we predict
+
+
 def resolve_live_predictions(tracking_file: Path, price_resolver) -> int:
     """
     Resolve every unresolved logged prediction whose `target_timestamp` has passed (§4b step 1),
@@ -1596,6 +1599,13 @@ def resolve_live_predictions(tracking_file: Path, price_resolver) -> int:
         if actual_price is None or not np.isfinite(actual_price):
             continue  # leave unresolved, retry next check (staleness guard / gap in the series)
         actual_ratio = actual_price / row['reference_price']
+        if not (_SCALE_GUARD[0] < actual_ratio < _SCALE_GUARD[1]):
+            # reference and actual are on different price scales (ETF-era rows ~47 vs. the pure-DAX
+            # series ~25,000 since #61): resolve as unscoreable instead of counting a fake hit/miss
+            df.loc[idx, ['resolved', 'actual_price', 'actual_ratio', 'hit', 'sq_error_scaled']] = \
+                [True, actual_price, np.nan, np.nan, np.nan]
+            n_resolved += 1
+            continue
         hit = bool(np.sign(row['predicted_ratio'] - 1.0) == np.sign(actual_ratio - 1.0))
         sq_error_scaled = float(((row['predicted_ratio'] - actual_ratio) * 100) ** 2)
         df.loc[idx, ['resolved', 'actual_price', 'actual_ratio', 'hit', 'sq_error_scaled']] = \
@@ -1627,9 +1637,10 @@ def compute_live_drift_metrics(tracking_file: Path, as_of: pd.Timestamp = None, 
                  & (df['target_timestamp'] > window_start) & (df['target_timestamp'] <= as_of)]
 
     out = {}
+    resolved = resolved[pd.to_numeric(resolved['hit'], errors='coerce').notna()]  # drop unscoreable rows
     for preset_type, group in resolved.groupby('preset_type'):
         out[preset_type] = {
-            'live_hit_rate': float(group['hit'].mean()),
+            'live_hit_rate': float(pd.to_numeric(group['hit']).mean()),
             'live_mse': float(group['sq_error_scaled'].mean()),
             'n_resolved': int(len(group)),
         }
