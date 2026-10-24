@@ -102,7 +102,7 @@ def fetch_stammdaten_from_deutsche_boerse(isin: str, timeout_ms: int = 8000) -> 
     return result
 
 
-# Confirmed onvista finder-table header order (SCRAPER_MIGRATION_AGENDA.md §1.2.4):
+# Confirmed onvista finder-table header order (SCRAPER_MIGRATION_AGENDA.md §1.2.4, re-confirmed live 2026-10-24):
 # WKN, Basispreis, K.O.-Schwelle, Bewertungstag, Geld Kurs, Brief Kurs, Hebel (Brief), Spread,
 # Merkmale, Emittent, Info, Einstellungen.
 # Column positions are re-derived from the header row at scrape time (never hardcoded), so a future
@@ -120,30 +120,36 @@ _ONVISTA_COLUMN_SPECS = [
     ('features_raw', ('Merkmale',), False),
     ('issuer', ('Emittent',), False),
 ]
+# Columns without which a scraped row is useless to `KOCertificateSet.from_onvista_scrape` (its §4.2
+# algebraic derivation needs all three) -- if any of these vanishes from the header, every row would
+# fall through to a slow per-ISIN Stammdaten fetch, so this is treated as a site-structure change and
+# raised on, rather than degraded to NaN like the other columns (2026-10-24):
+_ONVISTA_CRITICAL_COLUMNS = ('base_price', 'ask_price', 'leverage')
 _ONVISTA_ISIN_RE = re.compile(r'DE000[A-Z0-9]{6}[0-9]')
+# onvista's `idExerciseRight` URL parameter (confirmed live 2026-10-24: the "Short" radio button just
+# navigates to `?idExerciseRight=1`; long products are `2`, and also the unparameterised default):
+_ONVISTA_DIRECTION_PARAM = {'long': '2', 'short': '1'}
+# Consent dialog (Sourcepoint, served from cdn.privacy-mgmt.com inside an iframe). The accept button was
+# renamed "Akzeptieren" -> "Zustimmen und weiter" (consent-or-pay layout, found 2026-10-24) -- which
+# silently broke the old exact-name click, left the dialog up, and made it intercept every later click.
+# Matched by regex over the known/likely variants so a further minor rewording still works:
+_CONSENT_ACCEPT_BUTTON_RE = re.compile(r'^\s*(Zustimmen|Akzeptieren|Alle akzeptieren|Accept|Agree)', re.IGNORECASE)
+# One JS round-trip per table instead of one Playwright call per cell (~1000 calls per page before):
+_ONVISTA_TABLE_JS = """table => ({
+    header: [...table.querySelectorAll('thead th')].map(th => th.innerText.trim()),
+    rows: [...table.querySelectorAll('tbody tr')].map(tr => ({
+        cells: [...tr.querySelectorAll('td')].map(td => td.innerText.trim()),
+        hrefs: [...tr.querySelectorAll('a[href]')].map(a => a.getAttribute('href')),
+    })),
+})"""
 
 
-def _map_onvista_header_columns(header_row) -> dict:
+def _map_onvista_header_columns(header_texts: list) -> dict:
     """
-    Reads the finder table's header row and returns ``{column_name: cell_index}``, matching each
-    expected column by substring against the header's own text rather than a hardcoded position.
-    Tries ``role="cell"`` first (matching the data-row extraction pattern), falls back to
-    ``role="columnheader"`` -- confirmed live that the header row's cells are plain ``<th>``
-    elements exposing an *implicit* ARIA ``columnheader`` role (no explicit ``role`` attribute), so
-    a CSS attribute-selector fallback would silently find nothing; ``get_by_role`` resolves the
-    implicit role correctly and must be used instead.
+    Maps the finder table's header texts to ``{column_name: cell_index}``, matching each expected
+    column (``_ONVISTA_COLUMN_SPECS``) by substring against the header's own text rather than a
+    hardcoded position.
     """
-    header_cells = header_row.get_by_role("cell")
-    if header_cells.count() == 0:
-        header_cells = header_row.get_by_role("columnheader")
-    n_header_cells = header_cells.count()
-    header_texts = []
-    for i in range(n_header_cells):
-        try:
-            header_texts.append(header_cells.nth(i).inner_text(timeout=1000))
-        except PlaywrightTimeoutError:
-            header_texts.append("")
-
     column_index_map = {}
     for col_name, match_substrings, _ in _ONVISTA_COLUMN_SPECS:
         for i, text in enumerate(header_texts):
@@ -153,17 +159,96 @@ def _map_onvista_header_columns(header_row) -> dict:
     return column_index_map
 
 
+def dismiss_consent_dialog(page, timeout_ms: int = 5000) -> bool:
+    """
+    Accepts a Sourcepoint/privacy-mgmt.com cookie-consent dialog if one is shown (used by onvista; the
+    dialog lives inside an iframe and covers the whole page with a click-intercepting overlay).
+
+    Parameters
+    ----------
+    page : playwright.sync_api.Page
+        The page the dialog may be shown on.
+    timeout_ms : int, optional
+        How long to wait for the dialog's iframe to appear. Defaults to 5000.
+
+    Returns
+    -------
+    bool
+        True if a dialog was found and accepted, False if none appeared (not an error).
+
+    Raises
+    ------
+    RuntimeError
+        If the dialog IS shown but no accept button matching ``_CONSENT_ACCEPT_BUTTON_RE`` can be
+        clicked -- i.e. the consent UI changed again. Raised rather than swallowed because a dialog
+        left open blocks every later click on the page (the 2026-08/10 failure mode).
+    """
+    consent_iframe = page.locator('iframe[id^="sp_message_iframe"], iframe[src*="privacy-mgmt.com"]').first
+    try:
+        consent_iframe.wait_for(state="attached", timeout=timeout_ms)
+    except PlaywrightTimeoutError:
+        return False   # no consent dialog this time (e.g. consent cookie already set in this context)
+
+    try:
+        consent_iframe.content_frame.get_by_role("button", name=_CONSENT_ACCEPT_BUTTON_RE).first.click(timeout=timeout_ms)
+        page.locator('[id^="sp_message_container"]').first.wait_for(state="detached", timeout=timeout_ms)
+    except PlaywrightTimeoutError as e:
+        try:
+            button_texts = consent_iframe.content_frame.get_by_role("button").all_inner_texts()
+        except Exception:
+            button_texts = "<unreadable>"
+        raise RuntimeError(
+            f"Cookie-consent dialog shown but could not be accepted -- the consent UI probably changed. "
+            f"Buttons found: {button_texts}; expected one matching {_CONSENT_ACCEPT_BUTTON_RE.pattern!r} "
+            f"(web_interaction._CONSENT_ACCEPT_BUTTON_RE). ({e})")
+    return True
+
+
+def _goto_with_retry(page, url: str, timeout_ms: int, attempts: int = 3, backoff_s: float = 5.0) -> None:
+    """ ``page.goto`` with a few retries on navigation timeout (onvista occasionally hangs on load). """
+    for attempt in range(1, attempts + 1):
+        try:
+            page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+            return
+        except PlaywrightTimeoutError as e:
+            if attempt == attempts:
+                raise RuntimeError(f"page navigation timed out {attempts}x for {url} ({e})")
+            time.sleep(backoff_s * attempt)
+
+
+def _default_onvista_leverage_ranges(leverage_categories: tuple = (1.0, 2.0, 3.0, 4.0, 5.0),
+                                     margin: float = 0.2) -> list:
+    """
+    One leverage range per action-space bucket ``[c_i, c_i+1]`` (same bucket construction as
+    ``KOCertificateSet._leverage_span_tuples`` with ``include_open_leverage_category=False``), shrunk
+    by ``margin`` on both sides so the scraped candidates sit well inside the bucket rather than on its
+    edge -- onvista's ``Hebel (Brief)`` uses its live quote, while the agent's leverage is recomputed
+    from the project's own underlying series, so an edge product (e.g. exactly 2.00x) can land in the
+    neighbouring bucket.
+    """
+    return [(lo + margin, hi - margin) for lo, hi in zip(leverage_categories[:-1], leverage_categories[1:])]
+
+
 def fetch_ko_certificates_from_onvista(underlying_name: str = "DAX",
                                        directions: tuple = ("long", "short"),
-                                       timeout_ms: int = 15000) -> pd.DataFrame:
+                                       leverage_ranges: Optional[list] = None,
+                                       rows_per_leverage_view: int = 20,
+                                       include_default_view: bool = True,
+                                       timeout_ms: int = 30000) -> pd.DataFrame:
     """
     Bulk primary source (SCRAPER_MIGRATION_AGENDA.md §1.2.4, §3.2): scrapes onvista's KO-certificate
-    finder table for the given underlying. One page load for the default (long) view; if 'short' is
-    requested, additionally clicks the Short filter (``aria-label="Short,false,false"``) and
-    re-scrapes -- NOT independently confirmed to correctly re-render the table (§9.2 smoke test), so
-    this function raises if a subsequent direction's recovered ISIN set is identical to the
-    immediately preceding direction's (i.e. the toggle looks like a no-op), rather than silently
-    returning a zero-short-products / duplicated-long-products result.
+    finder table for the given underlying.
+
+    Every view is loaded by URL query parameters rather than by clicking filter controls (rewritten
+    2026-10-24, FINDINGS_LEDGER.md): ``idExerciseRight`` selects the direction, ``gearingAskRange=lo;hi``
+    the leverage range, ``sort=gearingAsk&order=ASC|DESC`` the sort order. The previous click-based
+    Short toggle broke once the consent dialog's button was renamed (the dialog stayed up and
+    intercepted the click), and the unfiltered default view alone only ever lists ~100 mostly
+    100x+-leverage products -- almost never anything in the agent's 1-5x buckets.
+
+    Per direction, scrapes: the default (unfiltered) view, as before, plus -- for every range in
+    ``leverage_ranges`` -- the ``rows_per_leverage_view`` lowest- AND highest-leverage products inside
+    that range, so every action-space bucket gets candidates near both ends.
 
     Parameters
     ----------
@@ -171,137 +256,149 @@ def fetch_ko_certificates_from_onvista(underlying_name: str = "DAX",
         Name of the underlying as it appears in onvista's URL scheme. Defaults to "DAX".
     directions : tuple, optional
         Which directions to scrape, in order. Defaults to ``("long", "short")``.
+    leverage_ranges : list of (float, float), optional
+        Leverage ranges to scrape explicitly. Defaults to ``_default_onvista_leverage_ranges()``, i.e.
+        the production action-space buckets 1-2, 2-3, 3-4, 4-5 (each shrunk by 0.2 on both sides).
+        Pass ``[]`` to scrape the default view only.
+    rows_per_leverage_view : int, optional
+        Rows kept from each sorted leverage-range view (each page shows ~100). Bounds the downstream
+        cost in ``from_onvista_scrape``, which may run a per-ISIN Stammdaten fetch per new certificate.
+        Defaults to 20.
+    include_default_view : bool, optional
+        Whether to also scrape the unfiltered default view per direction. Defaults to True.
     timeout_ms : int, optional
-        Timeout in milliseconds for the page-navigation total-failure point. Defaults to 15000.
+        Timeout in milliseconds for each page navigation (retried, see ``_goto_with_retry``) and for
+        the table to render. Defaults to 30000.
 
     Returns
     -------
     pd.DataFrame
-        One row per certificate x per requested direction, columns: ``isin, wkn, direction
+        One row per unique (certificate, direction), columns: ``isin, wkn, direction
         ('long'/'short'), base_price, ko_threshold, valuation_date, bid_price, ask_price, leverage,
-        spread_pct, issuer, features_raw, scrape_timestamp``. Per-field extraction is independently
-        try/except-guarded -- a broken column must not drop the row (§4.5); missing fields are NaN.
-        Ad/non-product rows (no ISIN recoverable from the row's href) are filtered out, not raised on.
+        spread_pct, issuer, features_raw, scrape_timestamp``. Non-critical per-field extraction
+        failures degrade to NaN (§4.5). Ad/non-product rows (no onvista product link with an ISIN)
+        are filtered out, not raised on.
 
     Raises
     ------
     RuntimeError
-        If the table itself (role="row" locator) cannot be found at all for a direction (total
-        page-structure failure), or if the Short-filter toggle appears to be a no-op (§9.2).
+        With an explicit "site structure changed" message if: navigation keeps timing out; the
+        consent dialog cannot be accepted; the default view renders no table; a critical column
+        (``_ONVISTA_CRITICAL_COLUMNS``) is missing from the header; a direction yields no products at
+        all; or the direction filter looks like a no-op (identical ISIN sets, or long products not
+        having lower base prices than short ones).
     """
+    if leverage_ranges is None:
+        leverage_ranges = _default_onvista_leverage_ranges()
+    base_url = f"https://www.onvista.de/derivate/Knock-Outs/Knock-Outs-auf-{underlying_name}"
+    structure_hint = ("onvista page structure may have changed -- open the URL in a browser and compare "
+                      "with web_interaction.fetch_ko_certificates_from_onvista / SCRAPER_MIGRATION_AGENDA.md")
+
+    def _view_specs(direction: str) -> list:
+        """ (description, query string, max rows or None) per view to scrape for one direction. """
+        exercise_param = f"idExerciseRight={_ONVISTA_DIRECTION_PARAM[direction]}"
+        specs = [(f"{direction} default view", exercise_param, None)] if include_default_view else []
+        for lo, hi in leverage_ranges:
+            for order in ("ASC", "DESC"):
+                specs.append((f"{direction} leverage {lo:g}-{hi:g} {order}",
+                              f"{exercise_param}&gearingAskRange={lo:g};{hi:g}&sort=gearingAsk&order={order}",
+                              rows_per_leverage_view))
+        return specs
+
     rows_out = []
+    per_direction_isins = {}
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
-        page = browser.new_page()
+        context = browser.new_context(locale="de-DE")
+        page = context.new_page()
         try:
-            try:
-                page.goto(f"https://www.onvista.de/derivate/Knock-Outs/Knock-Outs-auf-{underlying_name}",
-                         wait_until="domcontentloaded", timeout=timeout_ms)
-            except PlaywrightTimeoutError as e:
-                raise RuntimeError(f"onvista finder table: page navigation timed out ({e})")
-
-            try:  # cookie consent lives inside an iframe on THIS page (§1.2.4) -- different pattern than the Stammdaten fetcher
-                page.locator('iframe[title="Iframe title"]').content_frame.get_by_role(
-                    "button", name="Akzeptieren").click(timeout=3000)
-            except (PlaywrightTimeoutError, AttributeError):
-                pass
-
-            # explicit condition wait: the finder table is client-rendered, so domcontentloaded alone
-            # does not guarantee it is present yet -- wait for at least one row before ever evaluating
-            # "no rows found" as a total-failure condition:
-            try:
-                page.get_by_role("row").first.wait_for(state="visible", timeout=timeout_ms)
-            except PlaywrightTimeoutError as e:
-                raise RuntimeError(f"onvista finder table: no rows ever appeared after page load ({e})")
-
-            # NOT documented in the agenda: a HubSpot marketing popup (role="dialog", containing an
-            # iframe with data-test-id="interactive-frame", same test-id pattern as §1.2.3's
-            # deutsche-boerse interstitial) appears ~1s after load and covers the whole page with a
-            # click-intercepting overlay (#hs-interactives-modal-overlay) -- this blocks the Short
-            # filter click below if not dismissed first. Confirmed live this session; handle
-            # defensively, same as the deutsche-boerse interstitial.
-            try:
-                page.locator('[data-test-id="interactive-frame"]').content_frame.get_by_role(
-                    "button", name="Close").click(timeout=3000)
-            except (PlaywrightTimeoutError, AttributeError):
-                pass
-
-            previous_direction_name = None
-            previous_direction_isins = None
+            consent_handled = False
             for direction in directions:
-                if direction == "short":
-                    prior_row_count = page.get_by_role("row").count()
-                    # the HubSpot popup above can (re-)appear during the preceding direction's scrape
-                    # (observed live: it re-covers the page again after the first dismissal, likely a
-                    # retriggered/looping widget) and would otherwise block this click -- retry the
-                    # same defensive dismissal immediately before clicking:
-                    try:
-                        page.locator('[data-test-id="interactive-frame"]').content_frame.get_by_role(
-                            "button", name="Close").click(timeout=2000)
-                    except (PlaywrightTimeoutError, AttributeError):
-                        pass
-                    page.get_by_label("Short,false,false").click(timeout=5000)   # §9.2: verify this actually re-renders
-                    # explicit condition wait (§3.3) replacing the illustrative page.wait_for_timeout(1000):
-                    # poll the row count for a change instead of a fixed delay
-                    deadline = time.time() + 5.0
-                    while time.time() < deadline and page.get_by_role("row").count() == prior_row_count:
-                        page.wait_for_timeout(250)
-
-                table_rows = page.get_by_role("row")   # total-failure point if this locator finds nothing at all
-                n = table_rows.count()
-                if n == 0:
-                    raise RuntimeError(f"onvista finder table: no rows found for direction={direction}")
-
-                # (re-)derive the column mapping from the header row every direction pass, since the
-                # Short toggle re-renders the table and could, in principle, change its structure too:
-                column_index_map = _map_onvista_header_columns(table_rows.nth(0))
-
+                if direction not in _ONVISTA_DIRECTION_PARAM:
+                    raise ValueError(f"direction must be one of {list(_ONVISTA_DIRECTION_PARAM)}, got {direction!r}")
                 direction_isins = set()
-                for i in range(1, n):  # row 0 is the header row
-                    row = table_rows.nth(i)
+                for view_name, query, max_rows in _view_specs(direction):
+                    url = f"{base_url}?{query}"
                     try:
-                        href = row.locator("a").first.get_attribute("href", timeout=1000) or ""
-                        isin_match = _ONVISTA_ISIN_RE.search(href)
-                        if isin_match is None: continue   # ad row / non-product row, not a product
-                        isin = isin_match.group(0)
+                        _goto_with_retry(page, url, timeout_ms=timeout_ms)
+                    except RuntimeError as e:
+                        raise RuntimeError(f"onvista finder table ({view_name}): {e}")
+                    if not consent_handled:   # the consent cookie then persists in this context
+                        dismiss_consent_dialog(page)
+                        consent_handled = True
+
+                    # the table is in the DOM right after load when it has products; a filtered view
+                    # with zero matching products renders no table at all (confirmed live), which is
+                    # legitimate for a leverage view but a structure failure for the default view:
+                    table = page.locator("table:has(thead th)").first
+                    try:
+                        table.locator("tbody tr").first.wait_for(state="attached",
+                                                                 timeout=timeout_ms if max_rows is None else 5000)
                     except PlaywrightTimeoutError:
-                        continue  # can't even get an ISIN -> not a usable row, skip (does not raise)
+                        if max_rows is None:
+                            raise RuntimeError(f"onvista finder table ({view_name}): no table rendered at {url} "
+                                               f"-- {structure_hint}")
+                        continue   # no products in this leverage range right now -- not an error
 
-                    record = {'isin': isin, 'direction': direction, 'scrape_timestamp': pd.Timestamp.now()}
-                    cells = row.get_by_role("cell")
-                    for col_name, _, is_numeric in _ONVISTA_COLUMN_SPECS:
-                        col_idx = column_index_map.get(col_name)
-                        if col_idx is None:
-                            record[col_name] = np.nan  # column not found in header this run -- degrade, don't crash (§4.5)
-                            continue
-                        try:
-                            raw = cells.nth(col_idx).inner_text(timeout=1000)
-                            # strconv.str_to_float only drops alphabetic characters, not '%' (which is
-                            # neither a letter nor part of its GER-format handling) -- 'Spread' is
-                            # rendered as e.g. '0,01 %', so it must be stripped here or every spread_pct
-                            # value silently comes back NaN via the except-guard below:
-                            record[col_name] = strconv.str_to_float(raw.replace('%', '')) if is_numeric else raw
-                        except (PlaywrightTimeoutError, ValueError):
-                            record[col_name] = np.nan   # this field alone is missing -- row still usable (§4.5)
+                    table_data = table.evaluate(_ONVISTA_TABLE_JS)
+                    column_index_map = _map_onvista_header_columns(table_data['header'])
+                    missing_critical = [c for c in _ONVISTA_CRITICAL_COLUMNS if c not in column_index_map]
+                    if missing_critical:
+                        raise RuntimeError(
+                            f"onvista finder table ({view_name}): header {table_data['header']} lacks the "
+                            f"critical column(s) {missing_critical} -- {structure_hint}")
 
-                    rows_out.append(record)
-                    direction_isins.add(isin)
+                    n_view_products = 0
+                    for row in table_data['rows']:
+                        # ISIN from the row's own onvista product link only -- sponsor/issuer links in
+                        # the same row (e.g. onemarkets.de/productpage.html/<ISIN>) are not used:
+                        isin_match = next((m for href in row['hrefs'] if href and '/derivate/' in href
+                                           for m in [_ONVISTA_ISIN_RE.search(href)] if m), None)
+                        if isin_match is None:
+                            continue   # ad row / disclaimer row / non-product row
+                        isin = isin_match.group(0)
+                        if isin in direction_isins:
+                            continue   # already scraped from an earlier view of this direction
+                        record = {'isin': isin, 'direction': direction, 'scrape_timestamp': pd.Timestamp.now()}
+                        cells = row['cells']
+                        for col_name, _, is_numeric in _ONVISTA_COLUMN_SPECS:
+                            col_idx = column_index_map.get(col_name)
+                            if col_idx is None or col_idx >= len(cells):
+                                record[col_name] = np.nan   # degrade, don't crash (§4.5)
+                                continue
+                            raw = cells[col_idx]
+                            try:
+                                # strconv.str_to_float does not strip '%' ('Spread' is e.g. '0,01 %'):
+                                record[col_name] = strconv.str_to_float(raw.replace('%', '')) if is_numeric else raw
+                            except ValueError:
+                                record[col_name] = np.nan   # this field alone is missing -- row still usable (§4.5)
+                        rows_out.append(record)
+                        direction_isins.add(isin)
+                        n_view_products += 1
+                        if max_rows is not None and n_view_products >= max_rows:
+                            break
 
-                # Short-toggle correctness self-check (§9.2, unconfirmed live behaviour): a genuinely
-                # re-rendered table must recover a materially different ISIN set from the direction
-                # that preceded it -- otherwise treat this half of the scrape as a total failure
-                # rather than silently double-counting long products as short.
-                if previous_direction_isins is not None and direction_isins == previous_direction_isins:
-                    raise RuntimeError(
-                        f"onvista finder table: direction={direction} recovered the exact same ISIN set as "
-                        f"direction={previous_direction_name} -- the Short-filter toggle appears to be a "
-                        f"no-op (§9.2 unconfirmed behaviour); treating this half of the scrape as a total "
-                        f"failure rather than silently double-counting products.")
-                previous_direction_name = direction
-                previous_direction_isins = direction_isins
+                if not direction_isins:
+                    raise RuntimeError(f"onvista finder table: no products found at all for direction={direction} "
+                                       f"-- {structure_hint}")
+                per_direction_isins[direction] = direction_isins
         finally:
             browser.close()
-    return pd.DataFrame(rows_out)
+
+    frame = pd.DataFrame(rows_out)
+    # Direction-filter self-checks (§9.2): a direction parameter that silently stopped working would
+    # otherwise double-count one direction's products as the other's.
+    if 'long' in per_direction_isins and 'short' in per_direction_isins:
+        if per_direction_isins['long'] == per_direction_isins['short']:
+            raise RuntimeError("onvista finder table: long and short views returned the exact same ISIN set -- "
+                               f"the idExerciseRight direction filter appears to be a no-op. {structure_hint}")
+        median_base = frame.groupby('direction')['base_price'].median()
+        if not median_base['long'] < median_base['short']:
+            raise RuntimeError(
+                f"onvista finder table: median base price of 'long' products ({median_base['long']:.0f}) is not "
+                f"below that of 'short' products ({median_base['short']:.0f}) -- the idExerciseRight direction "
+                f"mapping {_ONVISTA_DIRECTION_PARAM} looks inverted or ignored. {structure_hint}")
+    return frame
 
 
 def find_isin_for_leverage_gap(onvista_df: pd.DataFrame, direction: Literal['long', 'short'],

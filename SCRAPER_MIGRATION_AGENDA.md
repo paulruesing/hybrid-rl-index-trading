@@ -870,3 +870,50 @@ otherwise; pinned assertions where exactness is claimable).
 6. Enable `update_portfolio` on the real schedule; monitor `scrape_run_log.csv` and chatter for the
    first 1-2 weeks (the same window §2 and §3.4 both reference as the burn-in period) before
    removing the deprecated Selenium functions or starting the Wikifolio follow-up.
+
+## §12. 2026-10-24 — onvista scraper broken since ~2026-08-26; re-fixed (FINDINGS_LEDGER #69)
+
+**Symptoms.** No `Scraped Certificate Set.csv` after 2026-08-25. `ensure_leverage_coverage` (16:05)
+failed daily with `TimeoutError` on `get_by_label("Short,false,false")`. `update_portfolio` (16:15)
+logged "onvista scrape failed entirely" (Short-click timeout, once a 15 s `Page.goto` timeout) and then
+crashed on iCloud Errno 11 (fixed separately).
+
+**Root causes (reproduced live with Playwright's managed Chromium):**
+1. **Consent button renamed.** onvista's Sourcepoint dialog (`iframe#sp_message_iframe_*`,
+   cdn.privacy-mgmt.com) changed to a consent-or-pay layout. Its buttons are now `Zustimmen und weiter` /
+   `Jetzt abonnieren` / `Einstellungen`, so the `name="Akzeptieren"` click silently timed out (inside a
+   swallowing `try/except`). The dialog stayed up and intercepted the Short-radio click. Selectors, table,
+   and header were unchanged. No bot blocking was seen: headless Chromium got HTTP 200 and the full table.
+2. **Navigation timeout:** not reproducible (page loads in 0.4-2 s). Treated as transient; navigation now
+   retries 3× at 30 s.
+3. **Structural gap, independent of the breakage:** the unfiltered finder view lists only ~100
+   products, nearly all 100x+ leverage (1-3 rows in 1-5x). That's why `short 1-2x` was never covered
+   (#41) and why 2-5x coverage relied on carried-forward legacy certificates.
+
+**Fix (`web_interaction.py`).** Every view is now loaded **by URL parameters, no clicks**:
+`idExerciseRight=2|1` (long|short, confirmed: the Short radio just navigates to `?idExerciseRight=1`),
+`gearingAskRange=lo;hi`, `sort=gearingAsk&order=ASC|DESC`. Per direction it scrapes the default view
+(as before) plus, for each action-space bucket 1-2/2-3/3-4/4-5 (shrunk by 0.2 at both ends), the 20
+lowest- and 20 highest-leverage products. Table extraction is one JS evaluate per page. Other changes:
+- New `dismiss_consent_dialog`, a regex over accept-button variants. It **raises** with the buttons it
+  found if a dialog is shown but can't be accepted.
+- A missing critical column (`Basispreis`/`Brief`/`Hebel`) raises "site structure changed".
+- Direction self-checks: the ISIN sets must differ, and the long median base price must be below the
+  short one.
+- An empty leverage view (onvista then renders no table) is legitimate; an empty default view raises.
+
+**Verified 2026-10-24.** `fetch_ko_certificates_from_onvista()` returned 526 rows in 30 s, 40-41 per
+bucket per direction, all algebraically plausible. The full `update_portfolio` body ran into a temp dir:
+391/526 clean, 135 failed (all 50x+ default-view rows whose Stammdaten fallback also failed on a
+weekend). Coverage at the latest env step: 8/8 buckets covered (was 7/8, `short 1-2x` missing).
+
+**Open follow-ups (not done here):**
+- `ensure_leverage_coverage` (workflow.py) never advances the env. After any restart it checks
+  coverage at step 0 (2013-05-09), sees 8/8 uncovered, and always scrapes and tries to add 8 ISINs to
+  wikifolio. This is the root cause of #41's "8 of 8" caveat. Fix: set
+  `env.current_step = env.total_steps - 2` first, as `predict_and_trade` does.
+- `update_portfolio` takes ~29 min, almost all of it sequential per-ISIN Stammdaten fallbacks for 50x+
+  default-view rows.
+- Carried-forward legacy certificates (no `last_scrape_date`) never expire (2172 carried this run) and
+  can win the bucket pick over fresh ones.
+- `#tag-SL` products (K.O.-Schwelle ≠ Basispreis) are not modelled by `KOCertificate`.
