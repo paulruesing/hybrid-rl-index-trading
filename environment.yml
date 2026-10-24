@@ -25,6 +25,8 @@ dependencies:
       - flask
       - python-dotenv
       - streamlit
+      - plotly            # dashboard charts (2026-10-24 redesign)
+      - psutil            # dashboard health check (scheduler process alive)
       - playwright        # also requires a one-time `python -m playwright install chromium`
       - sqlalchemy        # local Postgres price store (2026-07-28) -- see CLAUDE.md's Setup section
       - psycopg2-binary   # for the Postgres driver used by sqlalchemy above

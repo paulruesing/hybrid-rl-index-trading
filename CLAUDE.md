@@ -103,7 +103,7 @@ The system has a pipeline architecture orchestrated by `src/workflow.py`:
 - `data/interpolated_prices_dax/` — Resampled price data at various intervals
 - `data/portfolios/` — Certificate portfolio CSVs
 - `output/` — Backtest result plots and RL training logs
-- `src/dashboard/` — Read-only, localhost-only Streamlit ops dashboard (Stage B/C sweep leaderboards, backtest leaderboard, portfolio snapshot, prediction plot gallery, model checkpoint inventory). Reads files off disk only; not wired into `workflow.py`'s process pair.
+- `src/dashboard/` — Read-only Streamlit ops dashboard (redesigned 2026-10-24, German, mobile-first): pages Heute (health traffic light, latest recommendation, signals, DAX chart), Performance (live track record vs always-up, benchmark results), Modelle, Daten, Forschung (searchable `FINDINGS_LEDGER.md`). Served by launchd (`com.paulrusing.hybridrl.dashboard`) on the Tailscale IP, port 8501; theme in `.streamlit/config.toml`. Reads files off disk only (plain pandas, no `src.pipeline` import); not wired into `workflow.py`'s process pair.
 
 ## Conventions
 
