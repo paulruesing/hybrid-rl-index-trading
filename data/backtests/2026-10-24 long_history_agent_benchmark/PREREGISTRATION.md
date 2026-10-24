@@ -3,7 +3,7 @@
 Reviewed by trading-chief (option 1 approved, plus 4 changes). Nothing below has been run on agent
 signals. The only runs so far are plumbing smoke tests with a zero-potential dummy predictor and
 buy-and-hold agents (results below, since they shaped the design). **The d config is fixed by the
-d-volume ablation (#67) and is written into §Predictors before launch.**
+d-volume ablation (#69) and is written into §Predictors before launch.**
 
 ## Question
 Can the production agent's edge vs buy-and-hold be resolved on a long OOS window, against baselines
@@ -11,14 +11,14 @@ matched on realised risk? (#63: not established at n=69 months.)
 
 ## Predictors (walk-forward, fresh init per fold, same harness as #63)
 - c1, c2, d1, d2, d3 on `cd_price_definition='asof_daily_close'` (#65), at production's resolved
-  config (`returns`, dropout 0, 3x64). **d volume: per #67** (filled in below before launch).
+  config (`returns`, dropout 0, 3x64). **d volume: per #69** (filled in below before launch).
 - c: 182-day validation folds; d: 365-day folds. Expanding training window. Folds tile the whole
   scored period.
 - b1, b2: hourly data starts 2012, so b is in Segment S only (refit as in #63).
 - Seeds 0, 1. 200 epochs, patience 10.
-- **d volume is decided mechanically** by #67's rule, pre-registered in a74061c before any
+- **d volume is decided mechanically** by #69's rule, pre-registered in a74061c before any
   ablation result (`../2026-10-24 d_volume_ablation/PREREGISTRATION.md`). It is not a choice made here.
-  If #67 keeps volume, d's price can only start at 1999-11 (no volume before), so Segment L is
+  If #69 keeps volume, d's price can only start at 1999-11 (no volume before), so Segment L is
   scored from the first month where all five predictors have coverage, and that start is reported.
 - Inherited caveat (#63's harness, unchanged): each fold early-stops on its own validation window,
   so the per-fold model choice has seen the OOS labels. That's mildly optimistic for every arm

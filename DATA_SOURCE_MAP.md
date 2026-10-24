@@ -108,7 +108,7 @@ research probe; the same treatment belongs in `preprocessing.py`'s production in
 current retry is 4 fixed-delay attempts with no growth. Any bulk historical backfill must also
 **cache to the Postgres store on first fetch** so a re-run never re-hits the API.
 
-## 5. Status update 2026-10-24 — Need A implemented, Need B made primary live (FINDINGS_LEDGER #65-#67)
+## 5. Status update 2026-10-24 — Need A implemented, Need B made primary live (FINDINGS_LEDGER #65, #66, #69)
 
 **Need A (deep daily history) — implemented, not yet live.** yfinance `^GDAXI` 1d, 1987-12-30 onward,
 cached in `data/daily_price_downloads_dax/` (settled rows only) and refreshed on every `update()`.
