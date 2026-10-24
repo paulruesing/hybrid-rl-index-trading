@@ -1,0 +1,94 @@
+# Long-history agent benchmark (re-run of #63) — pre-registration (2026-10-24, before any run)
+
+Reviewed by trading-chief (option 1 approved, plus 4 changes). Nothing below has been run on agent
+signals. The only runs so far are plumbing smoke tests with a zero-potential dummy predictor and
+buy-and-hold agents (results below, since they shaped the design). **The d config is fixed by the
+d-volume ablation (#67) and is written into §Predictors before launch.**
+
+## Question
+Can the production agent's edge vs buy-and-hold be resolved on a long OOS window, against baselines
+matched on realised risk? (#63: not established at n=69 months.)
+
+## Predictors (walk-forward, fresh init per fold, same harness as #63)
+- c1, c2, d1, d2, d3 on `cd_price_definition='asof_daily_close'` (#65), at production's resolved
+  config (`returns`, dropout 0, 3x64). **d volume: per #67** (filled in below before launch).
+- c: 182-day validation folds; d: 365-day folds. Expanding training window. Folds tile the whole
+  scored period.
+- b1, b2: hourly data starts 2012, so b is in Segment S only (refit as in #63).
+- Seeds 0, 1. 200 epochs, patience 10.
+- **d volume is decided mechanically** by #67's rule, pre-registered in a74061c before any
+  ablation result (`../2026-10-24 d_volume_ablation/PREREGISTRATION.md`). It is not a choice made here.
+  If #67 keeps volume, d's price can only start at 1999-11 (no volume before), so Segment L is
+  scored from the first month where all five predictors have coverage, and that start is reported.
+- Inherited caveat (#63's harness, unchanged): each fold early-stops on its own validation window,
+  so the per-fold model choice has seen the OOS labels. That's mildly optimistic for every arm
+  equally; it doesn't affect the baselines.
+
+## Warm-up rule (change 3)
+Scoring in Segment L starts **1996-01**. By then every fold's training set holds >= ~2,000 c
+samples (the threshold was >= 1,000) and >= ~400 d samples (1988-01 + 400 weeks ≈ 1995-09).
+1996-1999 is also reported separately as the weakest-trained stretch.
+
+## Segments
+**L — daily env, 1996-01 → last full month before the earliest replay coverage end.**
+Env price = settled close(D) stamped D 16:00 (SR 1440). Predictors read the as-of c/d series
+through the env's native path (`index <= t`), so input is close(D-1) and execution is at close(D).
+Only arm A (production c1,c2,d1,d2,d3, equal weights, production thresholds) is run; there is no b
+before 2012.
+**S — hourly env, 2020-11 → 2026-07** (#63's window): arms A, B (all 7 equal), C (all 7 min-var,
+#63 procedure), with c/d on the new definition through the env's native path.
+
+## Products and costs (changes 1 + (a))
+Script-local synthetic KO set (`scripts/products_lh.py`): semiannual generations, 5 leverages x 2
+directions, each **issued at its own generation date**. KO is **absorbing** for both directions.
+(The library's short-side KO is not absorbing; verified 2026-10-24 and reported to trading-chief.)
+Commission 0.1% as in #63.
+- **KO barrier, primary: the bar's adverse extreme** (long: Low <= base, short: High >= base;
+  daily Low/High in L, from 1993-12; hourly bar Low/High in S). Sensitivity: close-only.
+- **Financing, primary: 2.5%/yr base-price drift** (long base up, short base down). That's the
+  real KO financing mechanism, ≈ 2.5% x (L-1) of equity per year. Sensitivity: 0%, 2% (#63's
+  setting), 4%. Applied identically to every env-based arm and baseline.
+
+## Baselines
+Env-based, same products/costs/mechanics as the agent:
+- **D1** buy-and-hold 1x (repeated 'Buy long 1.0x - 2.0x', as #63)
+- **D2** MovingAverageAgent defaults (as #63)
+- **D4** always-long at the top tier (repeated 'Buy long 4.0x - 5.0x').
+
+Analytic, daily-rebalanced levered index. These are the risk-matched yardsticks; the env cannot
+express 'hold exposure E'. Costs: financing f x max(E-1, 0) per year accrued daily (same f as the
+env run), plus commission 0.1% x |ΔE|. No KO, by construction (a rebalanced exposure cannot
+knock out):
+- **D3** constant exposure E = arm A's realised mean signed exposure (from the env log, per seed
+  and segment)
+- **D5** vol-targeted: E_t = clip(k / σ̂20_{t-1}, 0, 5), σ̂20 = 20-session realised vol up to t-1,
+  with k solved so D5's realised vol equals arm A's. That's an ex-post risk match by design: a
+  yardstick, not a tradable strategy.
+
+**Why D3/D5 aren't env-based (smoke result, 1995-2003, close KO, 2.5% financing):** holding the
+'4-5x' category gives a realised exposure of mean **2.09x** (median 1.67, max 6.82), not 4-5x.
+The env buys ~50% of the balance per action and never rebalances. Matching on the category label
+would therefore not match risk. Realised exposure is the matching variable.
+
+## Reporting (changes 2 + 4)
+- Monthly returns; annualised Sharpe, β, alpha t, max drawdown, number of KO events per arm.
+- **Realised exposure** (mean, median, share of days in the top tier) per arm, from the env log.
+  If A sits in the top tier ~90% of days (#63), **D4 is the decisive comparison**.
+- **Sub-periods:** 1996-2013 = the **cleanest test**. The production thresholds (.0025/.0075/.015)
+  and the preset set were selected on 2014+ data (#25/#27, #58), so **2014+ is NOT clean OOS for the
+  agent config**; 2014-2026 is reported separately. Also 1996-1999 (warm-up check, see above).
+- **Crisis table:** 2000-03 (2000-03..2003-03), 2008-09, 2011 (Jul-Dec), 2020 (Feb-Apr): return,
+  max drawdown, KO count, per arm and baseline.
+
+## Tests (answer (b))
+ΔSharpe of A vs each baseline. **Primary: paired 3-month block bootstrap** over months (20k).
+Sensitivity: 6-month blocks, and iid (as #63). **"Established" = the block-bootstrap 95% CI
+excludes 0 in both seeds**, for the primary cost/barrier setting.
+n_configs_evaluated: L = 1 arm + 5 baselines = 6; S = 3 arms + 5 baselines = 8. The cost/barrier
+sensitivities are robustness views of the same arms, not extra configs. No parameter is tuned on
+any of this.
+
+## Out of scope
+HAR-RV, the extra-asset backfill (DATA_STRATEGY_PROPOSAL.md Phase 0; Paul hasn't decided),
+retraining production checkpoints.
+Research models go under `data/research_models/2026-10-24_long_history_benchmark/`.
