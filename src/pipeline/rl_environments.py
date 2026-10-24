@@ -807,17 +807,18 @@ class RLTradingEnv(gym.Env):
         """
         Rolling window for c/d predictors, matching how their training series are built: one bar per
         trading day at `daily_prediction_hour` (c, `c_interp_prices`), or one bar per 7 calendar days at
-        that hour (d, `d_interp_prices`'s '7d' grid). With `predict_before_daily_prediction_hour` the
-        window ends one sample before `timestamp` (same as the bar-stride path, which excluded the
-        current bar); otherwise it ends at `timestamp`.
+        that hour (d, `d_interp_prices`'s '7d' grid). The window ends at the newest such bar at or before
+        `timestamp`: for sampling rates >= 60 min training windows are the RW rows preceding a target row
+        and ignore `predict_before_daily_prediction_hour`, so excluding the current bar (as the old
+        bar-stride path did) would put live inputs one session behind training. Fallback only -- live,
+        workflow passes `native_series` and `_slice_native_window` is used instead.
 
         Parameters
         ----------
         series : pd.Series
             Env-resolution price or volume series.
         predictor : LSTMPredictor
-            Supplies rolling_window_size, sampling_rate_minutes, daily_prediction_hour and
-            predict_before_daily_prediction_hour.
+            Supplies rolling_window_size, sampling_rate_minutes and daily_prediction_hour.
         timestamp : pd.Timestamp
             Decision timestamp.
 
@@ -838,18 +839,17 @@ class RLTradingEnv(gym.Env):
         history = series[:timestamp]
         daily = history[history.index.hour == hour]
         if len(daily) == 0: raise ValueError(f"No bars at hour {hour} before {timestamp}.")
-        offset = 1 if predictor.predict_before_daily_prediction_hour else 0
 
         if trading_days_per_sample == 1:
-            # one sample per trading day: the last bars at `hour`, excluding `timestamp` itself if required
-            if offset and daily.index[-1] >= timestamp: daily = daily.iloc[:-1]
+            # one sample per trading day: the last bars at `hour`, up to and including `timestamp`
             sampled_values = daily.iloc[-rolling_window_size:]
         else:
             # weekly-type cadence on a calendar grid (5 trading days = 7 calendar days), as-of lookup so
             # holidays fall back to the preceding session's bar like the interpolated '7d' training grid
             step = pd.Timedelta(days=7 * trading_days_per_sample / 5)
             anchor = timestamp.normalize() + pd.Timedelta(hours=hour)
-            targets = [anchor - step * k for k in range(rolling_window_size - 1 + offset, offset - 1, -1)]
+            if anchor > timestamp: anchor -= pd.Timedelta(days=1)   # decision before today's bar
+            targets = [anchor - step * k for k in range(rolling_window_size - 1, -1, -1)]
             if targets[0] < daily.index[0]: raise ValueError("Rolling window size too large for current step.")
             sampled_values = pd.Series(daily.asof(pd.DatetimeIndex(targets)).values,
                                        index=pd.DatetimeIndex(targets), name=series.name)

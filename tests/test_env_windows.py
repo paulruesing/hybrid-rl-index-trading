@@ -40,16 +40,35 @@ def test_daily_window_is_one_bar_per_trading_day():
     series, env = _session_series(), _env()
     ts = pd.Timestamp('2026-03-11 16:00')  # a Wednesday
     window = env._slice_rolling_window(series, _predictor(840, 15), ts)
-    expected = series[(series.index.hour == 16) & (series.index < ts)].index[-15:]
+    expected = series[(series.index.hour == 16) & (series.index <= ts)].index[-15:]
     assert list(window.index) == list(expected), (window.index, expected)
     assert all(t.hour == 16 for t in window.index)
 
 
-def test_daily_window_includes_current_bar_when_not_predicting_before():
+def test_daily_window_ignores_predict_before_like_training():
     series, env = _session_series(), _env()
     ts = pd.Timestamp('2026-03-11 16:00')
-    window = env._slice_rolling_window(series, _predictor(840, 15, before=False), ts)
-    assert window.index[-1] == ts and len(window) == 15
+    for before in (True, False):
+        window = env._slice_rolling_window(series, _predictor(840, 15, before=before), ts)
+        assert window.index[-1] == ts and len(window) == 15
+    early = env._slice_rolling_window(series, _predictor(840, 15), pd.Timestamp('2026-03-11 10:00'))
+    assert early.index[-1] == pd.Timestamp('2026-03-10 16:00'), "today's bar not yet known at 10:00"
+
+
+def test_windows_match_training_geometry():
+    """Env window at row k == the training X whose targets start at row k+1 (create_rolling_window_view)."""
+    from src.pipeline.preprocessing import create_rolling_window_view
+    series, env = _session_series(), _env()
+    daily = series[series.index.hour == 16]
+    rw, fh = 15, 3
+    X, Y, X_dates, Y_dates = create_rolling_window_view(daily, rw, fh, 16, 840, True, False)
+    pred = _predictor(840, rw); pred.preset_type = 'c1'
+    for i in (0, len(X) // 2, len(X) - 1):
+        last_input_ts = pd.Timestamp(np.asarray(X_dates[i]).ravel()[-1])
+        for native in (False, True):
+            env._native_series = {('c', 'price'): daily} if native else {}
+            window = env._slice_rolling_window(series, pred, last_input_ts)
+            assert np.allclose(window.values, np.asarray(X[i]).ravel()), (i, native)
 
 
 def test_weekly_window_is_seven_calendar_days_apart():
@@ -57,7 +76,7 @@ def test_weekly_window_is_seven_calendar_days_apart():
     ts = pd.Timestamp('2026-04-16 16:00')  # a Thursday
     window = env._slice_rolling_window(series, _predictor(4200, 8), ts)
     assert len(window) == 8
-    assert window.index[-1] == ts - pd.Timedelta(days=7)
+    assert window.index[-1] == ts
     assert set(np.diff(window.index).astype('timedelta64[D]').astype(int)) == {7}
 
 
