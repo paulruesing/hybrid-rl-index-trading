@@ -92,3 +92,39 @@ any of this.
 HAR-RV, the extra-asset backfill (DATA_STRATEGY_PROPOSAL.md Phase 0; Paul hasn't decided),
 retraining production checkpoints.
 Research models go under `data/research_models/2026-10-24_long_history_benchmark/`.
+
+## Amendment 2026-10-24 ~23:00: d volume filled in, implementation conventions (before any agent result)
+Written after the walk-forwards finished, before any env backtest on real signals was run or scored.
+The only env runs so far were plumbing smoke tests on a 4-12-month window, with c1's replay standing in for c2's.
+- **d volume: no.** The d-volume ablation (ledger #71) was inconclusive, so its rule 3 applies ("if (1)
+  fails, d drops volume and trains price-only on A, the full history"). All d walk-forwards ran with
+  `--d-volume no`, price-only from 1988-01 (`volume_used: false` in every per-run JSON).
+- **Walk-forward state, verified from the JSONs:** every run resolved to `returns`, dropout 0, preset
+  RW/FH, and completed all its folds. Collapse rate, pred_std_ratio < 0.1, seed0/seed1:
+  - b1 16/16, 13/16; b2 14/16, 13/16
+  - c1 54/63, 56/63
+  - d1 24/32, 27/32; d2 23/32, 18/32; d3 21/32, 18/32
+  - c2: reported with the results.
+  So arm A's ensemble is mostly near-constant bias. **A vs D3/D5 is the primary timing test.** A null
+  there means production as it runs today has no timing value. It is not a verdict on the timing
+  mechanism (CLAUDE.md, degenerate upstream signal).
+- **Added reporting** (trading-chief's request; descriptive):
+  - per-step share of A's members whose current fold collapsed, by year, with the ensemble-potential std;
+  - a sub-analysis restricted to months with ≤ 2 of 5 members collapsed. Labelled descriptive, not
+    pre-registered, untested.
+- **Scoring conventions** (`scripts/analyse_lh.py`):
+  - monthly return = month-end equity over the previous month-end, from per-step records, for every
+    arm and baseline (run_env_backtest's own monthly series drops the step between months and
+    rescales by duration);
+  - Sharpe excess over 2.78%/yr (#63's convention), 0% rf shown untested;
+  - signed exposure is computed per step from the held products (KO'd legs = 0).
+- **Replay start:** as #63, at the last as-of row ≤ 12 days before the first scored month. Steps
+  are once per session at 16:00 in both segments.
+- **Arm C:** the first min-var cutoff is the replays' earliest start, so the env's first step has a
+  weight vector estimated strictly before it.
+- **Analytic baselines** (D3 E, D5 k and the vol-matching target): k is solved on monthly-return std.
+  σ20 comes from the step-hour price history over the whole env range.
+- **S product generations** start 2019-07 and **L** 1994-07, each issued at its own date, so the env
+  price reaches back past d3's 48-week calendar window before the replay starts.
+- **S adverse extreme at step t:** the previous archive bar's Low/High together with the price at t,
+  i.e. the extreme between t−1 and t.
