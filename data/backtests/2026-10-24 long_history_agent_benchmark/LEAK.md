@@ -67,3 +67,19 @@ slice:
 - separated by forecast_horizon samples so no targets overlap.
 
 The scored window is never seen. Run on d1/d2/d3 seed0; results are appended below.
+
+## Control result (d1/d2/d3 seed0, `results/LEAK_DIAGNOSTIC_nested_control.txt`)
+| | leaked (val-block selection) | nested (inner-slice selection) |
+|---|---|---|
+| corr(fold-mean pred, own target) d1 / d2 / d3 | 0.94 / 0.89 / 0.83 | **-0.19 / 0.01 / 0.07** |
+| pooled IC d1 / d2 / d3 | 0.22 / 0.24 / 0.32 | -0.03 / 0.04 / 0.06 |
+| mean fold hit rate | 0.62-0.65 | 0.54-0.56 (≈ the up-share) |
+| mean dir AUC | 0.53-0.55 | 0.49-0.52 |
+| collapsed folds (of 32) | 24 / 23 / 21 | 24 / 23 / 20 |
+
+- **The mechanism is proven.** Once the scored window is isolated, the fold-level drift fit disappears.
+- **Collapse is not an artefact of the leak.** Rates are unchanged, so it stays the top blocker.
+- **The apparent d skill was the leak.** Nested AUC is about 0.5.
+- **Previous-fold correlation** under nested selection is +0.43 for d1/d2. That is expected and
+  legitimate: the inner selection slice is the period just before the fold, so the chosen level tracks
+  recent drift.

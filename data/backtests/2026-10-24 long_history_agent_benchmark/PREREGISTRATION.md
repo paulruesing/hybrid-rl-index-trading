@@ -128,3 +128,25 @@ The only env runs so far were plumbing smoke tests on a 4-12-month window, with 
   price reaches back past d3's 48-week calendar window before the replay starts.
 - **S adverse extreme at step t:** the previous archive bar's Low/High together with the price at t,
   i.e. the extreme between t−1 and t.
+
+## Amendment 2, 2026-10-25: nested checkpoint selection (MADE AFTER SEEING LEAKED RESULTS; see LEAK.md, ledger #72)
+- **What happened.** The first scoring (ed21eb6 conventions, `results/`) was done on walk-forwards whose
+  checkpoint selection used the scored window's labels. Under that, the predictions fit each fold's drift
+  (fold-mean vs own-target corr 0.56-0.94), so those results are void. They are kept for the record only.
+- **What changes.** Only label isolation. Each fold's best-epoch restore, early stopping and plateau LR
+  schedule now run on an inner slice:
+  - at the end of that fold's training data;
+  - the same length as the fold's validation window;
+  - separated by forecast_horizon samples.
+
+  The scored window is never seen in training or selection (`scripts/wf_nested_control.py`; it asserts the
+  patch ran on every fold). All presets, both seeds, same folds, configs and epochs/patience as before.
+  The d1-d3 seed0 control runs are reused as their benchmark runs; same script, unchanged.
+- **What does not change.** Scorer (`analyse_lh.py`, ed21eb6 conventions), arms, baselines, products, costs,
+  segments, sub-periods, tests and the "established" rule are all unchanged.
+- **Why seeing the leaked results doesn't bias this.** Nothing that could be tuned to the outcome is
+  touched. The change is a correctness fix that is fully specified by "don't select on the scored labels".
+  It has no free parameter except the inner-slice size. That size is set to the val-window length to keep
+  selection noise comparable, and was fixed before any nested run was scored.
+  Cleared by trading-chief (Paul delegated coordination).
+- Output: `results_nested/`, from `backtest_lh.py ... --nested` and `analyse_lh.py results_nested`.

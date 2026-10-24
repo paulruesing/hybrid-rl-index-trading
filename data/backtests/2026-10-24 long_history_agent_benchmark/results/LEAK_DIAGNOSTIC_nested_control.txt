@@ -1,0 +1,5 @@
+             n_folds  pooled_ic  within_fold_ic  foldmean_vs_own_target  foldmean_vs_prev_target  collapsed
+preset seed                                                                                                
+d1     0          32     -0.034          -0.009                  -0.187                    0.428         24
+d2     0          32      0.040           0.075                   0.010                    0.431         23
+d3     0          32      0.064           0.077                   0.065                   -0.081         20

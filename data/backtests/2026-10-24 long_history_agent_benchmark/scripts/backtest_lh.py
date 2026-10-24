@@ -1,6 +1,8 @@
 """Env backtests for the long-history agent benchmark (../PREREGISTRATION.md, 9b4ee91 + amendments).
 
-Usage: python backtest_lh.py <L|S> <seed> <lowhigh|close> <financing_pa>
+Usage: python backtest_lh.py <L|S> <seed> <lowhigh|close> <financing_pa> [--nested]
+--nested (amendment 2, after #72): read the nested-selection walk-forwards (wf_nested_control.py) and write to
+results_nested/. Without it: the original, label-leaking walk-forwards and results/ (kept for the record).
 Primary setting: lowhigh 0.025. Sensitivities: close 0.025; lowhigh 0.0 / 0.02 (#63-comparable) / 0.04.
 
 Runs the env-based arms and baselines of one segment for one seed and one product setting, and writes a
@@ -30,8 +32,9 @@ from src.utils import file_management as filemgmt
 SEG, SEED, BARRIER, FIN = sys.argv[1], int(sys.argv[2]), sys.argv[3], float(sys.argv[4])
 assert SEG in ('L', 'S') and BARRIER in ('lowhigh', 'close')
 DATA = ROOT / 'data'
-WF = DATA / 'research_models' / '2026-10-24_long_history_benchmark'
-OUT = HERE.parent / 'results' / f'{SEG}_seed{SEED}_{BARRIER}_f{FIN:.3f}'; OUT.mkdir(parents=True, exist_ok=True)
+NESTED = '--nested' in sys.argv
+WF = DATA / 'research_models' / '2026-10-24_long_history_benchmark' / ('nested_control' if NESTED else '')
+OUT = HERE.parent / ('results_nested' if NESTED else 'results') / f'{SEG}_seed{SEED}_{BARRIER}_f{FIN:.3f}'; OUT.mkdir(parents=True, exist_ok=True)
 PRESETS = ['b1', 'b2', 'c1', 'c2', 'd1', 'd2', 'd3']
 PROD_SET = ['c1', 'c2', 'd1', 'd2', 'd3']
 GEOM = {'b1': (60, 16, True, 42, 14), 'b2': (60, 16, True, 70, 14), 'c1': (840, 16, True, 15, 3),   # as #63 / production
@@ -88,6 +91,7 @@ for p in needed:
     res = pickle.load(open(WF / f'wf_{p}_seed{SEED}.pkl', 'rb'))
     meta = json.load(open(WF / f'wf_{p}_seed{SEED}.json')); wf_meta[p] = {k: v for k, v in meta.items() if k != 'folds'}
     assert meta['resolved_config']['input_representation'] == 'returns' and meta['resolved_config']['dropout'] == 0.0
+    if NESTED: assert len(meta.get('nested_selection', [])) >= meta['n_folds'], f'{p}: not a nested-selection walk-forward'
     stitched = stitch_fold_predictions(res)
     sr, hour, before, rw, fh = GEOM[p]
     assert (rw, fh) == (meta['resolved_config']['rolling_window_size'], meta['resolved_config']['forecast_horizon']), p
@@ -245,7 +249,7 @@ run('D2_MA_default', envM, MovingAverageAgent(price_series=env_price, daily_pred
 
 # step-hour price history over the whole env range (D5's trailing vol needs history before the first recorded step)
 env_price[env_price.index.hour == 16].rename('price').to_csv(OUT / 'step_prices.csv')
-json.dump(dict(segment=SEG, seed=SEED, barrier=BARRIER, financing_pa=FIN, score_start=str(SCORE_START),
+json.dump(dict(segment=SEG, seed=SEED, nested_selection=NESTED, wf_dir=str(WF), barrier=BARRIER, financing_pa=FIN, score_start=str(SCORE_START),
                eval_end=str(EVAL_END), min_coverage_end=str(MIN_COV), generations=[str(g) for g in gen_ts],
                n_products=len(products.ko_certificates), thresholds=THRESH, env_kwargs={k: str(v) for k, v in ENV_KW.items()},
                env_sampling_rate=SR_ENV, price=dict(n=len(env_price), start=str(env_price.index[0]),
