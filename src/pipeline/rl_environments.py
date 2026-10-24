@@ -730,6 +730,14 @@ class RLTradingEnv(gym.Env):
 
         # convert timestamp to datetime_int_index:
         timestamp = self.current_step_timestamp if custom_timestamp is None else custom_timestamp
+
+        # Session-or-coarser cadences (c: 840 = one trading day, d: 4200 = one week) are selected by
+        # calendar, not by a fixed bar stride. The stride below assumed 14 bars per trading day (the old
+        # (8,22) hours); since the (9,18) switch (#61) a day has 9 bars, so c/d windows silently spanned
+        # ~1.56x their trained time scale at drifting hours (FINDINGS_LEDGER #63/#64).
+        if sampling_rate_minutes >= self.SESSION_SAMPLING_RATE_MINUTES:
+            return self._slice_calendar_window(series, predictor, timestamp)
+
         date_time_int_index = np.argwhere(series[:timestamp])[-1].item()  # last index = index of timestamp
 
         # calculate start int index for rolling window (if not predicting before daily prediction hour add 1 index:
@@ -754,6 +762,66 @@ class RLTradingEnv(gym.Env):
             f"but got {(sampled_values.index[1] - sampled_values.index[0]).total_seconds() / 60} minutes"
         )"""  # todo: ponder better idea, this doesn't work if e.g. weekends are included
 
+        return sampled_values
+
+    # A predictor sampling rate of 840 min is this codebase's legacy unit for "one trading day" (c presets),
+    # 4200 = five trading days (d presets). Not tied to the env's operating hours.
+    SESSION_SAMPLING_RATE_MINUTES = 840
+
+    def _slice_calendar_window(self, series: pd.Series, predictor: LSTMPredictor,
+                               timestamp: pd.Timestamp) -> pd.Series:
+        """
+        Rolling window for c/d predictors, matching how their training series are built: one bar per
+        trading day at `daily_prediction_hour` (c, `c_interp_prices`), or one bar per 7 calendar days at
+        that hour (d, `d_interp_prices`'s '7d' grid). With `predict_before_daily_prediction_hour` the
+        window ends one sample before `timestamp` (same as the bar-stride path, which excluded the
+        current bar); otherwise it ends at `timestamp`.
+
+        Parameters
+        ----------
+        series : pd.Series
+            Env-resolution price or volume series.
+        predictor : LSTMPredictor
+            Supplies rolling_window_size, sampling_rate_minutes, daily_prediction_hour and
+            predict_before_daily_prediction_hour.
+        timestamp : pd.Timestamp
+            Decision timestamp.
+
+        Returns
+        -------
+        pd.Series
+            `rolling_window_size` values, oldest first.
+
+        Raises
+        ------
+        ValueError
+            If the series does not reach back far enough.
+        """
+        rolling_window_size = predictor.rolling_window_size
+        trading_days_per_sample = round(predictor.sampling_rate_minutes / self.SESSION_SAMPLING_RATE_MINUTES)
+        hour = predictor.daily_prediction_hour if predictor.daily_prediction_hour is not None else timestamp.hour
+
+        history = series[:timestamp]
+        daily = history[history.index.hour == hour]
+        if len(daily) == 0: raise ValueError(f"No bars at hour {hour} before {timestamp}.")
+        offset = 1 if predictor.predict_before_daily_prediction_hour else 0
+
+        if trading_days_per_sample == 1:
+            # one sample per trading day: the last bars at `hour`, excluding `timestamp` itself if required
+            if offset and daily.index[-1] >= timestamp: daily = daily.iloc[:-1]
+            sampled_values = daily.iloc[-rolling_window_size:]
+        else:
+            # weekly-type cadence on a calendar grid (5 trading days = 7 calendar days), as-of lookup so
+            # holidays fall back to the preceding session's bar like the interpolated '7d' training grid
+            step = pd.Timedelta(days=7 * trading_days_per_sample / 5)
+            anchor = timestamp.normalize() + pd.Timedelta(hours=hour)
+            targets = [anchor - step * k for k in range(rolling_window_size - 1 + offset, offset - 1, -1)]
+            if targets[0] < daily.index[0]: raise ValueError("Rolling window size too large for current step.")
+            sampled_values = pd.Series(daily.asof(pd.DatetimeIndex(targets)).values,
+                                       index=pd.DatetimeIndex(targets), name=series.name)
+
+        if len(sampled_values) < rolling_window_size or sampled_values.isna().any():
+            raise ValueError("Rolling window size too large for current step.")
         return sampled_values
 
     def get_predictor_input(self, predictor: LSTMPredictor, custom_timestamp: pd.Timestamp = None) -> pd.Series:
