@@ -664,9 +664,11 @@ class KOCertificate:
         if self.direction == 'long': ko_mask = (self.base_price_series >= self.underlying_price_series)
         else: ko_mask = (self.base_price_series <= self.underlying_price_series)
 
-        ko_index = np.argmax(self.base_price_series >= self.underlying_price_series)
-        if ko_index != 0:  # 0 is also returned if no True is found in the mask
-            ko_mask.iloc[ko_index:] = True  # KO is final
+        # KO is final from the first breach on. Uses the direction's own mask -- this used to take the LONG
+        # condition for both directions, so a short knockout was not absorbing (#68); `.any()` instead of
+        # `ko_index != 0` also keeps a breach on the very first step final.
+        if ko_mask.any():
+            ko_mask.iloc[int(np.argmax(ko_mask.values)):] = True
 
         return pd.Series(ko_mask, name='Knockout Bool')
 
