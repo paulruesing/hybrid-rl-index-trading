@@ -1,0 +1,24 @@
+runs per arm: {'A': 5, 'B': 5, 'C': 5} | per (preset,arm) seeds: 5 | val windows identical across arms: yes
+n_train fold0 by arm: {'d1': {'A': 1573, 'B': 955, 'C': 955}, 'd2': {'A': 1555, 'B': 937, 'C': 937}, 'd3': {'A': 1501, 'B': 883, 'C': 883}}
+
+mean dir_auc by preset x arm (seed-averaged):
+ arm          A       B       C
+preset                        
+d1      0.5460  0.5415  0.5366
+d2      0.5531  0.5743  0.5546
+d3      0.6043  0.6282  0.5892
+collapse rate by arm: {'A': 0.667, 'B': 0.575, 'C': 0.292} | by preset x arm: {'d1': {'A': 0.8, 'B': 0.7, 'C': 0.4}, 'd2': {'A': 0.75, 'B': 0.68, 'C': 0.3}, 'd3': {'A': 0.45, 'B': 0.35, 'C': 0.18}}
+volume C-B   mean -0.0212  95% CI [-0.0512, +0.0089]  P(>0) 0.083   (24 fold units)
+    d1: -0.0049 (3/8 folds > 0)
+    d2: -0.0198 (3/8 folds > 0)
+    d3: -0.0390 (2/8 folds > 0)
+history A-B  mean -0.0135  95% CI [-0.0394, +0.0124]  P(>0) 0.154   (24 fold units)
+    d1: +0.0045 (5/8 folds > 0)
+    d2: -0.0212 (3/8 folds > 0)
+    d3: -0.0239 (3/8 folds > 0)
+C-A          mean -0.0077  95% CI [-0.0336, +0.0187]  P(>0) 0.272   (24 fold units)
+    d1: -0.0094 (3/8 folds > 0)
+    d2: +0.0014 (4/8 folds > 0)
+    d3: -0.0151 (3/8 folds > 0)
+
+DECISION (pre-registered rule): DROP volume; d trains price-only on full history (arm A) | arms with >25% collapse (not interpreted): ['A', 'B', 'C']
