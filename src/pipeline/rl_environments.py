@@ -786,16 +786,18 @@ class RLTradingEnv(gym.Env):
     def _slice_native_window(native: pd.Series, predictor: LSTMPredictor, timestamp: pd.Timestamp) -> pd.Series:
         """
         As-of window into a predictor's own training series: its last `rolling_window_size` rows with
-        index < `timestamp` if `predict_before_daily_prediction_hour`, else index <= `timestamp`. Identical
-        to how training windows are cut, so train and live can't drift apart (#64).
+        index <= `timestamp`. Training windows (`create_rolling_window_view`) are simply the RW rows
+        preceding a target row -- for sampling rates >= 60 min `predict_before_daily_prediction_hour` has
+        no effect there -- so live the newest known row belongs in the window. Each native row must
+        therefore only hold information known at its timestamp (true for the as-of daily-close
+        definition, where row D 16:00 holds close(D-1)).
 
         Raises
         ------
         ValueError
             If fewer than `rolling_window_size` rows precede `timestamp`.
         """
-        mask = native.index < timestamp if predictor.predict_before_daily_prediction_hour else native.index <= timestamp
-        sampled_values = native[mask].iloc[-predictor.rolling_window_size:]
+        sampled_values = native.loc[:timestamp].iloc[-predictor.rolling_window_size:]
         if len(sampled_values) < predictor.rolling_window_size or sampled_values.isna().any():
             raise ValueError("Rolling window size too large for current step.")
         return sampled_values

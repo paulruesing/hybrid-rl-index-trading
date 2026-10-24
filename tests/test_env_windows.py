@@ -85,10 +85,9 @@ def test_native_series_is_used_for_cd_with_asof_semantics():
     ts = pd.Timestamp('2026-03-11 16:00')
     pred = _predictor(840, 15); pred.preset_type = 'c1'
     window = env._slice_rolling_window(series, pred, ts, kind='price')
-    assert list(window.index) == list(native.index[native.index < ts][-15:])
-    assert window.iloc[-1] == native[native.index < ts].iloc[-1], "values must come from the native series"
-    pred.predict_before_daily_prediction_hour = False
-    assert env._slice_rolling_window(series, pred, ts).index[-1] == ts, "<= t when not predicting before"
+    assert list(window.index) == list(native.index[native.index <= ts][-15:]), "as-of: newest known row included"
+    assert window.iloc[-1] == native.loc[ts], "values must come from the native series"
+    assert env._slice_rolling_window(series, pred, ts + pd.Timedelta(minutes=59)).index[-1] == ts
 
 
 def test_native_series_falls_back_when_category_or_kind_missing():
