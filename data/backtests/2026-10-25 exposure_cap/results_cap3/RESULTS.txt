@@ -1,0 +1,238 @@
+
+=============== Segment L ===============
+
+--- L seed0 PRIMARY (lowhigh KO, 2.5% financing): 1996-01..2026-08, 368 months; D3 E=1.83; D5 k=0.464; lookup lag (sessions) {'c1': {'0': 7780}, 'c2': {'0': 7780}, 'd1': {'0': 7780}, 'd2': {'0': 7780}, 'd3': {'0': 7780}}
+arm                     Sharpe  (rf0)  ann.ret    vol  beta alpha_t   maxDD   KO E mean  E med  E max  E min top-tier  E>=4
+D4_top_tier              0.410  0.484    0.115  0.371  1.75    0.15  -0.953    0   1.58   1.45   3.73   1.13     1.00  0.00
+D2_MA_default           -0.238 -0.165   -0.130  0.378 -0.16   -0.67  -0.997    0   0.51   1.00   6.06  -7.91     0.70  0.02
+D1_buyhold_1x            0.364  0.501    0.083  0.201  1.00   -0.71  -0.727    0   1.00   1.00   1.00   1.00     0.00  0.00
+A_prod_equal             0.134  0.189   -0.035  0.492  1.52   -0.86  -0.993    6   1.83   2.68   3.74  -3.74     0.92  0.00
+index_1x_nocost          0.364  0.501    0.083  0.201  1.00    1.76  -0.727    0 
+D3_const_exposure        0.353  0.427    0.091  0.370  1.83   -9.19  -0.932    0   1.83   1.83   1.83   1.83      nan  0.00
+D5_vol_target            0.303  0.359    0.058  0.492  2.19   -1.12  -0.940    0   2.86   2.73   5.00   0.55      nan  0.19
+ΔSharpe, paired bootstrap (3-month blocks primary | 6-month | iid):
+  A_prod_equal - D1_buyhold_1x             -0.231 [-0.556, +0.092]  | -0.231 [-0.581, +0.123] | -0.231 [-0.550, +0.081]
+  A_prod_equal - D2_MA_default             +0.371 [-0.112, +0.847]  | +0.371 [-0.098, +0.838] | +0.371 [-0.123, +0.862]
+  A_prod_equal - D4_top_tier               -0.276 [-0.644, +0.092]  | -0.276 [-0.672, +0.121] | -0.276 [-0.632, +0.085]
+  A_prod_equal - D3_const_exposure         -0.219 [-0.543, +0.104]  | -0.219 [-0.571, +0.129] | -0.219 [-0.534, +0.090]
+  A_prod_equal - D5_vol_target             -0.169 [-0.446, +0.121]  | -0.169 [-0.460, +0.130] | -0.169 [-0.447, +0.115]
+  sub-period 1996-2013 (cleanest) (216 m): Sharpe D4_top_tier=0.44, D2_MA_default=-0.10, D1_buyhold_1x=0.35, A_prod_equal=0.22, index_1x_nocost=0.35, D3_const_exposure=0.34, D5_vol_target=0.41
+      A_prod_equal - D1_buyhold_1x             -0.133 [-0.608, +0.352]
+      A_prod_equal - D2_MA_default             +0.317 [-0.344, +0.982]
+      A_prod_equal - D4_top_tier               -0.219 [-0.737, +0.333]
+      A_prod_equal - D3_const_exposure         -0.124 [-0.598, +0.369]
+      A_prod_equal - D5_vol_target             -0.191 [-0.581, +0.226]
+  sub-period 2014-end (thresholds selected here) (152 m): Sharpe D4_top_tier=0.42, D2_MA_default=-0.44, D1_buyhold_1x=0.40, A_prod_equal=0.01, index_1x_nocost=0.40, D3_const_exposure=0.39, D5_vol_target=0.15
+      A_prod_equal - D1_buyhold_1x             -0.387 [-0.738, -0.116]
+      A_prod_equal - D2_MA_default             +0.457 [-0.233, +1.115]
+      A_prod_equal - D4_top_tier               -0.408 [-0.755, -0.132]
+      A_prod_equal - D3_const_exposure         -0.372 [-0.719, -0.096]
+      A_prod_equal - D5_vol_target             -0.132 [-0.518, +0.250]
+  sub-period 1996-1999 (warm-up) (48 m): Sharpe D4_top_tier=1.52, D2_MA_default=0.64, D1_buyhold_1x=1.26, A_prod_equal=1.26, index_1x_nocost=1.26, D3_const_exposure=1.26, D5_vol_target=1.37
+      A_prod_equal - D1_buyhold_1x             +0.006 [-0.700, +0.444]
+      A_prod_equal - D2_MA_default             +0.625 [-0.660, +1.898]
+      A_prod_equal - D4_top_tier               -0.257 [-0.890, +0.172]
+      A_prod_equal - D3_const_exposure         +0.005 [-0.637, +0.442]
+      A_prod_equal - D5_vol_target             -0.108 [-0.539, +0.348]
+  crisis table (return / maxDD / KOs):
+    2000-03  D4_top_tier -0.94/-0.95/0 | D2_MA_defaul +0.19/-0.56/0 | D1_buyhold_1 -0.68/-0.73/0 | A_prod_equal -0.77/-0.88/1 | index_1x_noc -0.68/-0.73/0 | D3_const_exp -0.91/-0.93/0 | D5_vol_targe -0.93/-0.94/0
+    2008-09  D4_top_tier -0.38/-0.76/0 | D2_MA_defaul -0.61/-0.77/0 | D1_buyhold_1 -0.26/-0.54/0 | A_prod_equal -0.89/-0.91/2 | index_1x_noc -0.26/-0.54/0 | D3_const_exp -0.54/-0.79/0 | D5_vol_targe -0.67/-0.81/0
+    2011     D4_top_tier -0.30/-0.47/0 | D2_MA_defaul -0.45/-0.63/0 | D1_buyhold_1 -0.20/-0.32/0 | A_prod_equal -0.60/-0.75/0 | index_1x_noc -0.20/-0.32/0 | D3_const_exp -0.38/-0.52/0 | D5_vol_targe -0.45/-0.55/0
+    2020     D4_top_tier -0.21/-0.48/0 | D2_MA_defaul -0.19/-0.37/0 | D1_buyhold_1 -0.16/-0.39/0 | A_prod_equal -0.53/-0.69/1 | index_1x_noc -0.16/-0.39/0 | D3_const_exp -0.32/-0.61/0 | D5_vol_targe -0.38/-0.57/0
+  collapse in arm A's ensemble (per step, fold pred_std_ratio<0.1): mean share 0.76; all 5 collapsed 0.37 of steps; <=2 of 5 collapsed 0.19; per preset c1=0.92, c2=0.68, d1=0.78, d2=0.75, d3=0.65; avg-potential std 0.0701
+  by year (collapsed share, avg-potential std): 1996: 0.36/0.0308; 1997: 0.70/0.0338; 1998: 1.00/0.0302; 1999: 0.90/0.0828; 2000: 1.00/0.0388; 2001: 1.00/0.0843; 2002: 0.98/0.0610; 2003: 0.92/0.0691; 2004: 0.90/0.0564; 2005: 0.90/0.0212; 2006: 0.88/0.0285; 2007: 0.57/0.0361; 2008: 0.83/0.0615; 2009: 0.93/0.0686; 2010: 0.96/0.0258; 2011: 0.79/0.0359; 2012: 0.79/0.0639; 2013: 0.59/0.0439; 2014: 0.65/0.0426; 2015: 0.85/0.0548; 2016: 0.55/0.0376; 2017: 0.40/0.0312; 2018: 0.54/0.0435; 2019: 0.87/0.0203; 2020: 0.40/0.0959; 2021: 0.39/0.0345; 2022: 0.80/0.0587; 2023: 0.64/0.0573; 2024: 0.72/0.0378; 2025: 0.96/0.0342; 2026: 0.69/0.0240
+  DESCRIPTIVE, NOT PRE-REGISTERED: months with <=2 of 5 collapsed (n=64): A_prod_equal=0.91, D3_const_exposure=0.89, D5_vol_target=0.88, D1_buyhold_1x=0.90
+
+--- L seed1 PRIMARY (lowhigh KO, 2.5% financing): 1996-01..2026-08, 368 months; D3 E=1.83; D5 k=0.484; lookup lag (sessions) {'c1': {'0': 7780}, 'c2': {'0': 7780}, 'd1': {'0': 7780}, 'd2': {'0': 7780}, 'd3': {'0': 7780}}
+arm                     Sharpe  (rf0)  ann.ret    vol  beta alpha_t   maxDD   KO E mean  E med  E max  E min top-tier  E>=4
+D4_top_tier              0.410  0.484    0.115  0.371  1.75    0.15  -0.953    0   1.58   1.45   3.73   1.13     1.00  0.00
+D2_MA_default           -0.238 -0.165   -0.130  0.378 -0.16   -0.67  -0.997    0   0.51   1.00   6.06  -7.91     0.70  0.02
+D1_buyhold_1x            0.364  0.501    0.083  0.201  1.00   -0.71  -0.727    0   1.00   1.00   1.00   1.00     0.00  0.00
+A_prod_equal             0.028  0.082   -0.095  0.512  1.36   -1.21  -0.998   10   1.83   2.58   3.75  -3.73     0.92  0.00
+index_1x_nocost          0.364  0.501    0.083  0.201  1.00    1.76  -0.727    0 
+D3_const_exposure        0.353  0.428    0.091  0.368  1.83   -9.22  -0.931    0   1.83   1.83   1.83   1.83      nan  0.00
+D5_vol_target            0.307  0.360    0.056  0.512  2.28   -1.11  -0.948    0   2.96   2.85   5.00   0.58      nan  0.22
+ΔSharpe, paired bootstrap (3-month blocks primary | 6-month | iid):
+  A_prod_equal - D1_buyhold_1x             -0.336 [-0.698, +0.017]  | -0.336 [-0.723, +0.053] | -0.336 [-0.684, +0.010]
+  A_prod_equal - D2_MA_default             +0.266 [-0.212, +0.748]  | +0.266 [-0.189, +0.716] | +0.266 [-0.227, +0.763]
+  A_prod_equal - D4_top_tier               -0.382 [-0.781, +0.019]  | -0.382 [-0.802, +0.047] | -0.382 [-0.768, +0.007]
+  A_prod_equal - D3_const_exposure         -0.325 [-0.685, +0.028]  | -0.325 [-0.708, +0.062] | -0.325 [-0.670, +0.014]
+  A_prod_equal - D5_vol_target             -0.279 [-0.571, +0.026]  | -0.279 [-0.580, +0.038] | -0.279 [-0.575, +0.020]
+  sub-period 1996-2013 (cleanest) (216 m): Sharpe D4_top_tier=0.44, D2_MA_default=-0.10, D1_buyhold_1x=0.35, A_prod_equal=0.17, index_1x_nocost=0.35, D3_const_exposure=0.34, D5_vol_target=0.41
+      A_prod_equal - D1_buyhold_1x             -0.183 [-0.708, +0.330]
+      A_prod_equal - D2_MA_default             +0.267 [-0.379, +0.920]
+      A_prod_equal - D4_top_tier               -0.269 [-0.836, +0.304]
+      A_prod_equal - D3_const_exposure         -0.174 [-0.695, +0.344]
+      A_prod_equal - D5_vol_target             -0.244 [-0.656, +0.189]
+  sub-period 2014-end (thresholds selected here) (152 m): Sharpe D4_top_tier=0.42, D2_MA_default=-0.44, D1_buyhold_1x=0.40, A_prod_equal=-0.21, index_1x_nocost=0.40, D3_const_exposure=0.39, D5_vol_target=0.15
+      A_prod_equal - D1_buyhold_1x             -0.609 [-0.939, -0.328]
+      A_prod_equal - D2_MA_default             +0.235 [-0.453, +0.915]
+      A_prod_equal - D4_top_tier               -0.630 [-0.956, -0.348]
+      A_prod_equal - D3_const_exposure         -0.594 [-0.919, -0.316]
+      A_prod_equal - D5_vol_target             -0.359 [-0.710, +0.007]
+  sub-period 1996-1999 (warm-up) (48 m): Sharpe D4_top_tier=1.52, D2_MA_default=0.64, D1_buyhold_1x=1.26, A_prod_equal=1.35, index_1x_nocost=1.26, D3_const_exposure=1.26, D5_vol_target=1.38
+      A_prod_equal - D1_buyhold_1x             +0.087 [-0.597, +0.594]
+      A_prod_equal - D2_MA_default             +0.705 [-0.748, +2.252]
+      A_prod_equal - D4_top_tier               -0.176 [-0.850, +0.338]
+      A_prod_equal - D3_const_exposure         +0.085 [-0.579, +0.615]
+      A_prod_equal - D5_vol_target             -0.030 [-0.637, +0.688]
+  crisis table (return / maxDD / KOs):
+    2000-03  D4_top_tier -0.94/-0.95/0 | D2_MA_defaul +0.19/-0.56/0 | D1_buyhold_1 -0.68/-0.73/0 | A_prod_equal -0.84/-0.97/5 | index_1x_noc -0.68/-0.73/0 | D3_const_exp -0.91/-0.93/0 | D5_vol_targe -0.94/-0.95/0
+    2008-09  D4_top_tier -0.38/-0.76/0 | D2_MA_defaul -0.61/-0.77/0 | D1_buyhold_1 -0.26/-0.54/0 | A_prod_equal -0.89/-0.91/1 | index_1x_noc -0.26/-0.54/0 | D3_const_exp -0.54/-0.79/0 | D5_vol_targe -0.69/-0.83/0
+    2011     D4_top_tier -0.30/-0.47/0 | D2_MA_defaul -0.45/-0.63/0 | D1_buyhold_1 -0.20/-0.32/0 | A_prod_equal -0.61/-0.75/1 | index_1x_noc -0.20/-0.32/0 | D3_const_exp -0.38/-0.52/0 | D5_vol_targe -0.47/-0.57/0
+    2020     D4_top_tier -0.21/-0.48/0 | D2_MA_defaul -0.19/-0.37/0 | D1_buyhold_1 -0.16/-0.39/0 | A_prod_equal -0.63/-0.82/0 | index_1x_noc -0.16/-0.39/0 | D3_const_exp -0.32/-0.61/0 | D5_vol_targe -0.39/-0.58/0
+  collapse in arm A's ensemble (per step, fold pred_std_ratio<0.1): mean share 0.74; all 5 collapsed 0.28 of steps; <=2 of 5 collapsed 0.13; per preset c1=0.90, c2=0.66, d1=0.72, d2=0.68, d3=0.72; avg-potential std 0.0732
+  by year (collapsed share, avg-potential std): 1996: 0.36/0.0374; 1997: 0.70/0.0351; 1998: 0.96/0.0446; 1999: 0.69/0.0794; 2000: 0.83/0.0665; 2001: 0.92/0.0941; 2002: 0.90/0.1071; 2003: 0.85/0.0816; 2004: 0.59/0.0656; 2005: 0.77/0.0189; 2006: 0.66/0.0374; 2007: 0.89/0.0282; 2008: 0.70/0.1037; 2009: 0.84/0.0581; 2010: 1.00/0.0389; 2011: 1.00/0.0304; 2012: 0.92/0.0342; 2013: 0.64/0.0317; 2014: 0.60/0.0445; 2015: 0.45/0.0667; 2016: 0.72/0.0340; 2017: 0.28/0.0247; 2018: 0.70/0.0219; 2019: 0.90/0.0253; 2020: 0.81/0.0484; 2021: 0.38/0.0487; 2022: 0.67/0.0470; 2023: 0.85/0.0385; 2024: 0.69/0.0332; 2025: 0.85/0.0410; 2026: 0.69/0.0238
+  DESCRIPTIVE, NOT PRE-REGISTERED: months with <=2 of 5 collapsed (n=44): A_prod_equal=0.22, D3_const_exposure=0.80, D5_vol_target=0.80, D1_buyhold_1x=0.82
+
+--- L: sensitivities, ΔSharpe A - baseline, 3-month blocks (seed0 | seed1) ---
+  lowhigh KO, financing 2.5% (PRIMARY):
+    D1_buyhold_1x        -0.231 [-0.556, +0.092] | -0.336 [-0.698, +0.017]
+    D2_MA_default        +0.371 [-0.112, +0.847] | +0.266 [-0.212, +0.748]
+    D4_top_tier          -0.276 [-0.644, +0.092] | -0.382 [-0.781, +0.019]
+    D3_const_exposure    -0.219 [-0.543, +0.104] | -0.325 [-0.685, +0.028]
+    D5_vol_target        -0.169 [-0.446, +0.121] | -0.279 [-0.571, +0.026]
+  close KO, financing 2.5%:
+    D1_buyhold_1x        n/a | n/a
+    D2_MA_default        n/a | n/a
+    D4_top_tier          n/a | n/a
+    D3_const_exposure    n/a | n/a
+    D5_vol_target        n/a | n/a
+  lowhigh KO, financing 0.0%:
+    D1_buyhold_1x        n/a | n/a
+    D2_MA_default        n/a | n/a
+    D4_top_tier          n/a | n/a
+    D3_const_exposure    n/a | n/a
+    D5_vol_target        n/a | n/a
+  lowhigh KO, financing 2.0% (#63-comparable):
+    D1_buyhold_1x        n/a | n/a
+    D2_MA_default        n/a | n/a
+    D4_top_tier          n/a | n/a
+    D3_const_exposure    n/a | n/a
+    D5_vol_target        n/a | n/a
+  lowhigh KO, financing 4.0%:
+    D1_buyhold_1x        n/a | n/a
+    D2_MA_default        n/a | n/a
+    D4_top_tier          n/a | n/a
+    D3_const_exposure    n/a | n/a
+    D5_vol_target        n/a | n/a
+
+--- L: verdicts (primary setting, 3-month-block CI excludes 0 in both seeds) ---
+  A_prod_equal - D1_buyhold_1x             not established
+  A_prod_equal - D2_MA_default             not established
+  A_prod_equal - D4_top_tier               not established
+  A_prod_equal - D3_const_exposure         not established
+  A_prod_equal - D5_vol_target             not established
+
+=============== Segment S ===============
+
+--- S seed0 PRIMARY (lowhigh KO, 2.5% financing): 2020-11..2026-07, 69 months; D3 E=1.62; D5 k=0.423; lookup lag (sessions) {'c1': {'0': 1509}, 'c2': {'0': 1509}, 'd1': {'0': 1509}, 'd2': {'0': 1509}, 'd3': {'0': 1509}}
+arm                     Sharpe  (rf0)  ann.ret    vol  beta alpha_t   maxDD   KO E mean  E med  E max  E min top-tier  E>=4
+D4_top_tier              0.768  0.825    0.332  0.483  2.95   -1.28  -0.680    0   2.65   2.86   3.73   1.80     1.00  0.00
+D2_MA_default           -0.312 -0.225   -0.118  0.315 -0.53    0.07  -0.643    0   0.81   1.49   2.99  -7.70     0.56  0.00
+B_all7_equal             0.126  0.177   -0.044  0.529  2.17   -1.37  -0.896    1   1.62   2.99   3.75  -3.74     0.92  0.00
+D1_buyhold_1x            0.781  0.953    0.149  0.160  1.00    0.23  -0.265    0   1.00   1.00   1.00   0.99     0.00  0.00
+A_prod_equal             0.096  0.157   -0.027  0.453  2.04   -1.77  -0.858    1   1.62   1.04   3.75  -3.75     0.92  0.00
+C_all7_minvar            0.352  0.433    0.097  0.338  0.88    0.09  -0.704    0   1.41   2.45   3.74  -3.73     0.89  0.00
+index_1x_nocost          0.782  0.953    0.150  0.160  1.00    3.14  -0.266    0 
+D3_const_exposure        0.776  0.880    0.218  0.264  1.64   -6.74  -0.418    0   1.62   1.62   1.62   1.62      nan  0.00
+D5_vol_target            0.436  0.497    0.138  0.453  2.54   -1.89  -0.666    0   3.14   3.11   5.00   1.04      nan  0.24
+ΔSharpe, paired bootstrap (3-month blocks primary | 6-month | iid):
+  A_prod_equal - D1_buyhold_1x             -0.685 [-1.426, -0.165]  | -0.685 [-1.507, -0.123] | -0.685 [-1.444, -0.131]
+  A_prod_equal - D2_MA_default             +0.409 [-0.859, +1.494]  | +0.409 [-0.843, +1.548] | +0.409 [-0.955, +1.583]
+  A_prod_equal - D4_top_tier               -0.672 [-1.403, -0.193]  | -0.672 [-1.467, -0.148] | -0.672 [-1.367, -0.176]
+  A_prod_equal - D3_const_exposure         -0.679 [-1.412, -0.160]  | -0.679 [-1.488, -0.127] | -0.679 [-1.413, -0.125]
+  A_prod_equal - D5_vol_target             -0.340 [-1.073, +0.330]  | -0.340 [-1.126, +0.409] | -0.340 [-1.071, +0.320]
+  B_all7_equal - D1_buyhold_1x             -0.656 [-1.404, -0.065]  | -0.656 [-1.430, -0.066] | -0.656 [-1.417, -0.037]
+  B_all7_equal - D2_MA_default             +0.438 [-0.887, +1.561]  | +0.438 [-0.855, +1.642] | +0.438 [-0.915, +1.659]
+  B_all7_equal - D4_top_tier               -0.643 [-1.392, -0.044]  | -0.643 [-1.441, -0.028] | -0.643 [-1.399, +0.020]
+  B_all7_equal - D3_const_exposure         -0.650 [-1.394, -0.067]  | -0.650 [-1.432, -0.058] | -0.650 [-1.401, -0.026]
+  B_all7_equal - D5_vol_target             -0.311 [-1.087, +0.464]  | -0.311 [-1.104, +0.484] | -0.311 [-1.092, +0.461]
+  C_all7_minvar - D1_buyhold_1x            -0.429 [-1.494, +0.519]  | -0.429 [-1.662, +0.614] | -0.429 [-1.426, +0.467]
+  C_all7_minvar - D2_MA_default            +0.665 [-0.735, +1.814]  | +0.665 [-0.939, +1.930] | +0.665 [-0.562, +1.703]
+  C_all7_minvar - D4_top_tier              -0.416 [-1.518, +0.572]  | -0.416 [-1.694, +0.669] | -0.416 [-1.402, +0.537]
+  C_all7_minvar - D3_const_exposure        -0.423 [-1.499, +0.526]  | -0.423 [-1.675, +0.631] | -0.423 [-1.396, +0.478]
+  C_all7_minvar - D5_vol_target            -0.084 [-1.217, +0.944]  | -0.084 [-1.460, +1.056] | -0.084 [-1.009, +0.851]
+  collapse in arm A's ensemble (per step, fold pred_std_ratio<0.1): mean share 0.69; all 5 collapsed 0.17 of steps; <=2 of 5 collapsed 0.25; per preset c1=0.91, c2=0.69, d1=0.52, d2=0.84, d3=0.50; avg-potential std 0.0511
+  by year (collapsed share, avg-potential std): 2020: 0.40/0.0526; 2021: 0.39/0.0343; 2022: 0.80/0.0588; 2023: 0.64/0.0573; 2024: 0.72/0.0377; 2025: 0.95/0.0339; 2026: 0.70/0.0245
+  DESCRIPTIVE, NOT PRE-REGISTERED: months with <=2 of 5 collapsed (n=16): A_prod_equal=1.96, D3_const_exposure=2.19, D5_vol_target=1.88, D1_buyhold_1x=2.22
+
+--- S seed1 PRIMARY (lowhigh KO, 2.5% financing): 2020-11..2026-07, 69 months; D3 E=1.80; D5 k=0.379; lookup lag (sessions) {'c1': {'0': 1509}, 'c2': {'0': 1509}, 'd1': {'0': 1509}, 'd2': {'0': 1509}, 'd3': {'0': 1509}}
+arm                     Sharpe  (rf0)  ann.ret    vol  beta alpha_t   maxDD   KO E mean  E med  E max  E min top-tier  E>=4
+D4_top_tier              0.768  0.825    0.332  0.483  2.95   -1.28  -0.680    0   2.65   2.86   3.73   1.80     1.00  0.00
+D2_MA_default           -0.312 -0.225   -0.118  0.315 -0.53    0.07  -0.643    0   0.81   1.49   2.99  -7.70     0.56  0.00
+B_all7_equal             0.223  0.277    0.016  0.506  2.33   -1.45  -0.875    0   1.62   2.98   3.75  -3.75     0.92  0.00
+D1_buyhold_1x            0.781  0.953    0.149  0.160  1.00    0.23  -0.265    0   1.00   1.00   1.00   0.99     0.00  0.00
+A_prod_equal            -0.076 -0.008   -0.084  0.408  1.99   -2.77  -0.870    1   1.80   2.36   3.74  -3.75     0.89  0.00
+C_all7_minvar            0.537  0.596    0.193  0.465  2.20   -0.44  -0.703    0   2.06   2.99   3.75  -3.69     0.90  0.00
+index_1x_nocost          0.782  0.953    0.150  0.160  1.00    3.14  -0.266    0 
+D3_const_exposure        0.773  0.867    0.235  0.293  1.82   -6.18  -0.456    0   1.80   1.80   1.80   1.80      nan  0.00
+D5_vol_target            0.423  0.490    0.129  0.408  2.28   -1.90  -0.630    0   2.85   2.79   5.00   0.93      nan  0.17
+ΔSharpe, paired bootstrap (3-month blocks primary | 6-month | iid):
+  A_prod_equal - D1_buyhold_1x             -0.857 [-1.519, -0.356]  | -0.857 [-1.576, -0.309] | -0.857 [-1.480, -0.374]
+  A_prod_equal - D2_MA_default             +0.237 [-1.021, +1.369]  | +0.237 [-1.055, +1.480] | +0.237 [-1.078, +1.445]
+  A_prod_equal - D4_top_tier               -0.844 [-1.521, -0.330]  | -0.844 [-1.576, -0.245] | -0.844 [-1.447, -0.354]
+  A_prod_equal - D3_const_exposure         -0.849 [-1.500, -0.353]  | -0.849 [-1.562, -0.283] | -0.849 [-1.451, -0.369]
+  A_prod_equal - D5_vol_target             -0.499 [-1.201, +0.147]  | -0.499 [-1.229, +0.229] | -0.499 [-1.137, +0.123]
+  B_all7_equal - D1_buyhold_1x             -0.558 [-1.248, -0.066]  | -0.558 [-1.350, -0.044] | -0.558 [-1.253, -0.002]
+  B_all7_equal - D2_MA_default             +0.535 [-0.720, +1.619]  | +0.535 [-0.769, +1.718] | +0.535 [-0.751, +1.681]
+  B_all7_equal - D4_top_tier               -0.545 [-1.231, -0.024]  | -0.545 [-1.371, +0.005] | -0.545 [-1.244, +0.048]
+  B_all7_equal - D3_const_exposure         -0.550 [-1.228, -0.054]  | -0.550 [-1.335, -0.027] | -0.550 [-1.235, +0.003]
+  B_all7_equal - D5_vol_target             -0.200 [-0.886, +0.424]  | -0.200 [-0.993, +0.475] | -0.200 [-0.882, +0.456]
+  C_all7_minvar - D1_buyhold_1x            -0.244 [-1.072, +0.436]  | -0.244 [-1.294, +0.552] | -0.244 [-0.921, +0.308]
+  C_all7_minvar - D2_MA_default            +0.850 [-0.535, +2.027]  | +0.850 [-0.686, +2.120] | +0.850 [-0.499, +1.987]
+  C_all7_minvar - D4_top_tier              -0.231 [-1.091, +0.509]  | -0.231 [-1.300, +0.603] | -0.231 [-0.911, +0.367]
+  C_all7_minvar - D3_const_exposure        -0.236 [-1.075, +0.460]  | -0.236 [-1.270, +0.566] | -0.236 [-0.913, +0.313]
+  C_all7_minvar - D5_vol_target            +0.115 [-0.836, +1.009]  | +0.115 [-1.050, +1.116] | +0.115 [-0.656, +0.864]
+  collapse in arm A's ensemble (per step, fold pred_std_ratio<0.1): mean share 0.69; all 5 collapsed 0.18 of steps; <=2 of 5 collapsed 0.09; per preset c1=0.91, c2=0.69, d1=0.52, d2=0.49, d3=0.83; avg-potential std 0.0516
+  by year (collapsed share, avg-potential std): 2020: 0.60/0.0680; 2021: 0.39/0.0485; 2022: 0.67/0.0471; 2023: 0.85/0.0383; 2024: 0.69/0.0335; 2025: 0.85/0.0411; 2026: 0.70/0.0239
+  DESCRIPTIVE, NOT PRE-REGISTERED: months with <=2 of 5 collapsed (n=6): A_prod_equal=-5.77, D3_const_exposure=0.32, D5_vol_target=-1.74, D1_buyhold_1x=0.39
+
+--- S: sensitivities, ΔSharpe A - baseline, 3-month blocks (seed0 | seed1) ---
+  lowhigh KO, financing 2.5% (PRIMARY):
+    D1_buyhold_1x        -0.685 [-1.426, -0.165] | -0.857 [-1.519, -0.356]
+    D2_MA_default        +0.409 [-0.859, +1.494] | +0.237 [-1.021, +1.369]
+    D4_top_tier          -0.672 [-1.403, -0.193] | -0.844 [-1.521, -0.330]
+    D3_const_exposure    -0.679 [-1.412, -0.160] | -0.849 [-1.500, -0.353]
+    D5_vol_target        -0.340 [-1.073, +0.330] | -0.499 [-1.201, +0.147]
+  close KO, financing 2.5%:
+    D1_buyhold_1x        n/a | n/a
+    D2_MA_default        n/a | n/a
+    D4_top_tier          n/a | n/a
+    D3_const_exposure    n/a | n/a
+    D5_vol_target        n/a | n/a
+  lowhigh KO, financing 0.0%:
+    D1_buyhold_1x        n/a | n/a
+    D2_MA_default        n/a | n/a
+    D4_top_tier          n/a | n/a
+    D3_const_exposure    n/a | n/a
+    D5_vol_target        n/a | n/a
+  lowhigh KO, financing 2.0% (#63-comparable):
+    D1_buyhold_1x        n/a | n/a
+    D2_MA_default        n/a | n/a
+    D4_top_tier          n/a | n/a
+    D3_const_exposure    n/a | n/a
+    D5_vol_target        n/a | n/a
+  lowhigh KO, financing 4.0%:
+    D1_buyhold_1x        n/a | n/a
+    D2_MA_default        n/a | n/a
+    D4_top_tier          n/a | n/a
+    D3_const_exposure    n/a | n/a
+    D5_vol_target        n/a | n/a
+
+--- S: verdicts (primary setting, 3-month-block CI excludes 0 in both seeds) ---
+  A_prod_equal - D1_buyhold_1x             ESTABLISHED -
+  A_prod_equal - D2_MA_default             not established
+  A_prod_equal - D4_top_tier               ESTABLISHED -
+  A_prod_equal - D3_const_exposure         ESTABLISHED -
+  A_prod_equal - D5_vol_target             not established
+  B_all7_equal - D1_buyhold_1x             ESTABLISHED -
+  B_all7_equal - D2_MA_default             not established
+  B_all7_equal - D4_top_tier               ESTABLISHED -
+  B_all7_equal - D3_const_exposure         ESTABLISHED -
+  B_all7_equal - D5_vol_target             not established
+  C_all7_minvar - D1_buyhold_1x            not established
+  C_all7_minvar - D2_MA_default            not established
+  C_all7_minvar - D4_top_tier              not established
+  C_all7_minvar - D3_const_exposure        not established
+  C_all7_minvar - D5_vol_target            not established

@@ -1,0 +1,4570 @@
+{
+ "cap1_L_seed0_lowhigh_f0.025": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.3715353541094458,
+    "final_equity_x": 0.5639879577981547,
+    "max_dd": -0.8346651457915601,
+    "max_dd_trough": "2011-09-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.24065062822594618,
+    "worst_month_date": "2008-10"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2001-09-17",
+    "min_equity_x": 0.0008250677550194128,
+    "final_equity_x": 0.0008250677550194128,
+    "max_dd": -0.9999498195690782,
+    "max_dd_trough": "2001-09-17",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.9998598201185932,
+    "worst_month_date": "2001-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 1.2597466745736463,
+    "n_trims_long": 7,
+    "post_action_max_long": 1.2492752915939511,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 1.2794195502367487,
+    "n_trims_short": 13,
+    "post_action_max_short": 1.247165969265139,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "1997-03-05 16:00:00",
+      "pre_trim_long": 1.135,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": 0.0091,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "1999-12-14 16:00:00",
+      "pre_trim_long": 1.086,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": 0.0099,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2001-09-11 16:00:00",
+      "pre_trim_long": 0.121,
+      "pre_trim_short": 0.809,
+      "new_ko": 2,
+      "underlying_step_return": -0.0849,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2001-09-17 16:00:00",
+      "pre_trim_long": 0.969,
+      "pre_trim_short": 0.355,
+      "new_ko": 1,
+      "underlying_step_return": 0.0288,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2001-09-20 16:00:00",
+      "pre_trim_long": 0.959,
+      "pre_trim_short": 0.342,
+      "new_ko": 2,
+      "underlying_step_return": -0.0574,
+      "action": "Buy long 2.0x - 3.0x"
+     },
+     {
+      "ts": "2001-09-21 16:00:00",
+      "pre_trim_long": 0.949,
+      "pre_trim_short": 0.342,
+      "new_ko": 1,
+      "underlying_step_return": -0.0059,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2003-09-04 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.897,
+      "new_ko": 1,
+      "underlying_step_return": 0.0058,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2005-07-29 16:00:00",
+      "pre_trim_long": 1.06,
+      "pre_trim_short": 0.539,
+      "new_ko": 1,
+      "underlying_step_return": -0.0012,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2008-10-10 16:00:00",
+      "pre_trim_long": 0.006,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0701,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2009-02-27 16:00:00",
+      "pre_trim_long": 0.99,
+      "pre_trim_short": 0.925,
+      "new_ko": 1,
+      "underlying_step_return": -0.0251,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2011-01-18 16:00:00",
+      "pre_trim_long": 1.077,
+      "pre_trim_short": 0.027,
+      "new_ko": 1,
+      "underlying_step_return": 0.0092,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2011-09-12 16:00:00",
+      "pre_trim_long": 1.092,
+      "pre_trim_short": 0.027,
+      "new_ko": 1,
+      "underlying_step_return": -0.0227,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2020-03-12 16:00:00",
+      "pre_trim_long": 0.123,
+      "pre_trim_short": 0.81,
+      "new_ko": 2,
+      "underlying_step_return": -0.1224,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2020-03-16 16:00:00",
+      "pre_trim_long": 0.065,
+      "pre_trim_short": 0.905,
+      "new_ko": 2,
+      "underlying_step_return": -0.0531,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2022-09-28 16:00:00",
+      "pre_trim_long": 0.975,
+      "pre_trim_short": 0.61,
+      "new_ko": 1,
+      "underlying_step_return": 0.0036,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.8387138725254342,
+    "final_equity_x": 10.991040011440464,
+    "max_dd": -0.7585929261986317,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.27558731320937147,
+    "worst_month_date": "2002-09"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.3504137662522111,
+    "final_equity_x": 41.20071049365899,
+    "max_dd": -0.9680139581526745,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.5476587114830785,
+    "worst_month_date": "2002-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 1.1763907978196486,
+    "n_trims_long": 0,
+    "post_action_max_long": 1.1763907978196486,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  }
+ },
+ "cap1_L_seed1_lowhigh_f0.025": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.30312730771736024,
+    "final_equity_x": 0.36284593479125493,
+    "max_dd": -0.8844848496319936,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.19500078197618975,
+    "worst_month_date": "2011-08"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2001-09-20",
+    "min_equity_x": 3.389156581190027e-05,
+    "final_equity_x": 3.389156581190027e-05,
+    "max_dd": -0.9999957766439173,
+    "max_dd_trough": "2002-07-24",
+    "max_dd_peak": "2001-01-31",
+    "worst_month": -0.9947628783781047,
+    "worst_month_date": "2002-07"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 1.2651297249082245,
+    "n_trims_long": 4,
+    "post_action_max_long": 1.2497480640361025,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 1.2706908506983428,
+    "n_trims_short": 10,
+    "post_action_max_short": 1.2489417945797392,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "1997-03-05 16:00:00",
+      "pre_trim_long": 1.002,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": 0.0091,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2001-09-10 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.0,
+      "new_ko": 2,
+      "underlying_step_return": -0.0128,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2002-07-23 16:00:00",
+      "pre_trim_long": 0.176,
+      "pre_trim_short": 0.649,
+      "new_ko": 1,
+      "underlying_step_return": -0.0476,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2002-07-24 16:00:00",
+      "pre_trim_long": 0.442,
+      "pre_trim_short": 0.676,
+      "new_ko": 2,
+      "underlying_step_return": 0.0332,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2003-09-04 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.767,
+      "new_ko": 1,
+      "underlying_step_return": 0.0058,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2007-04-17 16:00:00",
+      "pre_trim_long": 1.027,
+      "pre_trim_short": 0.356,
+      "new_ko": 1,
+      "underlying_step_return": 0.0015,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2007-06-18 16:00:00",
+      "pre_trim_long": 1.062,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": 0.0007,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2008-10-24 16:00:00",
+      "pre_trim_long": 0.145,
+      "pre_trim_short": 0.856,
+      "new_ko": 1,
+      "underlying_step_return": -0.0496,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2018-12-27 16:00:00",
+      "pre_trim_long": 0.201,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0237,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2020-03-12 16:00:00",
+      "pre_trim_long": 0.783,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.1224,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.039,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0198,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2022-09-28 16:00:00",
+      "pre_trim_long": 0.949,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": 0.0036,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.8387138725254342,
+    "final_equity_x": 10.991040011440464,
+    "max_dd": -0.7585929261986317,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.27558731320937147,
+    "worst_month_date": "2002-09"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.3504137662522111,
+    "final_equity_x": 41.20071049365899,
+    "max_dd": -0.9680139581526745,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.5476587114830785,
+    "worst_month_date": "2002-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 1.1763907978196486,
+    "n_trims_long": 0,
+    "post_action_max_long": 1.1763907978196486,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  }
+ },
+ "cap2_L_seed0_lowhigh_f0.025": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5121423906729088,
+    "final_equity_x": 1.4091515657259086,
+    "max_dd": -0.9356778226398902,
+    "max_dd_trough": "2023-10-27",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.3906737983867782,
+    "worst_month_date": "2008-10"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2001-09-17",
+    "min_equity_x": 0.0008250677550194128,
+    "final_equity_x": 0.0008250677550194128,
+    "max_dd": -0.9999498195690782,
+    "max_dd_trough": "2001-09-17",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.9998598201185932,
+    "worst_month_date": "2001-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.6129265246669613,
+    "n_trims_long": 11,
+    "post_action_max_long": 2.4908388687568217,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.702827267805928,
+    "n_trims_short": 12,
+    "post_action_max_short": 2.4950741928109044,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "1999-12-14 16:00:00",
+      "pre_trim_long": 2.336,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": 0.0099,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2001-09-11 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.622,
+      "new_ko": 2,
+      "underlying_step_return": -0.0849,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2003-09-04 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.66,
+      "new_ko": 1,
+      "underlying_step_return": 0.0058,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2008-10-10 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0701,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2009-10-14 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 1.512,
+      "new_ko": 1,
+      "underlying_step_return": 0.0245,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2020-03-09 16:00:00",
+      "pre_trim_long": 1.824,
+      "pre_trim_short": 1.713,
+      "new_ko": 1,
+      "underlying_step_return": -0.0794,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2020-03-12 16:00:00",
+      "pre_trim_long": 0.024,
+      "pre_trim_short": 1.218,
+      "new_ko": 2,
+      "underlying_step_return": -0.1224,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2022-09-28 16:00:00",
+      "pre_trim_long": 0.545,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": 0.0036,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5966399722420328,
+    "final_equity_x": 21.18064475004417,
+    "max_dd": -0.9303976900133839,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.48747079977496066,
+    "worst_month_date": "2002-09"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.3504137662522111,
+    "final_equity_x": 41.20071049365899,
+    "max_dd": -0.9680139581526745,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.5476587114830785,
+    "worst_month_date": "2002-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.672886001075473,
+    "n_trims_long": 8,
+    "post_action_max_long": 2.495695905126561,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  }
+ },
+ "cap2_L_seed1_lowhigh_f0.025": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.28708877072968947,
+    "final_equity_x": 0.6325226762562721,
+    "max_dd": -0.9562038033543583,
+    "max_dd_trough": "2023-10-27",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.38031029857344223,
+    "worst_month_date": "2011-08"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2001-09-20",
+    "min_equity_x": 3.389156581190027e-05,
+    "final_equity_x": 3.389156581190027e-05,
+    "max_dd": -0.9999957766439173,
+    "max_dd_trough": "2002-07-24",
+    "max_dd_peak": "2001-01-31",
+    "worst_month": -0.9947628783781047,
+    "worst_month_date": "2002-07"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.7938093913963913,
+    "n_trims_long": 15,
+    "post_action_max_long": 2.499504502191806,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.6962956255944586,
+    "n_trims_short": 11,
+    "post_action_max_short": 2.4941699760597755,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2001-09-10 16:00:00",
+      "pre_trim_long": 0.018,
+      "pre_trim_short": 0.003,
+      "new_ko": 2,
+      "underlying_step_return": -0.0128,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2001-09-17 16:00:00",
+      "pre_trim_long": 2.211,
+      "pre_trim_short": 0.003,
+      "new_ko": 1,
+      "underlying_step_return": 0.0288,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2002-07-15 16:00:00",
+      "pre_trim_long": 0.176,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0528,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2002-07-24 16:00:00",
+      "pre_trim_long": 2.181,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": 0.0332,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2003-09-04 16:00:00",
+      "pre_trim_long": 1.898,
+      "pre_trim_short": 0.457,
+      "new_ko": 1,
+      "underlying_step_return": 0.0058,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2007-06-18 16:00:00",
+      "pre_trim_long": 1.998,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": 0.0007,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2008-10-24 16:00:00",
+      "pre_trim_long": 0.039,
+      "pre_trim_short": 1.307,
+      "new_ko": 1,
+      "underlying_step_return": -0.0496,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2010-01-11 16:00:00",
+      "pre_trim_long": 2.204,
+      "pre_trim_short": 0.692,
+      "new_ko": 1,
+      "underlying_step_return": 0.0005,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2018-12-27 16:00:00",
+      "pre_trim_long": 0.055,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0237,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2020-03-09 16:00:00",
+      "pre_trim_long": 2.794,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0794,
+      "action": "Buy long 3.0x - 4.0x"
+     },
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0198,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5966399722420328,
+    "final_equity_x": 21.18064475004417,
+    "max_dd": -0.9303976900133839,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.48747079977496066,
+    "worst_month_date": "2002-09"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.3504137662522111,
+    "final_equity_x": 41.20071049365899,
+    "max_dd": -0.9680139581526745,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.5476587114830785,
+    "worst_month_date": "2002-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.672886001075473,
+    "n_trims_long": 8,
+    "post_action_max_long": 2.495695905126561,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  }
+ },
+ "cap2_L_seed0_close_f0.025": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.4807192046943094,
+    "final_equity_x": 1.3225531089892029,
+    "max_dd": -0.9396243964415227,
+    "max_dd_trough": "2023-10-27",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.3804061391223378,
+    "worst_month_date": "2011-08"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2001-09-19",
+    "min_equity_x": 0.0008250677550194128,
+    "final_equity_x": 0.0008250677550194128,
+    "max_dd": -0.9999498195690782,
+    "max_dd_trough": "2001-09-19",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.9998598201185932,
+    "worst_month_date": "2001-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.769870230036702,
+    "n_trims_long": 11,
+    "post_action_max_long": 2.499785624685878,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.6479530947241208,
+    "n_trims_short": 10,
+    "post_action_max_short": 2.4932814036092226,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "1999-12-15 16:00:00",
+      "pre_trim_long": 2.314,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": 0.0072,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2001-09-11 16:00:00",
+      "pre_trim_long": 2.134,
+      "pre_trim_short": 0.611,
+      "new_ko": 1,
+      "underlying_step_return": -0.0849,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2001-09-14 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.586,
+      "new_ko": 1,
+      "underlying_step_return": -0.0629,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2003-09-04 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.596,
+      "new_ko": 1,
+      "underlying_step_return": 0.0058,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2008-10-24 16:00:00",
+      "pre_trim_long": 0.26,
+      "pre_trim_short": 1.302,
+      "new_ko": 1,
+      "underlying_step_return": -0.0496,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2009-10-14 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 1.66,
+      "new_ko": 1,
+      "underlying_step_return": 0.0245,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2020-03-09 16:00:00",
+      "pre_trim_long": 1.834,
+      "pre_trim_short": 1.715,
+      "new_ko": 1,
+      "underlying_step_return": -0.0794,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2022-09-29 16:00:00",
+      "pre_trim_long": 0.529,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0171,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.596633173481766,
+    "final_equity_x": 21.214882574646804,
+    "max_dd": -0.9303984831372805,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.48747079977496066,
+    "worst_month_date": "2002-09"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.3504137662522111,
+    "final_equity_x": 41.20071049365899,
+    "max_dd": -0.9680139581526745,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.5476587114830785,
+    "worst_month_date": "2002-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.672886001075473,
+    "n_trims_long": 8,
+    "post_action_max_long": 2.496576116853292,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  }
+ },
+ "cap2_L_seed1_close_f0.025": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.4109385003543465,
+    "final_equity_x": 0.8948601012574516,
+    "max_dd": -0.9373101799661478,
+    "max_dd_trough": "2023-10-27",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.38032936523685323,
+    "worst_month_date": "2011-08"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2001-09-20",
+    "min_equity_x": 0.00010705149336906704,
+    "final_equity_x": 0.00010705149336906704,
+    "max_dd": -0.9999870720611458,
+    "max_dd_trough": "2002-07-22",
+    "max_dd_peak": "2001-01-31",
+    "worst_month": -0.9873483298090373,
+    "worst_month_date": "2001-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.6655915292006016,
+    "n_trims_long": 11,
+    "post_action_max_long": 2.4827130724821567,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.6433645700168498,
+    "n_trims_short": 12,
+    "post_action_max_short": 2.4947047589017215,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2001-09-10 16:00:00",
+      "pre_trim_long": 0.034,
+      "pre_trim_short": 0.002,
+      "new_ko": 1,
+      "underlying_step_return": -0.0128,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2001-09-11 16:00:00",
+      "pre_trim_long": 2.178,
+      "pre_trim_short": 0.003,
+      "new_ko": 1,
+      "underlying_step_return": -0.0849,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2001-09-19 16:00:00",
+      "pre_trim_long": 2.318,
+      "pre_trim_short": 0.003,
+      "new_ko": 1,
+      "underlying_step_return": -0.0365,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2002-07-22 16:00:00",
+      "pre_trim_long": 0.179,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0515,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2003-09-04 16:00:00",
+      "pre_trim_long": 1.897,
+      "pre_trim_short": 0.398,
+      "new_ko": 1,
+      "underlying_step_return": 0.0058,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2010-03-24 16:00:00",
+      "pre_trim_long": 2.229,
+      "pre_trim_short": 0.703,
+      "new_ko": 1,
+      "underlying_step_return": 0.0036,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2020-03-09 16:00:00",
+      "pre_trim_long": 0.286,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0794,
+      "action": "Buy long 3.0x - 4.0x"
+     },
+     {
+      "ts": "2020-03-12 16:00:00",
+      "pre_trim_long": 1.989,
+      "pre_trim_short": 0.0,
+      "new_ko": 5,
+      "underlying_step_return": -0.1224,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2020-03-16 16:00:00",
+      "pre_trim_long": 2.09,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0531,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2020-03-18 16:00:00",
+      "pre_trim_long": 2.156,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0556,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2022-06-30 16:00:00",
+      "pre_trim_long": 0.269,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0169,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.596633173481766,
+    "final_equity_x": 21.214882574646804,
+    "max_dd": -0.9303984831372805,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.48747079977496066,
+    "worst_month_date": "2002-09"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.3504137662522111,
+    "final_equity_x": 41.20071049365899,
+    "max_dd": -0.9680139581526745,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.5476587114830785,
+    "worst_month_date": "2002-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.672886001075473,
+    "n_trims_long": 8,
+    "post_action_max_long": 2.496576116853292,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  }
+ },
+ "cap2_L_seed0_lowhigh_f0.000": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.6984956147942892,
+    "final_equity_x": 1.8894712713813062,
+    "max_dd": -0.9071970502162161,
+    "max_dd_trough": "2011-09-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.41821322057278365,
+    "worst_month_date": "2008-10"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2001-09-20",
+    "min_equity_x": 0.00019576128618659116,
+    "final_equity_x": 0.00019576128618659116,
+    "max_dd": -0.9999886380487646,
+    "max_dd_trough": "2001-09-20",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.9999687906658827,
+    "worst_month_date": "2001-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.75386934065244,
+    "n_trims_long": 9,
+    "post_action_max_long": 2.49642183382169,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.740506809798732,
+    "n_trims_short": 11,
+    "post_action_max_short": 2.498153256881801,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "1999-12-16 16:00:00",
+      "pre_trim_long": 2.481,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": 0.0174,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2001-09-11 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.601,
+      "new_ko": 2,
+      "underlying_step_return": -0.0849,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2003-11-03 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.627,
+      "new_ko": 1,
+      "underlying_step_return": 0.0242,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2008-10-10 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0701,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2020-03-09 16:00:00",
+      "pre_trim_long": 2.754,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0794,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2020-03-12 16:00:00",
+      "pre_trim_long": 0.049,
+      "pre_trim_short": 1.607,
+      "new_ko": 1,
+      "underlying_step_return": -0.1224,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.131,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0198,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.8098711024893733,
+    "final_equity_x": 30.500885916778085,
+    "max_dd": -0.9088800177877726,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.4793206054583026,
+    "worst_month_date": "2002-09"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.8887159597036619,
+    "final_equity_x": 41.73070463448525,
+    "max_dd": -0.9180266172703805,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.4641989650831426,
+    "worst_month_date": "2002-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.594655547649443,
+    "n_trims_long": 3,
+    "post_action_max_long": 2.4697099992711515,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  }
+ },
+ "cap2_L_seed1_lowhigh_f0.000": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.7421321663039796,
+    "final_equity_x": 2.9203782515007117,
+    "max_dd": -0.8977418849842047,
+    "max_dd_trough": "2002-07-25",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.376941265255784,
+    "worst_month_date": "2011-08"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2002-06-14",
+    "min_equity_x": 3.14728103861438e-05,
+    "final_equity_x": 3.14728103861438e-05,
+    "max_dd": -0.999996449097416,
+    "max_dd_trough": "2002-07-16",
+    "max_dd_peak": "2001-01-31",
+    "worst_month": -0.9969051882730366,
+    "worst_month_date": "2002-07"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.7648789635680804,
+    "n_trims_long": 12,
+    "post_action_max_long": 2.497122267052432,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.693460847771016,
+    "n_trims_short": 10,
+    "post_action_max_short": 2.492533813848342,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2001-09-10 16:00:00",
+      "pre_trim_long": 0.079,
+      "pre_trim_short": 0.005,
+      "new_ko": 1,
+      "underlying_step_return": -0.0128,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2001-09-17 16:00:00",
+      "pre_trim_long": 2.159,
+      "pre_trim_short": 0.005,
+      "new_ko": 1,
+      "underlying_step_return": 0.0288,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2001-09-20 16:00:00",
+      "pre_trim_long": 2.459,
+      "pre_trim_short": 0.006,
+      "new_ko": 1,
+      "underlying_step_return": -0.0574,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2002-07-16 16:00:00",
+      "pre_trim_long": 0.186,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": 0.0167,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2002-07-24 16:00:00",
+      "pre_trim_long": 2.119,
+      "pre_trim_short": 0.0,
+      "new_ko": 2,
+      "underlying_step_return": 0.0332,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2008-10-24 16:00:00",
+      "pre_trim_long": 0.034,
+      "pre_trim_short": 1.259,
+      "new_ko": 1,
+      "underlying_step_return": -0.0496,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2009-12-22 16:00:00",
+      "pre_trim_long": 2.17,
+      "pre_trim_short": 0.281,
+      "new_ko": 1,
+      "underlying_step_return": 0.0026,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2020-03-09 16:00:00",
+      "pre_trim_long": 2.765,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0794,
+      "action": "Buy long 3.0x - 4.0x"
+     },
+     {
+      "ts": "2020-03-12 16:00:00",
+      "pre_trim_long": 0.096,
+      "pre_trim_short": 0.0,
+      "new_ko": 7,
+      "underlying_step_return": -0.1224,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2020-03-16 16:00:00",
+      "pre_trim_long": 2.024,
+      "pre_trim_short": 0.0,
+      "new_ko": 2,
+      "underlying_step_return": -0.0531,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0198,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.8098711024893733,
+    "final_equity_x": 30.500885916778085,
+    "max_dd": -0.9088800177877726,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.4793206054583026,
+    "worst_month_date": "2002-09"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.8887159597036619,
+    "final_equity_x": 41.73070463448525,
+    "max_dd": -0.9180266172703805,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.4641989650831426,
+    "worst_month_date": "2002-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.594655547649443,
+    "n_trims_long": 3,
+    "post_action_max_long": 2.4697099992711515,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  }
+ },
+ "cap2_L_seed0_lowhigh_f0.020": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.545159706281447,
+    "final_equity_x": 2.536295787079876,
+    "max_dd": -0.9220053690311336,
+    "max_dd_trough": "2011-09-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.3794610908995455,
+    "worst_month_date": "2011-08"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2001-09-17",
+    "min_equity_x": 0.000792393310913746,
+    "final_equity_x": 0.000792393310913746,
+    "max_dd": -0.9999522964128791,
+    "max_dd_trough": "2001-09-17",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.9998703289414187,
+    "worst_month_date": "2001-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.6151524963822177,
+    "n_trims_long": 11,
+    "post_action_max_long": 2.4990322605847655,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.703525578975962,
+    "n_trims_short": 11,
+    "post_action_max_short": 2.4931507390006535,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "1999-12-14 16:00:00",
+      "pre_trim_long": 2.464,
+      "pre_trim_short": 1.921,
+      "new_ko": 1,
+      "underlying_step_return": 0.0099,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "1999-12-16 16:00:00",
+      "pre_trim_long": 2.453,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": 0.0174,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2001-09-11 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.607,
+      "new_ko": 2,
+      "underlying_step_return": -0.0849,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2003-09-05 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.625,
+      "new_ko": 1,
+      "underlying_step_return": -0.0166,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2008-10-10 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0701,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2009-10-16 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 1.439,
+      "new_ko": 1,
+      "underlying_step_return": -0.015,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2020-03-10 16:00:00",
+      "pre_trim_long": 1.798,
+      "pre_trim_short": 1.698,
+      "new_ko": 1,
+      "underlying_step_return": -0.0141,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.104,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0198,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.6082660970239315,
+    "final_equity_x": 23.490945643055518,
+    "max_dd": -0.9292943676299524,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.4869404516162844,
+    "worst_month_date": "2002-09"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.4586225021812769,
+    "final_equity_x": 41.08082592755332,
+    "max_dd": -0.9578391210795997,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.5287847905900633,
+    "worst_month_date": "2002-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.6948352117654535,
+    "n_trims_long": 6,
+    "post_action_max_long": 2.490655408981018,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2002-09-18 16:00:00",
+      "pre_trim_long": 2.646,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0499,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  }
+ },
+ "cap2_L_seed1_lowhigh_f0.020": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.2956926473811182,
+    "final_equity_x": 0.669856209696606,
+    "max_dd": -0.9547908431377232,
+    "max_dd_trough": "2023-10-27",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.380164606304073,
+    "worst_month_date": "2011-08"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2002-06-14",
+    "min_equity_x": 0.0005348724667020269,
+    "final_equity_x": 0.0005348724667020269,
+    "max_dd": -0.9999358681403158,
+    "max_dd_trough": "2002-07-15",
+    "max_dd_peak": "2001-01-31",
+    "worst_month": -0.9876896883867877,
+    "worst_month_date": "2001-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.8502239207791384,
+    "n_trims_long": 14,
+    "post_action_max_long": 2.4997978254305284,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.695712656515016,
+    "n_trims_short": 11,
+    "post_action_max_short": 2.4895361906097904,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2001-09-10 16:00:00",
+      "pre_trim_long": 0.08,
+      "pre_trim_short": 0.003,
+      "new_ko": 1,
+      "underlying_step_return": -0.0128,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2001-09-17 16:00:00",
+      "pre_trim_long": 2.144,
+      "pre_trim_short": 0.003,
+      "new_ko": 1,
+      "underlying_step_return": 0.0288,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2002-07-15 16:00:00",
+      "pre_trim_long": 0.177,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0528,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2002-07-24 16:00:00",
+      "pre_trim_long": 2.19,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": 0.0332,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2003-09-05 16:00:00",
+      "pre_trim_long": 2.223,
+      "pre_trim_short": 0.326,
+      "new_ko": 1,
+      "underlying_step_return": -0.0166,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2007-07-13 16:00:00",
+      "pre_trim_long": 2.003,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": 0.0049,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2008-10-24 16:00:00",
+      "pre_trim_long": 0.04,
+      "pre_trim_short": 1.282,
+      "new_ko": 1,
+      "underlying_step_return": -0.0496,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2010-01-11 16:00:00",
+      "pre_trim_long": 2.213,
+      "pre_trim_short": 0.702,
+      "new_ko": 1,
+      "underlying_step_return": 0.0005,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2011-09-12 16:00:00",
+      "pre_trim_long": 0.077,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0227,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2020-03-10 16:00:00",
+      "pre_trim_long": 0.363,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0141,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2020-03-12 16:00:00",
+      "pre_trim_long": 1.923,
+      "pre_trim_short": 0.0,
+      "new_ko": 7,
+      "underlying_step_return": -0.1224,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2020-03-16 16:00:00",
+      "pre_trim_long": 2.037,
+      "pre_trim_short": 0.0,
+      "new_ko": 3,
+      "underlying_step_return": -0.0531,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0198,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.6082660970239315,
+    "final_equity_x": 23.490945643055518,
+    "max_dd": -0.9292943676299524,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.4869404516162844,
+    "worst_month_date": "2002-09"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.4586225021812769,
+    "final_equity_x": 41.08082592755332,
+    "max_dd": -0.9578391210795997,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.5287847905900633,
+    "worst_month_date": "2002-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.6948352117654535,
+    "n_trims_long": 6,
+    "post_action_max_long": 2.490655408981018,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2002-09-18 16:00:00",
+      "pre_trim_long": 2.646,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0499,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  }
+ },
+ "cap2_L_seed0_lowhigh_f0.040": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.18364410003515264,
+    "final_equity_x": 0.494356614720089,
+    "max_dd": -0.9730460169581308,
+    "max_dd_trough": "2023-10-27",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.3826937316854646,
+    "worst_month_date": "2011-08"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2001-09-20",
+    "min_equity_x": 0.000745353142596854,
+    "final_equity_x": 0.000745353142596854,
+    "max_dd": -0.999952602211424,
+    "max_dd_trough": "2001-09-20",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.9998386488566962,
+    "worst_month_date": "2001-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.8278615674911993,
+    "n_trims_long": 14,
+    "post_action_max_long": 2.4993017637659616,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.7075544374951033,
+    "n_trims_short": 11,
+    "post_action_max_short": 2.4997614865965967,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "1999-12-03 16:00:00",
+      "pre_trim_long": 2.079,
+      "pre_trim_short": 0.0,
+      "new_ko": 2,
+      "underlying_step_return": 0.0306,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2001-09-11 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.605,
+      "new_ko": 2,
+      "underlying_step_return": -0.0849,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2003-09-03 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.729,
+      "new_ko": 1,
+      "underlying_step_return": 0.0225,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2008-10-10 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0701,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2009-10-12 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 1.739,
+      "new_ko": 1,
+      "underlying_step_return": 0.0125,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2020-03-12 16:00:00",
+      "pre_trim_long": 0.053,
+      "pre_trim_short": 1.582,
+      "new_ko": 1,
+      "underlying_step_return": -0.1224,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2022-09-23 16:00:00",
+      "pre_trim_long": 0.529,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0197,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2023-07-28 16:00:00",
+      "pre_trim_long": 2.121,
+      "pre_trim_short": 0.068,
+      "new_ko": 1,
+      "underlying_step_return": 0.0039,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.47290649263554624,
+    "final_equity_x": 15.918711842298775,
+    "max_dd": -0.9438079453759337,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.4886269230623296,
+    "worst_month_date": "2002-09"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2003-03-12",
+    "min_equity_x": 0.00019508235168126206,
+    "final_equity_x": 0.00019508235168126206,
+    "max_dd": -0.9999821213153179,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.9996883558022057,
+    "worst_month_date": "2003-03"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.6788543710190753,
+    "n_trims_long": 8,
+    "post_action_max_long": 2.482850004896385,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2003-03-12 16:00:00",
+      "pre_trim_long": 0.14,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0444,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  }
+ },
+ "cap2_L_seed1_lowhigh_f0.040": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.11678539421868174,
+    "final_equity_x": 0.2494487818793231,
+    "max_dd": -0.9816839141066162,
+    "max_dd_trough": "2023-10-27",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.45375860146576164,
+    "worst_month_date": "2020-03"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2001-09-20",
+    "min_equity_x": 0.0007788364932014503,
+    "final_equity_x": 0.0007788364932014503,
+    "max_dd": -0.9999009024686132,
+    "max_dd_trough": "2002-07-23",
+    "max_dd_peak": "2001-01-31",
+    "worst_month": -0.9869395488607533,
+    "worst_month_date": "2001-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.824131972783718,
+    "n_trims_long": 15,
+    "post_action_max_long": 2.4994930834436047,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.6014642410705653,
+    "n_trims_short": 8,
+    "post_action_max_short": 2.4978687119943386,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2001-09-10 16:00:00",
+      "pre_trim_long": 0.013,
+      "pre_trim_short": 0.003,
+      "new_ko": 1,
+      "underlying_step_return": -0.0128,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2001-09-17 16:00:00",
+      "pre_trim_long": 2.213,
+      "pre_trim_short": 0.003,
+      "new_ko": 1,
+      "underlying_step_return": 0.0288,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2001-09-21 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.004,
+      "new_ko": 1,
+      "underlying_step_return": -0.0059,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2002-06-26 16:00:00",
+      "pre_trim_long": 0.324,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0247,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2003-09-03 16:00:00",
+      "pre_trim_long": 1.899,
+      "pre_trim_short": 0.386,
+      "new_ko": 1,
+      "underlying_step_return": 0.0225,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2007-06-18 16:00:00",
+      "pre_trim_long": 1.998,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": 0.0007,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2008-10-24 16:00:00",
+      "pre_trim_long": 0.041,
+      "pre_trim_short": 1.29,
+      "new_ko": 1,
+      "underlying_step_return": -0.0496,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2009-10-12 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.135,
+      "new_ko": 1,
+      "underlying_step_return": 0.0125,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2009-10-14 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 2.052,
+      "new_ko": 1,
+      "underlying_step_return": 0.0245,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2018-12-20 16:00:00",
+      "pre_trim_long": 0.028,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0144,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2020-03-16 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0531,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0198,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.47290649263554624,
+    "final_equity_x": 15.918711842298775,
+    "max_dd": -0.9438079453759337,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.4886269230623296,
+    "worst_month_date": "2002-09"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2003-03-12",
+    "min_equity_x": 0.00019508235168126206,
+    "final_equity_x": 0.00019508235168126206,
+    "max_dd": -0.9999821213153179,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.9996883558022057,
+    "worst_month_date": "2003-03"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.6788543710190753,
+    "n_trims_long": 8,
+    "post_action_max_long": 2.482850004896385,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2003-03-12 16:00:00",
+      "pre_trim_long": 0.14,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0444,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  }
+ },
+ "cap3_L_seed0_lowhigh_f0.025": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.0894625160023697,
+    "final_equity_x": 0.3346202908425944,
+    "max_dd": -0.9928999128707158,
+    "max_dd_trough": "2023-10-27",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.5531425597401565,
+    "worst_month_date": "2011-08"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2001-09-17",
+    "min_equity_x": 0.0008250677550194128,
+    "final_equity_x": 0.0008250677550194128,
+    "max_dd": -0.9999498195690782,
+    "max_dd_trough": "2001-09-17",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.9998598201185932,
+    "worst_month_date": "2001-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 4.411056162499634,
+    "n_trims_long": 38,
+    "post_action_max_long": 3.7438447886854167,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 4.224554545815756,
+    "n_trims_short": 13,
+    "post_action_max_short": 3.7406509902806406,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2001-09-11 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.57,
+      "new_ko": 1,
+      "underlying_step_return": -0.0849,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2003-09-04 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.703,
+      "new_ko": 1,
+      "underlying_step_return": 0.0058,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2008-10-10 16:00:00",
+      "pre_trim_long": 1.775,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0701,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2009-10-14 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 2.843,
+      "new_ko": 1,
+      "underlying_step_return": 0.0245,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2020-03-12 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 1.941,
+      "new_ko": 1,
+      "underlying_step_return": -0.1224,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.266,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0198,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5018880089493264,
+    "final_equity_x": 27.796748649479678,
+    "max_dd": -0.9534084083858902,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.5645973132904144,
+    "worst_month_date": "2002-09"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.3504137662522111,
+    "final_equity_x": 41.20071049365899,
+    "max_dd": -0.9680139581526745,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.5476587114830785,
+    "worst_month_date": "2002-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 3.950594659600344,
+    "n_trims_long": 7,
+    "post_action_max_long": 3.7251593287896783,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  }
+ },
+ "cap3_L_seed1_lowhigh_f0.025": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.015713302150411196,
+    "final_equity_x": 0.046845829259816625,
+    "max_dd": -0.9981589648642003,
+    "max_dd_trough": "2023-10-27",
+    "max_dd_peak": "2001-01-31",
+    "worst_month": -0.5677067171961895,
+    "worst_month_date": "2020-03"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2001-09-20",
+    "min_equity_x": 3.389156581190027e-05,
+    "final_equity_x": 3.389156581190027e-05,
+    "max_dd": -0.9999957766439173,
+    "max_dd_trough": "2002-07-24",
+    "max_dd_peak": "2001-01-31",
+    "worst_month": -0.9947628783781047,
+    "worst_month_date": "2002-07"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 5.7498218524017775,
+    "n_trims_long": 36,
+    "post_action_max_long": 3.749329092356223,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 4.220871764466313,
+    "n_trims_short": 17,
+    "post_action_max_short": 3.7385003637138143,
+    "n_inf_short": 0,
+    "within_tolerance": false,
+    "flagged_steps": [
+     {
+      "ts": "2001-09-10 16:00:00",
+      "pre_trim_long": 0.6,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0128,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2001-09-11 16:00:00",
+      "pre_trim_long": 2.661,
+      "pre_trim_short": 0.0,
+      "new_ko": 2,
+      "underlying_step_return": -0.0849,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2001-09-17 16:00:00",
+      "pre_trim_long": 2.955,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": 0.0288,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2002-07-15 16:00:00",
+      "pre_trim_long": 0.647,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0528,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2003-09-04 16:00:00",
+      "pre_trim_long": 2.201,
+      "pre_trim_short": 0.673,
+      "new_ko": 1,
+      "underlying_step_return": 0.0058,
+      "action": "Buy short 4.0x - 5.0x"
+     },
+     {
+      "ts": "2008-10-24 16:00:00",
+      "pre_trim_long": 2.63,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0496,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2011-09-12 16:00:00",
+      "pre_trim_long": 1.823,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0227,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2018-12-27 16:00:00",
+      "pre_trim_long": 0.855,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0237,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2020-03-12 16:00:00",
+      "pre_trim_long": 5.75,
+      "pre_trim_short": 0.0,
+      "new_ko": 0,
+      "underlying_step_return": -0.1224,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0198,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5018880089493264,
+    "final_equity_x": 27.796748649479678,
+    "max_dd": -0.9534084083858902,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.5645973132904144,
+    "worst_month_date": "2002-09"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.3504137662522111,
+    "final_equity_x": 41.20071049365899,
+    "max_dd": -0.9680139581526745,
+    "max_dd_trough": "2003-03-12",
+    "max_dd_peak": "2000-03-07",
+    "worst_month": -0.5476587114830785,
+    "worst_month_date": "2002-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 3.950594659600344,
+    "n_trims_long": 7,
+    "post_action_max_long": 3.7251593287896783,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  }
+ },
+ "cap1_S_seed0_lowhigh_f0.025": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.7175696071763527,
+    "final_equity_x": 1.0589861737681905,
+    "max_dd": -0.36359376860953263,
+    "max_dd_trough": "2024-08-05",
+    "max_dd_peak": "2021-06-18",
+    "worst_month": -0.09984022132690473,
+    "worst_month_date": "2026-03"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2022-03-07",
+    "min_equity_x": 0.0016075044997038604,
+    "final_equity_x": 0.0016075044997038604,
+    "max_dd": -0.9992001410830126,
+    "max_dd_trough": "2022-03-07",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.998230940597129,
+    "worst_month_date": "2022-03"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 1.1508035796812204,
+    "n_trims_long": 0,
+    "post_action_max_long": 1.1508035796812204,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 1.2611303618080765,
+    "n_trims_short": 1,
+    "post_action_max_short": 1.246542595006094,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2022-09-28 16:00:00",
+      "pre_trim_long": 0.96,
+      "pre_trim_short": 0.619,
+      "new_ko": 1,
+      "underlying_step_return": -0.01,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "B_all7_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.7283776368059526,
+    "final_equity_x": 0.8725171294540247,
+    "max_dd": -0.29795139850158214,
+    "max_dd_trough": "2025-04-09",
+    "max_dd_peak": "2020-11-27",
+    "worst_month": -0.13114071787908976,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2022-09-28",
+    "min_equity_x": 0.0006825134152914677,
+    "final_equity_x": 0.0006825134152914677,
+    "max_dd": -0.999327849776661,
+    "max_dd_trough": "2022-09-28",
+    "max_dd_peak": "2021-01-25",
+    "worst_month": -0.994087781605903,
+    "worst_month_date": "2022-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 1.255974158116963,
+    "n_trims_long": 2,
+    "post_action_max_long": 1.248919919510543,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 1.260507315620958,
+    "n_trims_short": 1,
+    "post_action_max_short": 1.242943874345765,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.142,
+      "pre_trim_short": 0.881,
+      "new_ko": 1,
+      "underlying_step_return": -0.0176,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2022-09-28 16:00:00",
+      "pre_trim_long": 1.042,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.01,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2023-01-18 16:00:00",
+      "pre_trim_long": 1.256,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": 0.0051,
+      "action": "Buy short 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "C_all7_minvar": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.7567425018065306,
+    "final_equity_x": 0.9977619847594745,
+    "max_dd": -0.2654857408157336,
+    "max_dd_trough": "2025-04-09",
+    "max_dd_peak": "2021-05-28",
+    "worst_month": -0.11124222118284999,
+    "worst_month_date": "2026-03"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.2780524171088103,
+    "final_equity_x": 0.8709405839452645,
+    "max_dd": -0.793844904958558,
+    "max_dd_trough": "2024-08-05",
+    "max_dd_peak": "2021-08-13",
+    "worst_month": -0.2328045822386552,
+    "worst_month_date": "2024-02"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 1.1772850038352651,
+    "n_trims_long": 0,
+    "post_action_max_long": 1.1772850038352651,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 1.2588878119095164,
+    "n_trims_short": 1,
+    "post_action_max_short": 1.2295617759361892,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.8940627750667919,
+    "final_equity_x": 1.8858676313499159,
+    "max_dd": -0.28402108381855184,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.1263328041333922,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5456100941775005,
+    "final_equity_x": 5.035401304111748,
+    "max_dd": -0.7463622957521123,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.43375329036171595,
+    "worst_month_date": "2022-06"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 1.063468642386046,
+    "n_trims_long": 0,
+    "post_action_max_long": 1.063468642386046,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  }
+ },
+ "cap1_S_seed1_lowhigh_f0.025": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.6417369735106078,
+    "final_equity_x": 0.7713246625544667,
+    "max_dd": -0.36190276955007517,
+    "max_dd_trough": "2023-11-16",
+    "max_dd_peak": "2021-02-15",
+    "worst_month": -0.12301444074240708,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2022-03-07",
+    "min_equity_x": 0.001202446620604264,
+    "final_equity_x": 0.001202446620604264,
+    "max_dd": -0.9991740995246858,
+    "max_dd_trough": "2022-03-07",
+    "max_dd_peak": "2021-05-19",
+    "worst_month": -0.9972395461838476,
+    "worst_month_date": "2022-03"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 1.2281034896460803,
+    "n_trims_long": 0,
+    "post_action_max_long": 1.2281034896460803,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 1.2205759398578937,
+    "n_trims_short": 0,
+    "post_action_max_short": 1.2205759398578937,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0176,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "B_all7_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.8114932522774936,
+    "final_equity_x": 0.8114932522774936,
+    "max_dd": -0.23380765003802806,
+    "max_dd_trough": "2026-07-31",
+    "max_dd_peak": "2021-03-25",
+    "worst_month": -0.12207620706695799,
+    "worst_month_date": "2026-03"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.12487255348952143,
+    "final_equity_x": 0.5713043613127025,
+    "max_dd": -0.929124686013429,
+    "max_dd_trough": "2023-10-23",
+    "max_dd_peak": "2021-05-04",
+    "worst_month": -0.375799186576807,
+    "worst_month_date": "2022-02"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 1.2587212633626008,
+    "n_trims_long": 2,
+    "post_action_max_long": 1.2420214146055573,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 1.2112971260554628,
+    "n_trims_short": 0,
+    "post_action_max_short": 1.2112971260554628,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2025-02-13 16:00:00",
+      "pre_trim_long": 1.07,
+      "pre_trim_short": 0.774,
+      "new_ko": 1,
+      "underlying_step_return": 0.02,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2025-07-09 16:00:00",
+      "pre_trim_long": 1.116,
+      "pre_trim_short": 1.116,
+      "new_ko": 1,
+      "underlying_step_return": 0.0158,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "C_all7_minvar": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.8944988652440257,
+    "final_equity_x": 1.0054713025582422,
+    "max_dd": -0.27126699582377467,
+    "max_dd_trough": "2025-04-09",
+    "max_dd_peak": "2023-03-24",
+    "worst_month": -0.0750522550118995,
+    "worst_month_date": "2022-09"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.48459398264036596,
+    "final_equity_x": 1.6389441725992386,
+    "max_dd": -0.8490967196625856,
+    "max_dd_trough": "2024-08-05",
+    "max_dd_peak": "2023-03-06",
+    "worst_month": -0.38393181791130315,
+    "worst_month_date": "2023-11"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 1.2711233136368731,
+    "n_trims_long": 2,
+    "post_action_max_long": 1.249719005488363,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 1.2501259478287066,
+    "n_trims_short": 1,
+    "post_action_max_short": 1.2451464543277164,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.8940627750667919,
+    "final_equity_x": 1.8858676313499159,
+    "max_dd": -0.28402108381855184,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.1263328041333922,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5456100941775005,
+    "final_equity_x": 5.035401304111748,
+    "max_dd": -0.7463622957521123,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.43375329036171595,
+    "worst_month_date": "2022-06"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 1.063468642386046,
+    "n_trims_long": 0,
+    "post_action_max_long": 1.063468642386046,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  }
+ },
+ "cap2_S_seed0_lowhigh_f0.025": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.4553156827646812,
+    "final_equity_x": 0.734956110623244,
+    "max_dd": -0.6489384620388218,
+    "max_dd_trough": "2024-01-17",
+    "max_dd_peak": "2021-08-13",
+    "worst_month": -0.25545856800002265,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2022-03-07",
+    "min_equity_x": 0.0016075044997038604,
+    "final_equity_x": 0.0016075044997038604,
+    "max_dd": -0.9992001410830126,
+    "max_dd_trough": "2022-03-07",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.998230940597129,
+    "worst_month_date": "2022-03"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.59449650896849,
+    "n_trims_long": 2,
+    "post_action_max_long": 2.496099500404176,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.5287469800964644,
+    "n_trims_short": 3,
+    "post_action_max_short": 2.499225928376247,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2022-09-28 16:00:00",
+      "pre_trim_long": 0.327,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.01,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "B_all7_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.42759854310902573,
+    "final_equity_x": 0.8757815213959874,
+    "max_dd": -0.6199551895788085,
+    "max_dd_trough": "2024-04-19",
+    "max_dd_peak": "2020-12-17",
+    "worst_month": -0.254079316169191,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2022-09-28",
+    "min_equity_x": 0.0006825134152914677,
+    "final_equity_x": 0.0006825134152914677,
+    "max_dd": -0.999327849776661,
+    "max_dd_trough": "2022-09-28",
+    "max_dd_peak": "2021-01-25",
+    "worst_month": -0.994087781605903,
+    "worst_month_date": "2022-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.574296510369513,
+    "n_trims_long": 1,
+    "post_action_max_long": 2.4810670256808676,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.535078651842144,
+    "n_trims_short": 1,
+    "post_action_max_short": 2.464064039620919,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.216,
+      "pre_trim_short": 1.829,
+      "new_ko": 1,
+      "underlying_step_return": -0.0176,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2023-01-18 16:00:00",
+      "pre_trim_long": 2.452,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": 0.0051,
+      "action": "Buy short 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "C_all7_minvar": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5640104047394949,
+    "final_equity_x": 1.1766550518975214,
+    "max_dd": -0.5561819043412284,
+    "max_dd_trough": "2024-08-05",
+    "max_dd_peak": "2022-09-29",
+    "worst_month": -0.19439384326272124,
+    "worst_month_date": "2026-03"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.2780524171088103,
+    "final_equity_x": 0.8709405839452645,
+    "max_dd": -0.793844904958558,
+    "max_dd_trough": "2024-08-05",
+    "max_dd_peak": "2021-08-13",
+    "worst_month": -0.2328045822386552,
+    "worst_month_date": "2024-02"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.4331931748812385,
+    "n_trims_long": 0,
+    "post_action_max_long": 2.4331931748812385,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.511087147833023,
+    "n_trims_short": 2,
+    "post_action_max_short": 2.4774579105476597,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.7224005749854969,
+    "final_equity_x": 2.9658817879107953,
+    "max_dd": -0.5336232456267962,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.2546574427029551,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5456100941775005,
+    "final_equity_x": 5.035401304111748,
+    "max_dd": -0.7463622957521123,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.43375329036171595,
+    "worst_month_date": "2022-06"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.6229674210904355,
+    "n_trims_long": 2,
+    "post_action_max_long": 2.48901506596561,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  }
+ },
+ "cap2_S_seed1_lowhigh_f0.025": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.31817941693558727,
+    "final_equity_x": 0.6764759783253538,
+    "max_dd": -0.6870122633564755,
+    "max_dd_trough": "2023-10-30",
+    "max_dd_peak": "2021-05-19",
+    "worst_month": -0.25504811602335753,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2022-03-07",
+    "min_equity_x": 0.001202446620604264,
+    "final_equity_x": 0.001202446620604264,
+    "max_dd": -0.9991740995246858,
+    "max_dd_trough": "2022-03-07",
+    "max_dd_peak": "2021-05-19",
+    "worst_month": -0.9972395461838476,
+    "worst_month_date": "2022-03"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.6290258117669145,
+    "n_trims_long": 2,
+    "post_action_max_long": 2.4942875041459964,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.4523396276528944,
+    "n_trims_short": 0,
+    "post_action_max_short": 2.453546663623608,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0176,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "B_all7_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5531894372242776,
+    "final_equity_x": 1.2975279753015834,
+    "max_dd": -0.517811684100139,
+    "max_dd_trough": "2023-10-27",
+    "max_dd_peak": "2021-03-30",
+    "worst_month": -0.21850070729321935,
+    "worst_month_date": "2026-03"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.12487255348952143,
+    "final_equity_x": 0.5713043613127025,
+    "max_dd": -0.929124686013429,
+    "max_dd_trough": "2023-10-23",
+    "max_dd_peak": "2021-05-04",
+    "worst_month": -0.375799186576807,
+    "worst_month_date": "2022-02"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.5230972494974417,
+    "n_trims_long": 1,
+    "post_action_max_long": 2.496746214638468,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.4372859107689018,
+    "n_trims_short": 0,
+    "post_action_max_short": 2.4372859107689018,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  },
+  "C_all7_minvar": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5835331711354407,
+    "final_equity_x": 0.9660648483794884,
+    "max_dd": -0.6585847648804778,
+    "max_dd_trough": "2025-04-09",
+    "max_dd_peak": "2022-02-10",
+    "worst_month": -0.19542260211936557,
+    "worst_month_date": "2026-03"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.48459398264036596,
+    "final_equity_x": 1.6389441725992386,
+    "max_dd": -0.8490967196625856,
+    "max_dd_trough": "2024-08-05",
+    "max_dd_peak": "2023-03-06",
+    "worst_month": -0.38393181791130315,
+    "worst_month_date": "2023-11"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.5246834494002672,
+    "n_trims_long": 2,
+    "post_action_max_long": 2.4989065175375034,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.504186607073565,
+    "n_trims_short": 3,
+    "post_action_max_short": 2.4893734064873323,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2025-02-13 16:00:00",
+      "pre_trim_long": 2.069,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": 0.02,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.7224005749854969,
+    "final_equity_x": 2.9658817879107953,
+    "max_dd": -0.5336232456267962,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.2546574427029551,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5456100941775005,
+    "final_equity_x": 5.035401304111748,
+    "max_dd": -0.7463622957521123,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.43375329036171595,
+    "worst_month_date": "2022-06"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.6229674210904355,
+    "n_trims_long": 2,
+    "post_action_max_long": 2.48901506596561,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  }
+ },
+ "cap2_S_seed0_close_f0.025": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.4553156827646812,
+    "final_equity_x": 0.734956110623244,
+    "max_dd": -0.6489384620388218,
+    "max_dd_trough": "2024-01-17",
+    "max_dd_peak": "2021-08-13",
+    "worst_month": -0.25545856800002265,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2022-03-07",
+    "min_equity_x": 0.0016075044997038604,
+    "final_equity_x": 0.0016075044997038604,
+    "max_dd": -0.9992001410830126,
+    "max_dd_trough": "2022-03-07",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.998230940597129,
+    "worst_month_date": "2022-03"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.59449650896849,
+    "n_trims_long": 2,
+    "post_action_max_long": 2.496099500404176,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.5287469800964644,
+    "n_trims_short": 3,
+    "post_action_max_short": 2.499225928376247,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2022-09-28 16:00:00",
+      "pre_trim_long": 0.327,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.01,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "B_all7_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.479102476037716,
+    "final_equity_x": 1.00301813453522,
+    "max_dd": -0.5741790691002149,
+    "max_dd_trough": "2024-02-13",
+    "max_dd_peak": "2020-12-17",
+    "worst_month": -0.254079316169191,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2022-09-28",
+    "min_equity_x": 0.0006825134152914677,
+    "final_equity_x": 0.0006825134152914677,
+    "max_dd": -0.999327849776661,
+    "max_dd_trough": "2022-09-28",
+    "max_dd_peak": "2021-01-25",
+    "worst_month": -0.994087781605903,
+    "worst_month_date": "2022-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.574296510369513,
+    "n_trims_long": 1,
+    "post_action_max_long": 2.4810670256808676,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.513644058335181,
+    "n_trims_short": 1,
+    "post_action_max_short": 2.45633665721351,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.216,
+      "pre_trim_short": 1.829,
+      "new_ko": 1,
+      "underlying_step_return": -0.0176,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2023-02-02 16:00:00",
+      "pre_trim_long": 2.412,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": 0.0137,
+      "action": "Buy short 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "C_all7_minvar": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5640104047394949,
+    "final_equity_x": 1.1766550518975214,
+    "max_dd": -0.5561819043412284,
+    "max_dd_trough": "2024-08-05",
+    "max_dd_peak": "2022-09-29",
+    "worst_month": -0.19439384326272124,
+    "worst_month_date": "2026-03"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.2780524171088103,
+    "final_equity_x": 0.8709405839452645,
+    "max_dd": -0.793844904958558,
+    "max_dd_trough": "2024-08-05",
+    "max_dd_peak": "2021-08-13",
+    "worst_month": -0.2328045822386552,
+    "worst_month_date": "2024-02"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.4331931748812385,
+    "n_trims_long": 0,
+    "post_action_max_long": 2.4331931748812385,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.511087147833023,
+    "n_trims_short": 2,
+    "post_action_max_short": 2.4774579105476597,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.7224005749854969,
+    "final_equity_x": 2.9658817879107953,
+    "max_dd": -0.5336232456267962,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.2546574427029551,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5456100941775005,
+    "final_equity_x": 5.035401304111748,
+    "max_dd": -0.7463622957521123,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.43375329036171595,
+    "worst_month_date": "2022-06"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.6229674210904355,
+    "n_trims_long": 2,
+    "post_action_max_long": 2.48901506596561,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  }
+ },
+ "cap2_S_seed1_close_f0.025": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.31817941693558727,
+    "final_equity_x": 0.6764759783253538,
+    "max_dd": -0.6870122633564755,
+    "max_dd_trough": "2023-10-30",
+    "max_dd_peak": "2021-05-19",
+    "worst_month": -0.25504811602335753,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2022-03-07",
+    "min_equity_x": 0.001202446620604264,
+    "final_equity_x": 0.001202446620604264,
+    "max_dd": -0.9991740995246858,
+    "max_dd_trough": "2022-03-07",
+    "max_dd_peak": "2021-05-19",
+    "worst_month": -0.9972395461838476,
+    "worst_month_date": "2022-03"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.6290258117669145,
+    "n_trims_long": 2,
+    "post_action_max_long": 2.4942875041459964,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.4523396276528944,
+    "n_trims_short": 0,
+    "post_action_max_short": 2.453546663623608,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0176,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "B_all7_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5531894372242776,
+    "final_equity_x": 1.2975279753015834,
+    "max_dd": -0.517811684100139,
+    "max_dd_trough": "2023-10-27",
+    "max_dd_peak": "2021-03-30",
+    "worst_month": -0.21850070729321935,
+    "worst_month_date": "2026-03"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.12487255348952143,
+    "final_equity_x": 0.5713043613127025,
+    "max_dd": -0.929124686013429,
+    "max_dd_trough": "2023-10-23",
+    "max_dd_peak": "2021-05-04",
+    "worst_month": -0.375799186576807,
+    "worst_month_date": "2022-02"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.5230972494974417,
+    "n_trims_long": 1,
+    "post_action_max_long": 2.496746214638468,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.4372859107689018,
+    "n_trims_short": 0,
+    "post_action_max_short": 2.4372859107689018,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  },
+  "C_all7_minvar": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5835331711354407,
+    "final_equity_x": 0.9660648483794884,
+    "max_dd": -0.6585847648804778,
+    "max_dd_trough": "2025-04-09",
+    "max_dd_peak": "2022-02-10",
+    "worst_month": -0.19542260211936557,
+    "worst_month_date": "2026-03"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.48459398264036596,
+    "final_equity_x": 1.6389441725992386,
+    "max_dd": -0.8490967196625856,
+    "max_dd_trough": "2024-08-05",
+    "max_dd_peak": "2023-03-06",
+    "worst_month": -0.38393181791130315,
+    "worst_month_date": "2023-11"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.5246834494002672,
+    "n_trims_long": 2,
+    "post_action_max_long": 2.4989065175375034,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.504186607073565,
+    "n_trims_short": 3,
+    "post_action_max_short": 2.4893734064873323,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2025-02-13 16:00:00",
+      "pre_trim_long": 2.069,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": 0.02,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.7224005749854969,
+    "final_equity_x": 2.9658817879107953,
+    "max_dd": -0.5336232456267962,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.2546574427029551,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5456100941775005,
+    "final_equity_x": 5.035401304111748,
+    "max_dd": -0.7463622957521123,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.43375329036171595,
+    "worst_month_date": "2022-06"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.6229674210904355,
+    "n_trims_long": 2,
+    "post_action_max_long": 2.48901506596561,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  }
+ },
+ "cap2_S_seed0_lowhigh_f0.000": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5335704633638119,
+    "final_equity_x": 0.8834497096304322,
+    "max_dd": -0.6277179272194094,
+    "max_dd_trough": "2024-01-17",
+    "max_dd_peak": "2022-02-01",
+    "worst_month": -0.24963334521761005,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2022-03-07",
+    "min_equity_x": 0.0004272756095617484,
+    "final_equity_x": 0.0004272756095617484,
+    "max_dd": -0.9997961514062303,
+    "max_dd_trough": "2022-03-07",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.9995856040056255,
+    "worst_month_date": "2022-03"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.5115566830914733,
+    "n_trims_long": 1,
+    "post_action_max_long": 2.448503295342682,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.5221068338409873,
+    "n_trims_short": 3,
+    "post_action_max_short": 2.4691885514934286,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.182,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0176,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "B_all7_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.692699443864642,
+    "final_equity_x": 1.6009933897106428,
+    "max_dd": -0.4170277532655756,
+    "max_dd_trough": "2024-02-13",
+    "max_dd_peak": "2021-05-19",
+    "worst_month": -0.2494932133882347,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.014238179073750664,
+    "final_equity_x": 0.0765098776583986,
+    "max_dd": -0.9861482853880471,
+    "max_dd_trough": "2023-10-30",
+    "max_dd_peak": "2021-01-25",
+    "worst_month": -0.8164757264105079,
+    "worst_month_date": "2022-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.5095368481609115,
+    "n_trims_long": 1,
+    "post_action_max_long": 2.446616246215735,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.5044815048673277,
+    "n_trims_short": 1,
+    "post_action_max_short": 2.4362839011688724,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.221,
+      "pre_trim_short": 1.865,
+      "new_ko": 1,
+      "underlying_step_return": -0.0176,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2023-02-02 16:00:00",
+      "pre_trim_long": 2.426,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": 0.0137,
+      "action": "Buy short 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "C_all7_minvar": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.6947487138359505,
+    "final_equity_x": 1.573553284828315,
+    "max_dd": -0.5069360772439502,
+    "max_dd_trough": "2024-03-20",
+    "max_dd_peak": "2022-09-29",
+    "worst_month": -0.19264331589146255,
+    "worst_month_date": "2026-03"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.32576025675790166,
+    "final_equity_x": 1.0456372234046294,
+    "max_dd": -0.7620687249666469,
+    "max_dd_trough": "2024-08-05",
+    "max_dd_peak": "2021-08-13",
+    "worst_month": -0.20575077709664036,
+    "worst_month_date": "2024-02"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.427160057254396,
+    "n_trims_long": 0,
+    "post_action_max_long": 2.427160057254396,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.5123892889159225,
+    "n_trims_short": 2,
+    "post_action_max_short": 2.4889366874308676,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.7802727391499845,
+    "final_equity_x": 3.5119229007389605,
+    "max_dd": -0.5139510661322158,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.25067359416848534,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5617786455040108,
+    "final_equity_x": 5.423209804991822,
+    "max_dd": -0.6736908184225684,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.3842077201926586,
+    "worst_month_date": "2022-06"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.586824636827519,
+    "n_trims_long": 2,
+    "post_action_max_long": 2.462536298914783,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  }
+ },
+ "cap2_S_seed1_lowhigh_f0.000": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.34386453280045975,
+    "final_equity_x": 0.7653544297400162,
+    "max_dd": -0.6736934133814364,
+    "max_dd_trough": "2023-10-30",
+    "max_dd_peak": "2021-05-19",
+    "worst_month": -0.2491320034015534,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2022-03-07",
+    "min_equity_x": 0.00010448423176447011,
+    "final_equity_x": 0.00010448423176447011,
+    "max_dd": -0.9999303380768011,
+    "max_dd_trough": "2022-03-07",
+    "max_dd_peak": "2021-05-19",
+    "worst_month": -0.9998019591957278,
+    "worst_month_date": "2022-03"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.590892522807001,
+    "n_trims_long": 2,
+    "post_action_max_long": 2.4417557482447196,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.403740192211824,
+    "n_trims_short": 0,
+    "post_action_max_short": 2.404862717669253,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0176,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "B_all7_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.7911975264883613,
+    "final_equity_x": 1.9730353821294233,
+    "max_dd": -0.40231928628543145,
+    "max_dd_trough": "2023-10-23",
+    "max_dd_peak": "2022-04-21",
+    "worst_month": -0.21200755849503572,
+    "worst_month_date": "2026-03"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.15022988958329417,
+    "final_equity_x": 0.9678730583668941,
+    "max_dd": -0.9101628645974753,
+    "max_dd_trough": "2023-10-23",
+    "max_dd_peak": "2022-01-27",
+    "worst_month": -0.3580408967571115,
+    "worst_month_date": "2023-01"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.5081888157928702,
+    "n_trims_long": 1,
+    "post_action_max_long": 2.490201503316478,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.5072182068729556,
+    "n_trims_short": 1,
+    "post_action_max_short": 2.4919474142930493,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  },
+  "C_all7_minvar": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.7911975264883613,
+    "final_equity_x": 1.9178190023383719,
+    "max_dd": -0.6117512128586208,
+    "max_dd_trough": "2024-08-05",
+    "max_dd_peak": "2022-03-29",
+    "worst_month": -0.21137874987401084,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5617786455040108,
+    "final_equity_x": 2.5513298563905025,
+    "max_dd": -0.825167825287709,
+    "max_dd_trough": "2024-08-05",
+    "max_dd_peak": "2023-03-06",
+    "worst_month": -0.37958486018308524,
+    "worst_month_date": "2023-11"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.4956283302611464,
+    "n_trims_long": 0,
+    "post_action_max_long": 2.4956283302611464,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.5189687481573007,
+    "n_trims_short": 2,
+    "post_action_max_short": 2.495411093990896,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.7802727391499845,
+    "final_equity_x": 3.5119229007389605,
+    "max_dd": -0.5139510661322158,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.25067359416848534,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5617786455040108,
+    "final_equity_x": 5.423209804991822,
+    "max_dd": -0.6736908184225684,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.3842077201926586,
+    "worst_month_date": "2022-06"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.586824636827519,
+    "n_trims_long": 2,
+    "post_action_max_long": 2.462536298914783,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  }
+ },
+ "cap2_S_seed0_lowhigh_f0.020": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5661923360959643,
+    "final_equity_x": 0.9285773303163092,
+    "max_dd": -0.5863332246137083,
+    "max_dd_trough": "2024-01-17",
+    "max_dd_peak": "2022-02-01",
+    "worst_month": -0.25365817412226,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2022-03-07",
+    "min_equity_x": 0.0018544889397170785,
+    "final_equity_x": 0.0018544889397170785,
+    "max_dd": -0.9990713427890309,
+    "max_dd_trough": "2022-03-07",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.9979830618917274,
+    "worst_month_date": "2022-03"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.5682083531739757,
+    "n_trims_long": 2,
+    "post_action_max_long": 2.4772450691327808,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.5185214567497183,
+    "n_trims_short": 2,
+    "post_action_max_short": 2.489719436674324,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 2.472,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0176,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2022-09-28 16:00:00",
+      "pre_trim_long": 0.34,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.01,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2023-12-07 16:00:00",
+      "pre_trim_long": 2.254,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0015,
+      "action": "Sell long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "B_all7_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5841688997229684,
+    "final_equity_x": 1.2444483809045166,
+    "max_dd": -0.49269464209404734,
+    "max_dd_trough": "2024-02-13",
+    "max_dd_peak": "2021-05-19",
+    "worst_month": -0.2533648523509042,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2022-09-28",
+    "min_equity_x": 0.0025292773614926235,
+    "final_equity_x": 0.0025292773614926235,
+    "max_dd": -0.9977089148903934,
+    "max_dd_trough": "2022-09-28",
+    "max_dd_peak": "2020-12-17",
+    "worst_month": -0.9783507256724843,
+    "worst_month_date": "2022-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.5640800220785773,
+    "n_trims_long": 1,
+    "post_action_max_long": 2.4759065734924324,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.5200526527833893,
+    "n_trims_short": 1,
+    "post_action_max_short": 2.4499981627251963,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.28,
+      "pre_trim_short": 1.832,
+      "new_ko": 1,
+      "underlying_step_return": -0.0176,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2023-02-02 16:00:00",
+      "pre_trim_long": 2.415,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": 0.0137,
+      "action": "Buy short 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "C_all7_minvar": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.526840354540536,
+    "final_equity_x": 1.1134632498223533,
+    "max_dd": -0.5795798102187444,
+    "max_dd_trough": "2024-08-05",
+    "max_dd_peak": "2021-08-13",
+    "worst_month": -0.1942465506941079,
+    "worst_month_date": "2026-03"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.26967895293345717,
+    "final_equity_x": 0.8493957096757156,
+    "max_dd": -0.7981729761057725,
+    "max_dd_trough": "2024-08-05",
+    "max_dd_peak": "2021-08-13",
+    "worst_month": -0.22379876185162872,
+    "worst_month_date": "2024-02"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.443522807324448,
+    "n_trims_long": 0,
+    "post_action_max_long": 2.443522807324448,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.5171824352173817,
+    "n_trims_short": 2,
+    "post_action_max_short": 2.4956655254809035,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.7338459539441736,
+    "final_equity_x": 3.0716377060079854,
+    "max_dd": -0.5296146888559042,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.25406578206041297,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5506485839168427,
+    "final_equity_x": 5.11263242730394,
+    "max_dd": -0.7310439789765245,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.42282634066251434,
+    "worst_month_date": "2022-06"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.6072743797338975,
+    "n_trims_long": 2,
+    "post_action_max_long": 2.4861337297251187,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  }
+ },
+ "cap2_S_seed1_lowhigh_f0.020": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.30245900772377726,
+    "final_equity_x": 0.6595246263290784,
+    "max_dd": -0.7047300561536913,
+    "max_dd_trough": "2023-10-30",
+    "max_dd_peak": "2021-05-19",
+    "worst_month": -0.2545006126548923,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2022-03-07",
+    "min_equity_x": 0.0015168175598458164,
+    "final_equity_x": 0.0015168175598458164,
+    "max_dd": -0.99885801990045,
+    "max_dd_trough": "2022-03-07",
+    "max_dd_peak": "2021-05-19",
+    "worst_month": -0.9962772486236351,
+    "worst_month_date": "2022-03"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.6294538988865397,
+    "n_trims_long": 2,
+    "post_action_max_long": 2.4919940277575727,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.451301671803728,
+    "n_trims_short": 0,
+    "post_action_max_short": 2.4525051938641647,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0176,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "B_all7_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.603914675202179,
+    "final_equity_x": 1.456311381460101,
+    "max_dd": -0.47665134294236555,
+    "max_dd_trough": "2023-10-23",
+    "max_dd_peak": "2021-03-30",
+    "worst_month": -0.21573613867164354,
+    "worst_month_date": "2026-03"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.0995156176463025,
+    "final_equity_x": 0.5069390833903151,
+    "max_dd": -0.9379999489745453,
+    "max_dd_trough": "2023-10-23",
+    "max_dd_peak": "2021-05-04",
+    "worst_month": -0.3845327359299441,
+    "worst_month_date": "2023-01"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.513826236177396,
+    "n_trims_long": 1,
+    "post_action_max_long": 2.487823042859863,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.435451685341019,
+    "n_trims_short": 0,
+    "post_action_max_short": 2.435451685341019,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  },
+  "C_all7_minvar": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.6105772801767863,
+    "final_equity_x": 1.2499587819889133,
+    "max_dd": -0.650454924209741,
+    "max_dd_trough": "2024-08-05",
+    "max_dd_peak": "2022-03-29",
+    "worst_month": -0.2095636231115101,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5506485839168427,
+    "final_equity_x": 2.2500154491208164,
+    "max_dd": -0.8050980386335665,
+    "max_dd_trough": "2024-08-05",
+    "max_dd_peak": "2023-07-31",
+    "worst_month": -0.38279542697372393,
+    "worst_month_date": "2023-11"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.5220160115972323,
+    "n_trims_long": 1,
+    "post_action_max_long": 2.464568930901299,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.5152373871599876,
+    "n_trims_short": 2,
+    "post_action_max_short": 2.497608375973046,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.7338459539441736,
+    "final_equity_x": 3.0716377060079854,
+    "max_dd": -0.5296146888559042,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.25406578206041297,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5506485839168427,
+    "final_equity_x": 5.11263242730394,
+    "max_dd": -0.7310439789765245,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.42282634066251434,
+    "worst_month_date": "2022-06"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.6072743797338975,
+    "n_trims_long": 2,
+    "post_action_max_long": 2.4861337297251187,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  }
+ },
+ "cap2_S_seed0_lowhigh_f0.040": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.38417604515159265,
+    "final_equity_x": 0.7281006720083911,
+    "max_dd": -0.6984889465788944,
+    "max_dd_trough": "2023-10-30",
+    "max_dd_peak": "2021-08-13",
+    "worst_month": -0.25844994178066993,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2022-03-07",
+    "min_equity_x": 0.0026403839979704706,
+    "final_equity_x": 0.0026403839979704706,
+    "max_dd": -0.9986334916552945,
+    "max_dd_trough": "2022-03-07",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.9968008697861029,
+    "worst_month_date": "2022-03"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.5639992418390167,
+    "n_trims_long": 3,
+    "post_action_max_long": 2.4791473965623596,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.538536221119418,
+    "n_trims_short": 2,
+    "post_action_max_short": 2.480936517390482,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2022-09-23 16:00:00",
+      "pre_trim_long": 0.492,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0246,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2023-07-28 16:00:00",
+      "pre_trim_long": 2.151,
+      "pre_trim_short": 0.033,
+      "new_ko": 1,
+      "underlying_step_return": 0.0032,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "B_all7_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.44384832058934764,
+    "final_equity_x": 0.956680685478649,
+    "max_dd": -0.603576814667677,
+    "max_dd_trough": "2024-02-13",
+    "max_dd_peak": "2021-05-19",
+    "worst_month": -0.2565157360388234,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2022-09-23",
+    "min_equity_x": 0.00027779133673938794,
+    "final_equity_x": 0.0010058326721920081,
+    "max_dd": -0.9997229523279797,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-01-25",
+    "worst_month": -0.9949928215209708,
+    "worst_month_date": "2022-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.5095720344052115,
+    "n_trims_long": 1,
+    "post_action_max_long": 2.4989552063636684,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.53899938132888,
+    "n_trims_short": 1,
+    "post_action_max_short": 2.4929143540559613,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.187,
+      "pre_trim_short": 1.807,
+      "new_ko": 1,
+      "underlying_step_return": -0.0176,
+      "action": "Buy long 4.0x - 5.0x"
+     },
+     {
+      "ts": "2023-01-13 16:00:00",
+      "pre_trim_long": 2.475,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": 0.0061,
+      "action": "Buy short 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "C_all7_minvar": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.44582197677338875,
+    "final_equity_x": 0.7259132427570821,
+    "max_dd": -0.6256116471116513,
+    "max_dd_trough": "2025-04-09",
+    "max_dd_peak": "2021-05-28",
+    "worst_month": -0.19527054560479384,
+    "worst_month_date": "2026-03"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.19570829703933953,
+    "final_equity_x": 0.6043588819815177,
+    "max_dd": -0.8524622777629522,
+    "max_dd_trough": "2024-08-05",
+    "max_dd_peak": "2021-08-13",
+    "worst_month": -0.24602189923180395,
+    "worst_month_date": "2024-02"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.530434057866235,
+    "n_trims_long": 1,
+    "post_action_max_long": 2.4864739936567326,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.5096979464552427,
+    "n_trims_short": 2,
+    "post_action_max_short": 2.4839766406506594,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.6810933727390259,
+    "final_equity_x": 2.705811798828296,
+    "max_dd": -0.5509302104116414,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.2573403614881248,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.4349691473789797,
+    "final_equity_x": 4.797131556189335,
+    "max_dd": -0.7942267734518257,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.4696070750916138,
+    "worst_month_date": "2022-06"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.6451115287268747,
+    "n_trims_long": 2,
+    "post_action_max_long": 2.4585844485339283,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  }
+ },
+ "cap2_S_seed1_lowhigh_f0.040": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.3376713254117316,
+    "final_equity_x": 0.5586585427705012,
+    "max_dd": -0.6623286745882684,
+    "max_dd_trough": "2023-10-30",
+    "max_dd_peak": "2020-10-20",
+    "worst_month": -0.2573576443088931,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2022-03-07",
+    "min_equity_x": 0.0022993520649719494,
+    "final_equity_x": 0.0022993520649719494,
+    "max_dd": -0.9983763254760725,
+    "max_dd_trough": "2022-03-07",
+    "max_dd_peak": "2021-05-19",
+    "worst_month": -0.9947354454194308,
+    "worst_month_date": "2022-03"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.6471036359885236,
+    "n_trims_long": 2,
+    "post_action_max_long": 2.4613377306533093,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.438282545435659,
+    "n_trims_short": 0,
+    "post_action_max_short": 2.4394591872208418,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0176,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "B_all7_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.4607995569315904,
+    "final_equity_x": 0.9592967392888359,
+    "max_dd": -0.5906934667509987,
+    "max_dd_trough": "2023-10-27",
+    "max_dd_peak": "2021-03-26",
+    "worst_month": -0.22210304530933445,
+    "worst_month_date": "2026-03"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.10704108626508785,
+    "final_equity_x": 0.44500332943200854,
+    "max_dd": -0.9409098758060958,
+    "max_dd_trough": "2023-10-30",
+    "max_dd_peak": "2021-05-19",
+    "worst_month": -0.3877977983258123,
+    "worst_month_date": "2023-01"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.5014302830983532,
+    "n_trims_long": 1,
+    "post_action_max_long": 2.493632486582033,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.442333838991554,
+    "n_trims_short": 0,
+    "post_action_max_short": 2.442333838991554,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.211,
+      "pre_trim_short": 1.871,
+      "new_ko": 1,
+      "underlying_step_return": -0.0176,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "C_all7_minvar": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5279741108081722,
+    "final_equity_x": 1.043185920063895,
+    "max_dd": -0.6822647595864106,
+    "max_dd_trough": "2024-08-05",
+    "max_dd_peak": "2022-03-29",
+    "worst_month": -0.21543723113947533,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.34957658234708705,
+    "final_equity_x": 1.1181707962301368,
+    "max_dd": -0.8732757489003726,
+    "max_dd_trough": "2024-08-05",
+    "max_dd_peak": "2023-03-06",
+    "worst_month": -0.4009043527200592,
+    "worst_month_date": "2023-11"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.5489969843719567,
+    "n_trims_long": 1,
+    "post_action_max_long": 2.4895374566468593,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 2.5321652835150577,
+    "n_trims_short": 2,
+    "post_action_max_short": 2.4899374305601865,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.6810933727390259,
+    "final_equity_x": 2.705811798828296,
+    "max_dd": -0.5509302104116414,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.2573403614881248,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.4349691473789797,
+    "final_equity_x": 4.797131556189335,
+    "max_dd": -0.7942267734518257,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.4696070750916138,
+    "worst_month_date": "2022-06"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 2.6451115287268747,
+    "n_trims_long": 2,
+    "post_action_max_long": 2.4585844485339283,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  }
+ },
+ "cap3_S_seed0_lowhigh_f0.025": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.23736813378651436,
+    "final_equity_x": 0.5955428500882944,
+    "max_dd": -0.8579652270502153,
+    "max_dd_trough": "2023-10-30",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.3581056722110111,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2022-03-07",
+    "min_equity_x": 0.0016075044997038604,
+    "final_equity_x": 0.0016075044997038604,
+    "max_dd": -0.9992001410830126,
+    "max_dd_trough": "2022-03-07",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.998230940597129,
+    "worst_month_date": "2022-03"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 4.130569656524445,
+    "n_trims_long": 5,
+    "post_action_max_long": 3.746595482492576,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 4.0883060744749455,
+    "n_trims_short": 3,
+    "post_action_max_short": 3.745207138211318,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.233,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0176,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "B_all7_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.13717240673776177,
+    "final_equity_x": 0.5375574444111284,
+    "max_dd": -0.8957685947984021,
+    "max_dd_trough": "2023-10-30",
+    "max_dd_peak": "2021-02-23",
+    "worst_month": -0.3574124074286963,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2022-09-28",
+    "min_equity_x": 0.0006825134152914677,
+    "final_equity_x": 0.0006825134152914677,
+    "max_dd": -0.999327849776661,
+    "max_dd_trough": "2022-09-28",
+    "max_dd_peak": "2021-01-25",
+    "worst_month": -0.994087781605903,
+    "worst_month_date": "2022-09"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 4.2153754357907784,
+    "n_trims_long": 7,
+    "post_action_max_long": 3.745234218440745,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 4.070956028171118,
+    "n_trims_short": 6,
+    "post_action_max_short": 3.7351668296168543,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.249,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0176,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "C_all7_minvar": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.41241239809411645,
+    "final_equity_x": 1.184176555673296,
+    "max_dd": -0.704074739353265,
+    "max_dd_trough": "2024-08-05",
+    "max_dd_peak": "2021-08-13",
+    "worst_month": -0.2252944730743741,
+    "worst_month_date": "2026-03"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.2780524171088103,
+    "final_equity_x": 0.8709405839452645,
+    "max_dd": -0.793844904958558,
+    "max_dd_trough": "2024-08-05",
+    "max_dd_peak": "2021-08-13",
+    "worst_month": -0.2328045822386552,
+    "worst_month_date": "2024-02"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 3.856785104645659,
+    "n_trims_long": 2,
+    "post_action_max_long": 3.7394101402428186,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 4.016977145315984,
+    "n_trims_short": 2,
+    "post_action_max_short": 3.72680288781879,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5876402194583792,
+    "final_equity_x": 3.6205303878420967,
+    "max_dd": -0.6803812809696104,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.35745776743558144,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5456100941775005,
+    "final_equity_x": 5.035401304111748,
+    "max_dd": -0.7463622957521123,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.43375329036171595,
+    "worst_month_date": "2022-06"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 3.8476203250001,
+    "n_trims_long": 5,
+    "post_action_max_long": 3.7300206144292702,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  }
+ },
+ "cap3_S_seed1_lowhigh_f0.025": {
+  "A_prod_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.1566954703285084,
+    "final_equity_x": 0.4201840807539845,
+    "max_dd": -0.8697733287075646,
+    "max_dd_trough": "2024-08-05",
+    "max_dd_peak": "2021-05-19",
+    "worst_month": -0.35699161084472697,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": true,
+    "ruin_date": "2022-03-07",
+    "min_equity_x": 0.001202446620604264,
+    "final_equity_x": 0.001202446620604264,
+    "max_dd": -0.9991740995246858,
+    "max_dd_trough": "2022-03-07",
+    "max_dd_peak": "2021-05-19",
+    "worst_month": -0.9972395461838476,
+    "worst_month_date": "2022-03"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 3.88132152348613,
+    "n_trims_long": 6,
+    "post_action_max_long": 3.738738942335797,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 3.8355834231614714,
+    "n_trims_short": 3,
+    "post_action_max_short": 3.748642453749709,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": [
+     {
+      "ts": "2022-03-07 16:00:00",
+      "pre_trim_long": 0.0,
+      "pre_trim_short": 0.0,
+      "new_ko": 1,
+      "underlying_step_return": -0.0176,
+      "action": "Buy long 4.0x - 5.0x"
+     }
+    ]
+   }
+  },
+  "B_all7_equal": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.20974795507323254,
+    "final_equity_x": 0.763799815014864,
+    "max_dd": -0.8747673643373777,
+    "max_dd_trough": "2023-10-23",
+    "max_dd_peak": "2021-05-04",
+    "worst_month": -0.31439827430797873,
+    "worst_month_date": "2026-03"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.12487255348952143,
+    "final_equity_x": 0.5713043613127025,
+    "max_dd": -0.929124686013429,
+    "max_dd_trough": "2023-10-23",
+    "max_dd_peak": "2021-05-04",
+    "worst_month": -0.375799186576807,
+    "worst_month_date": "2022-02"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 3.9423418980280185,
+    "n_trims_long": 5,
+    "post_action_max_long": 3.7468636953575025,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 4.097871509346445,
+    "n_trims_short": 5,
+    "post_action_max_short": 3.748587411918629,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  },
+  "C_all7_minvar": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.6573192266929373,
+    "final_equity_x": 1.9184157063191,
+    "max_dd": -0.7031894671225873,
+    "max_dd_trough": "2024-08-05",
+    "max_dd_peak": "2022-03-29",
+    "worst_month": -0.2735351922956778,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.48459398264036596,
+    "final_equity_x": 1.6389441725992386,
+    "max_dd": -0.8490967196625856,
+    "max_dd_trough": "2024-08-05",
+    "max_dd_peak": "2023-03-06",
+    "worst_month": -0.38393181791130315,
+    "worst_month_date": "2023-11"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 3.7901200545972142,
+    "n_trims_long": 3,
+    "post_action_max_long": 3.748370470321217,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 3.819917843135943,
+    "n_trims_short": 3,
+    "post_action_max_short": 3.6901138190792415,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  },
+  "D4_top_tier": {
+   "capped": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5876402194583792,
+    "final_equity_x": 3.6205303878420967,
+    "max_dd": -0.6803812809696104,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.35745776743558144,
+    "worst_month_date": "2022-06"
+   },
+   "legacy": {
+    "ruined": false,
+    "ruin_date": null,
+    "min_equity_x": 0.5456100941775005,
+    "final_equity_x": 5.035401304111748,
+    "max_dd": -0.7463622957521123,
+    "max_dd_trough": "2022-09-29",
+    "max_dd_peak": "2021-11-17",
+    "worst_month": -0.43375329036171595,
+    "worst_month_date": "2022-06"
+   },
+   "cap_check": {
+    "pre_trim_max_long": 3.8476203250001,
+    "n_trims_long": 5,
+    "post_action_max_long": 3.7300206144292702,
+    "n_inf_long": 0,
+    "pre_trim_max_short": 0.0,
+    "n_trims_short": 0,
+    "post_action_max_short": 0.0,
+    "n_inf_short": 0,
+    "within_tolerance": true,
+    "flagged_steps": []
+   }
+  }
+ },
+ "primary": {
+  "n_ruin": 0,
+  "n_cells": 4,
+  "maxdd_below_legacy_all": true
+ }
+}

@@ -34,7 +34,14 @@ assert SEG in ('L', 'S') and BARRIER in ('lowhigh', 'close')
 DATA = ROOT / 'data'
 NESTED = '--nested' in sys.argv
 WF = DATA / 'research_models' / '2026-10-24_long_history_benchmark' / ('nested_control' if NESTED else '')
-OUT = HERE.parent / ('results_nested' if NESTED else 'results') / f'{SEG}_seed{SEED}_{BARRIER}_f{FIN:.3f}'; OUT.mkdir(parents=True, exist_ok=True)
+# --cap X (2026-10-25 exposure-cap test, its PREREGISTRATION.md): max_direction_exposure=X on A/B/C and D4; D1 and
+# D2 (MA) stay uncapped as legacy references. Requires --nested; output under that test's own folder.
+CAP = float(sys.argv[sys.argv.index('--cap') + 1]) if '--cap' in sys.argv else None
+assert CAP is None or (NESTED and CAP > 0), '--cap needs --nested and a positive cap'
+_RUN = f'{SEG}_seed{SEED}_{BARRIER}_f{FIN:.3f}'
+OUT = (HERE.parent / ('results_nested' if NESTED else 'results') / _RUN if CAP is None else
+       ROOT / 'data' / 'backtests' / '2026-10-25 exposure_cap' / f'results_cap{CAP:g}' / _RUN)
+OUT.mkdir(parents=True, exist_ok=True)
 PRESETS = ['b1', 'b2', 'c1', 'c2', 'd1', 'd2', 'd3']
 PROD_SET = ['c1', 'c2', 'd1', 'd2', 'd3']
 GEOM = {'b1': (60, 16, True, 42, 14), 'b2': (60, 16, True, 70, 14), 'c1': (840, 16, True, 15, 3),   # as #63 / production
@@ -127,9 +134,20 @@ SIGN = {k.isin: (1.0 if k.direction == 'long' else -1.0) for k in products.ko_ce
 
 
 class RecordingEnv(RLTradingEnv):
-    """Records, after every step: equity, signed exposure (own computation, KO'd legs = 0), new KO events."""
+    """Records, after every step: equity, signed exposure (own computation, KO'd legs = 0), new KO events.
+    Capped runs also record each direction's exposure as the env sees it at the START of the step, before its
+    trim: drift and barrier gaps between steps show up there; the post-action exposure is bounded by construction."""
     def reset(self, *a, **k):
-        out = super().reset(*a, **k); self.rec, self._prev_held, self._ko_counted = [], set(), set(); return out
+        out = super().reset(*a, **k); self.rec, self._prev_held, self._ko_counted = [], set(), set()
+        self._pre = {}; return out
+
+    def _trim_direction_exposure(self, direction, *a, **k):
+        before = self.direction_exposure(direction)
+        n_before = int((self.shares_per_product != 0).sum())
+        out = super()._trim_direction_exposure(direction, *a, **k)
+        self._pre[direction] = (before, self.direction_exposure(direction),
+                                bool(before > self.max_direction_exposure * (1 + self.exposure_trim_tolerance)))
+        return out
 
     def step(self, action, *a, **k):
         obs, r, done, trunc, info = super().step(action, *a, **k)
@@ -145,15 +163,25 @@ class RecordingEnv(RLTradingEnv):
                 if isin not in self._ko_counted and bool(KO[isin].get(ts, False)):
                     self._ko_counted.add(isin); new_ko += isin in self._prev_held or isin in held.index
             self._prev_held = set(held.index)
-            self.rec.append(dict(ts=ts, total=bal, exposure=expo / bal if bal else 0.0, new_ko=new_ko,
-                                 action=info['Action'], price=float(self.price_series.loc[ts]),
-                                 avg_potential=info.get(f'Avg. Expected Potential / {self.potential_horizon_days}d')))
+            row = dict(ts=ts, total=bal, exposure=expo / bal if bal else 0.0, new_ko=new_ko,
+                       action=info['Action'], price=float(self.price_series.loc[ts]),
+                       avg_potential=info.get(f'Avg. Expected Potential / {self.potential_horizon_days}d'))
+            if self.max_direction_exposure is not None:
+                for d in ('long', 'short'):
+                    pre, post_trim, trimmed = self._pre.get(d, (np.nan, np.nan, False))
+                    row.update({f'pre_trim_{d}': pre, f'post_trim_{d}': post_trim, f'trimmed_{d}': trimmed,
+                                f'post_action_{d}': self.direction_exposure(d)})
+                self._pre = {}
+            self.rec.append(row)
         return obs, r, done, trunc, info
 
 
-def make_env(preds):
-    return RecordingEnv(price_series=env_price, price_sampling_rate_minutes=SR_ENV, predictor_instances=preds,
-                        product_set=products, precalculate_predictor_observations=True, verbose=False, **ENV_KW)
+def make_env(preds, capped=True):
+    cap_kw = dict(max_direction_exposure=CAP, exposure_trim_tolerance=0.25) if (CAP is not None and capped) else {}
+    env = RecordingEnv(price_series=env_price, price_sampling_rate_minutes=SR_ENV, predictor_instances=preds,
+                       product_set=products, precalculate_predictor_observations=True, verbose=False, **ENV_KW, **cap_kw)
+    assert env.max_direction_exposure == cap_kw.get('max_direction_exposure'), 'cap not applied'
+    return env
 
 
 def mp_kwargs(env, **kw):
@@ -193,6 +221,8 @@ def run(name, env, agent, align=False):
                           predictors=[p.name for p in env.predictor_instances], agent=type(agent).__name__,
                           commission=env.commission_rate, starting_cash=env.starting_cash,
                           potential_horizon_days=env.potential_horizon_days, n_ko=int(rec.new_ko.sum()),
+                          max_direction_exposure=env.max_direction_exposure,
+                          exposure_trim_tolerance=env.exposure_trim_tolerance if env.max_direction_exposure else None,
                           runtime_s=round(time.time() - t0))
     assert rec.index[0] < SCORE_START, f'{name}: env started {rec.index[0]}, after the first scored month'
     print(name, json.dumps(resolved[name]), flush=True)
@@ -237,11 +267,11 @@ for arm, ps in arm_presets.items():
                 flags[p] = fold_collapse[p].astype(float).asof(keys).to_numpy()
             pd.DataFrame(flags, index=rec.index).to_csv(OUT / 'A_collapse_flags.csv')
 
-envD = make_env([replay['c1']])
+envD = make_env([replay['c1']], capped=False)
 lab = {v: k for k, v in envD.action_enum_dict.items()}
 run('D1_buyhold_1x', envD, Repeat(lab['Buy long 1.0x - 2.0x']))
 run('D4_top_tier', make_env([replay['c1']]), Repeat(lab['Buy long 4.0x - 5.0x']))
-envM = make_env([replay['c1']])
+envM = make_env([replay['c1']], capped=False)
 run('D2_MA_default', envM, MovingAverageAgent(price_series=env_price, daily_prediction_hour=16,
                                               n_leverage_categories=len(envM.leverage_categories),
                                               include_open_leverage_category=False, abs_potential_threshold_steps=THRESH),
@@ -249,7 +279,10 @@ run('D2_MA_default', envM, MovingAverageAgent(price_series=env_price, daily_pred
 
 # step-hour price history over the whole env range (D5's trailing vol needs history before the first recorded step)
 env_price[env_price.index.hour == 16].rename('price').to_csv(OUT / 'step_prices.csv')
-json.dump(dict(segment=SEG, seed=SEED, nested_selection=NESTED, wf_dir=str(WF), barrier=BARRIER, financing_pa=FIN, score_start=str(SCORE_START),
+assert all(resolved[a]['max_direction_exposure'] == (None if a in ('D1_buyhold_1x', 'D2_MA_default') else CAP)
+           for a in resolved), {a: r['max_direction_exposure'] for a, r in resolved.items()}
+json.dump(dict(segment=SEG, seed=SEED, nested_selection=NESTED, max_direction_exposure=CAP, exposure_trim_tolerance=0.25 if CAP else None,
+               capped_arms=[a for a in resolved if resolved[a]['max_direction_exposure'] is not None], wf_dir=str(WF), barrier=BARRIER, financing_pa=FIN, score_start=str(SCORE_START),
                eval_end=str(EVAL_END), min_coverage_end=str(MIN_COV), generations=[str(g) for g in gen_ts],
                n_products=len(products.ko_certificates), thresholds=THRESH, env_kwargs={k: str(v) for k, v in ENV_KW.items()},
                env_sampling_rate=SR_ENV, price=dict(n=len(env_price), start=str(env_price.index[0]),

@@ -1,0 +1,449 @@
+
+=============== Segment L ===============
+
+--- cap 1 | L_seed0_lowhigh_f0.025 ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.372   0.564  -0.835  2011-09-12   -0.241  2008-10 || legacy:   2001-09-17  -1.000   -1.000
+D4_top_tier                no   0.839  10.991  -0.759  2003-03-12   -0.276  2002-09 || legacy:           no  -0.968   -0.548
+  cap check A_prod_equal   pre-trim max L/S 1.26/1.28 (trigger 1.25); post-action max L/S 1.25/1.25; trims L/S 7/13; inf 0; OK
+      flagged 1997-03-05 16:00:00  pre-trim L/S 1.135/0.0  KO 1  underlying +0.91%  action Buy long 4.0x - 5.0x
+      flagged 1999-12-14 16:00:00  pre-trim L/S 1.086/0.0  KO 1  underlying +0.99%  action Buy long 4.0x - 5.0x
+      flagged 2001-09-11 16:00:00  pre-trim L/S 0.121/0.809  KO 2  underlying -8.49%  action Buy long 4.0x - 5.0x
+      flagged 2001-09-17 16:00:00  pre-trim L/S 0.969/0.355  KO 1  underlying +2.88%  action Buy long 4.0x - 5.0x
+      flagged 2001-09-20 16:00:00  pre-trim L/S 0.959/0.342  KO 2  underlying -5.74%  action Buy long 2.0x - 3.0x
+      flagged 2001-09-21 16:00:00  pre-trim L/S 0.949/0.342  KO 1  underlying -0.59%  action Buy long 4.0x - 5.0x
+      flagged 2003-09-04 16:00:00  pre-trim L/S 0.0/0.897  KO 1  underlying +0.58%  action Buy short 4.0x - 5.0x
+      flagged 2005-07-29 16:00:00  pre-trim L/S 1.06/0.539  KO 1  underlying -0.12%  action Buy long 4.0x - 5.0x
+      flagged 2008-10-10 16:00:00  pre-trim L/S 0.006/0.0  KO 1  underlying -7.01%  action Buy long 4.0x - 5.0x
+      flagged 2009-02-27 16:00:00  pre-trim L/S 0.99/0.925  KO 1  underlying -2.51%  action Buy long 4.0x - 5.0x
+      flagged 2011-01-18 16:00:00  pre-trim L/S 1.077/0.027  KO 1  underlying +0.92%  action Buy long 4.0x - 5.0x
+      flagged 2011-09-12 16:00:00  pre-trim L/S 1.092/0.027  KO 1  underlying -2.27%  action Buy long 4.0x - 5.0x
+      flagged 2020-03-12 16:00:00  pre-trim L/S 0.123/0.81  KO 2  underlying -12.24%  action Buy short 4.0x - 5.0x
+      flagged 2020-03-16 16:00:00  pre-trim L/S 0.065/0.905  KO 2  underlying -5.31%  action Buy long 4.0x - 5.0x
+      flagged 2022-09-28 16:00:00  pre-trim L/S 0.975/0.61  KO 1  underlying +0.36%  action Buy long 4.0x - 5.0x
+  cap check D4_top_tier    pre-trim max L/S 1.18/0.00 (trigger 1.25); post-action max L/S 1.18/0.00; trims L/S 0/0; inf 0; OK
+
+--- cap 1 | L_seed1_lowhigh_f0.025 ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.303   0.363  -0.884  2022-09-29   -0.195  2011-08 || legacy:   2001-09-20  -1.000   -0.995
+D4_top_tier                no   0.839  10.991  -0.759  2003-03-12   -0.276  2002-09 || legacy:           no  -0.968   -0.548
+  cap check A_prod_equal   pre-trim max L/S 1.27/1.27 (trigger 1.25); post-action max L/S 1.25/1.25; trims L/S 4/10; inf 0; OK
+      flagged 1997-03-05 16:00:00  pre-trim L/S 1.002/0.0  KO 1  underlying +0.91%  action Buy long 4.0x - 5.0x
+      flagged 2001-09-10 16:00:00  pre-trim L/S 0.0/0.0  KO 2  underlying -1.28%  action Buy long 4.0x - 5.0x
+      flagged 2002-07-23 16:00:00  pre-trim L/S 0.176/0.649  KO 1  underlying -4.76%  action Buy long 4.0x - 5.0x
+      flagged 2002-07-24 16:00:00  pre-trim L/S 0.442/0.676  KO 2  underlying +3.32%  action Buy long 4.0x - 5.0x
+      flagged 2003-09-04 16:00:00  pre-trim L/S 0.0/0.767  KO 1  underlying +0.58%  action Buy short 4.0x - 5.0x
+      flagged 2007-04-17 16:00:00  pre-trim L/S 1.027/0.356  KO 1  underlying +0.15%  action Buy long 4.0x - 5.0x
+      flagged 2007-06-18 16:00:00  pre-trim L/S 1.062/0.0  KO 1  underlying +0.07%  action Buy long 4.0x - 5.0x
+      flagged 2008-10-24 16:00:00  pre-trim L/S 0.145/0.856  KO 1  underlying -4.96%  action Buy long 4.0x - 5.0x
+      flagged 2018-12-27 16:00:00  pre-trim L/S 0.201/0.0  KO 1  underlying -2.37%  action Buy long 4.0x - 5.0x
+      flagged 2020-03-12 16:00:00  pre-trim L/S 0.783/0.0  KO 1  underlying -12.24%  action Buy long 4.0x - 5.0x
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.039/0.0  KO 1  underlying -1.98%  action Buy long 4.0x - 5.0x
+      flagged 2022-09-28 16:00:00  pre-trim L/S 0.949/0.0  KO 1  underlying +0.36%  action Buy long 4.0x - 5.0x
+  cap check D4_top_tier    pre-trim max L/S 1.18/0.00 (trigger 1.25); post-action max L/S 1.18/0.00; trims L/S 0/0; inf 0; OK
+
+--- cap 2 | L_seed0_lowhigh_f0.025 PRIMARY ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.512   1.409  -0.936  2023-10-27   -0.391  2008-10 || legacy:   2001-09-17  -1.000   -1.000
+D4_top_tier                no   0.597  21.181  -0.930  2003-03-12   -0.487  2002-09 || legacy:           no  -0.968   -0.548
+  cap check A_prod_equal   pre-trim max L/S 2.61/2.70 (trigger 2.50); post-action max L/S 2.49/2.50; trims L/S 11/12; inf 0; OK
+      flagged 1999-12-14 16:00:00  pre-trim L/S 2.336/0.0  KO 1  underlying +0.99%  action Buy long 4.0x - 5.0x
+      flagged 2001-09-11 16:00:00  pre-trim L/S 0.0/0.622  KO 2  underlying -8.49%  action Buy long 4.0x - 5.0x
+      flagged 2003-09-04 16:00:00  pre-trim L/S 0.0/0.66  KO 1  underlying +0.58%  action Buy short 4.0x - 5.0x
+      flagged 2008-10-10 16:00:00  pre-trim L/S 0.0/0.0  KO 1  underlying -7.01%  action Buy long 4.0x - 5.0x
+      flagged 2009-10-14 16:00:00  pre-trim L/S 0.0/1.512  KO 1  underlying +2.45%  action Buy short 4.0x - 5.0x
+      flagged 2020-03-09 16:00:00  pre-trim L/S 1.824/1.713  KO 1  underlying -7.94%  action Buy short 4.0x - 5.0x
+      flagged 2020-03-12 16:00:00  pre-trim L/S 0.024/1.218  KO 2  underlying -12.24%  action Buy short 4.0x - 5.0x
+      flagged 2022-09-28 16:00:00  pre-trim L/S 0.545/0.0  KO 1  underlying +0.36%  action Buy long 4.0x - 5.0x
+  cap check D4_top_tier    pre-trim max L/S 2.67/0.00 (trigger 2.50); post-action max L/S 2.50/0.00; trims L/S 8/0; inf 0; OK
+
+--- cap 2 | L_seed1_lowhigh_f0.025 PRIMARY ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.287   0.633  -0.956  2023-10-27   -0.380  2011-08 || legacy:   2001-09-20  -1.000   -0.995
+D4_top_tier                no   0.597  21.181  -0.930  2003-03-12   -0.487  2002-09 || legacy:           no  -0.968   -0.548
+  cap check A_prod_equal   pre-trim max L/S 2.79/2.70 (trigger 2.50); post-action max L/S 2.50/2.49; trims L/S 15/11; inf 0; OK
+      flagged 2001-09-10 16:00:00  pre-trim L/S 0.018/0.003  KO 2  underlying -1.28%  action Buy long 4.0x - 5.0x
+      flagged 2001-09-17 16:00:00  pre-trim L/S 2.211/0.003  KO 1  underlying +2.88%  action Buy long 4.0x - 5.0x
+      flagged 2002-07-15 16:00:00  pre-trim L/S 0.176/0.0  KO 1  underlying -5.28%  action Buy long 4.0x - 5.0x
+      flagged 2002-07-24 16:00:00  pre-trim L/S 2.181/0.0  KO 1  underlying +3.32%  action Buy long 4.0x - 5.0x
+      flagged 2003-09-04 16:00:00  pre-trim L/S 1.898/0.457  KO 1  underlying +0.58%  action Buy short 4.0x - 5.0x
+      flagged 2007-06-18 16:00:00  pre-trim L/S 1.998/0.0  KO 1  underlying +0.07%  action Buy long 4.0x - 5.0x
+      flagged 2008-10-24 16:00:00  pre-trim L/S 0.039/1.307  KO 1  underlying -4.96%  action Buy long 4.0x - 5.0x
+      flagged 2010-01-11 16:00:00  pre-trim L/S 2.204/0.692  KO 1  underlying +0.05%  action Buy long 4.0x - 5.0x
+      flagged 2018-12-27 16:00:00  pre-trim L/S 0.055/0.0  KO 1  underlying -2.37%  action Buy long 4.0x - 5.0x
+      flagged 2020-03-09 16:00:00  pre-trim L/S 2.794/0.0  KO 1  underlying -7.94%  action Buy long 3.0x - 4.0x
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.0/0.0  KO 1  underlying -1.98%  action Buy long 4.0x - 5.0x
+  cap check D4_top_tier    pre-trim max L/S 2.67/0.00 (trigger 2.50); post-action max L/S 2.50/0.00; trims L/S 8/0; inf 0; OK
+
+--- cap 2 | L_seed0_close_f0.025 ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.481   1.323  -0.940  2023-10-27   -0.380  2011-08 || legacy:   2001-09-19  -1.000   -1.000
+D4_top_tier                no   0.597  21.215  -0.930  2003-03-12   -0.487  2002-09 || legacy:           no  -0.968   -0.548
+  cap check A_prod_equal   pre-trim max L/S 2.77/2.65 (trigger 2.50); post-action max L/S 2.50/2.49; trims L/S 11/10; inf 0; OK
+      flagged 1999-12-15 16:00:00  pre-trim L/S 2.314/0.0  KO 1  underlying +0.72%  action Buy long 4.0x - 5.0x
+      flagged 2001-09-11 16:00:00  pre-trim L/S 2.134/0.611  KO 1  underlying -8.49%  action Buy long 4.0x - 5.0x
+      flagged 2001-09-14 16:00:00  pre-trim L/S 0.0/0.586  KO 1  underlying -6.29%  action Buy long 4.0x - 5.0x
+      flagged 2003-09-04 16:00:00  pre-trim L/S 0.0/0.596  KO 1  underlying +0.58%  action Buy short 4.0x - 5.0x
+      flagged 2008-10-24 16:00:00  pre-trim L/S 0.26/1.302  KO 1  underlying -4.96%  action Buy long 4.0x - 5.0x
+      flagged 2009-10-14 16:00:00  pre-trim L/S 0.0/1.66  KO 1  underlying +2.45%  action Buy short 4.0x - 5.0x
+      flagged 2020-03-09 16:00:00  pre-trim L/S 1.834/1.715  KO 1  underlying -7.94%  action Buy short 4.0x - 5.0x
+      flagged 2022-09-29 16:00:00  pre-trim L/S 0.529/0.0  KO 1  underlying -1.71%  action Buy long 4.0x - 5.0x
+  cap check D4_top_tier    pre-trim max L/S 2.67/0.00 (trigger 2.50); post-action max L/S 2.50/0.00; trims L/S 8/0; inf 0; OK
+
+--- cap 2 | L_seed1_close_f0.025 ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.411   0.895  -0.937  2023-10-27   -0.380  2011-08 || legacy:   2001-09-20  -1.000   -0.987
+D4_top_tier                no   0.597  21.215  -0.930  2003-03-12   -0.487  2002-09 || legacy:           no  -0.968   -0.548
+  cap check A_prod_equal   pre-trim max L/S 2.67/2.64 (trigger 2.50); post-action max L/S 2.48/2.49; trims L/S 11/12; inf 0; OK
+      flagged 2001-09-10 16:00:00  pre-trim L/S 0.034/0.002  KO 1  underlying -1.28%  action Buy long 4.0x - 5.0x
+      flagged 2001-09-11 16:00:00  pre-trim L/S 2.178/0.003  KO 1  underlying -8.49%  action Buy long 4.0x - 5.0x
+      flagged 2001-09-19 16:00:00  pre-trim L/S 2.318/0.003  KO 1  underlying -3.65%  action Buy long 4.0x - 5.0x
+      flagged 2002-07-22 16:00:00  pre-trim L/S 0.179/0.0  KO 1  underlying -5.15%  action Buy long 4.0x - 5.0x
+      flagged 2003-09-04 16:00:00  pre-trim L/S 1.897/0.398  KO 1  underlying +0.58%  action Buy short 4.0x - 5.0x
+      flagged 2010-03-24 16:00:00  pre-trim L/S 2.229/0.703  KO 1  underlying +0.36%  action Buy long 4.0x - 5.0x
+      flagged 2020-03-09 16:00:00  pre-trim L/S 0.286/0.0  KO 1  underlying -7.94%  action Buy long 3.0x - 4.0x
+      flagged 2020-03-12 16:00:00  pre-trim L/S 1.989/0.0  KO 5  underlying -12.24%  action Buy long 4.0x - 5.0x
+      flagged 2020-03-16 16:00:00  pre-trim L/S 2.09/0.0  KO 1  underlying -5.31%  action Buy long 4.0x - 5.0x
+      flagged 2020-03-18 16:00:00  pre-trim L/S 2.156/0.0  KO 1  underlying -5.56%  action Buy long 4.0x - 5.0x
+      flagged 2022-06-30 16:00:00  pre-trim L/S 0.269/0.0  KO 1  underlying -1.69%  action Buy long 4.0x - 5.0x
+  cap check D4_top_tier    pre-trim max L/S 2.67/0.00 (trigger 2.50); post-action max L/S 2.50/0.00; trims L/S 8/0; inf 0; OK
+
+--- cap 2 | L_seed0_lowhigh_f0.000 ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.698   1.889  -0.907  2011-09-12   -0.418  2008-10 || legacy:   2001-09-20  -1.000   -1.000
+D4_top_tier                no   0.810  30.501  -0.909  2003-03-12   -0.479  2002-09 || legacy:           no  -0.918   -0.464
+  cap check A_prod_equal   pre-trim max L/S 2.75/2.74 (trigger 2.50); post-action max L/S 2.50/2.50; trims L/S 9/11; inf 0; OK
+      flagged 1999-12-16 16:00:00  pre-trim L/S 2.481/0.0  KO 1  underlying +1.74%  action Buy long 4.0x - 5.0x
+      flagged 2001-09-11 16:00:00  pre-trim L/S 0.0/0.601  KO 2  underlying -8.49%  action Buy long 4.0x - 5.0x
+      flagged 2003-11-03 16:00:00  pre-trim L/S 0.0/0.627  KO 1  underlying +2.42%  action Buy short 4.0x - 5.0x
+      flagged 2008-10-10 16:00:00  pre-trim L/S 0.0/0.0  KO 1  underlying -7.01%  action Buy long 4.0x - 5.0x
+      flagged 2020-03-09 16:00:00  pre-trim L/S 2.754/0.0  KO 1  underlying -7.94%  action Buy short 4.0x - 5.0x
+      flagged 2020-03-12 16:00:00  pre-trim L/S 0.049/1.607  KO 1  underlying -12.24%  action Buy short 4.0x - 5.0x
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.131/0.0  KO 1  underlying -1.98%  action Buy long 4.0x - 5.0x
+  cap check D4_top_tier    pre-trim max L/S 2.59/0.00 (trigger 2.50); post-action max L/S 2.47/0.00; trims L/S 3/0; inf 0; OK
+
+--- cap 2 | L_seed1_lowhigh_f0.000 ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.742   2.920  -0.898  2002-07-25   -0.377  2011-08 || legacy:   2002-06-14  -1.000   -0.997
+D4_top_tier                no   0.810  30.501  -0.909  2003-03-12   -0.479  2002-09 || legacy:           no  -0.918   -0.464
+  cap check A_prod_equal   pre-trim max L/S 2.76/2.69 (trigger 2.50); post-action max L/S 2.50/2.49; trims L/S 12/10; inf 0; OK
+      flagged 2001-09-10 16:00:00  pre-trim L/S 0.079/0.005  KO 1  underlying -1.28%  action Buy long 4.0x - 5.0x
+      flagged 2001-09-17 16:00:00  pre-trim L/S 2.159/0.005  KO 1  underlying +2.88%  action Buy long 4.0x - 5.0x
+      flagged 2001-09-20 16:00:00  pre-trim L/S 2.459/0.006  KO 1  underlying -5.74%  action Buy long 4.0x - 5.0x
+      flagged 2002-07-16 16:00:00  pre-trim L/S 0.186/0.0  KO 1  underlying +1.67%  action Buy long 4.0x - 5.0x
+      flagged 2002-07-24 16:00:00  pre-trim L/S 2.119/0.0  KO 2  underlying +3.32%  action Buy long 4.0x - 5.0x
+      flagged 2008-10-24 16:00:00  pre-trim L/S 0.034/1.259  KO 1  underlying -4.96%  action Buy long 4.0x - 5.0x
+      flagged 2009-12-22 16:00:00  pre-trim L/S 2.17/0.281  KO 1  underlying +0.26%  action Buy long 4.0x - 5.0x
+      flagged 2020-03-09 16:00:00  pre-trim L/S 2.765/0.0  KO 1  underlying -7.94%  action Buy long 3.0x - 4.0x
+      flagged 2020-03-12 16:00:00  pre-trim L/S 0.096/0.0  KO 7  underlying -12.24%  action Buy long 4.0x - 5.0x
+      flagged 2020-03-16 16:00:00  pre-trim L/S 2.024/0.0  KO 2  underlying -5.31%  action Buy long 4.0x - 5.0x
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.0/0.0  KO 1  underlying -1.98%  action Buy long 4.0x - 5.0x
+  cap check D4_top_tier    pre-trim max L/S 2.59/0.00 (trigger 2.50); post-action max L/S 2.47/0.00; trims L/S 3/0; inf 0; OK
+
+--- cap 2 | L_seed0_lowhigh_f0.020 ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.545   2.536  -0.922  2011-09-12   -0.379  2011-08 || legacy:   2001-09-17  -1.000   -1.000
+D4_top_tier                no   0.608  23.491  -0.929  2003-03-12   -0.487  2002-09 || legacy:           no  -0.958   -0.529
+  cap check A_prod_equal   pre-trim max L/S 2.62/2.70 (trigger 2.50); post-action max L/S 2.50/2.49; trims L/S 11/11; inf 0; OK
+      flagged 1999-12-14 16:00:00  pre-trim L/S 2.464/1.921  KO 1  underlying +0.99%  action Buy long 4.0x - 5.0x
+      flagged 1999-12-16 16:00:00  pre-trim L/S 2.453/0.0  KO 1  underlying +1.74%  action Buy long 4.0x - 5.0x
+      flagged 2001-09-11 16:00:00  pre-trim L/S 0.0/0.607  KO 2  underlying -8.49%  action Buy long 4.0x - 5.0x
+      flagged 2003-09-05 16:00:00  pre-trim L/S 0.0/0.625  KO 1  underlying -1.66%  action Buy short 4.0x - 5.0x
+      flagged 2008-10-10 16:00:00  pre-trim L/S 0.0/0.0  KO 1  underlying -7.01%  action Buy long 4.0x - 5.0x
+      flagged 2009-10-16 16:00:00  pre-trim L/S 0.0/1.439  KO 1  underlying -1.50%  action Buy short 4.0x - 5.0x
+      flagged 2020-03-10 16:00:00  pre-trim L/S 1.798/1.698  KO 1  underlying -1.41%  action Buy long 4.0x - 5.0x
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.104/0.0  KO 1  underlying -1.98%  action Buy long 4.0x - 5.0x
+  cap check D4_top_tier    pre-trim max L/S 2.69/0.00 (trigger 2.50); post-action max L/S 2.49/0.00; trims L/S 6/0; inf 0; OK
+      flagged 2002-09-18 16:00:00  pre-trim L/S 2.646/0.0  KO 1  underlying -4.99%  action Buy long 4.0x - 5.0x
+
+--- cap 2 | L_seed1_lowhigh_f0.020 ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.296   0.670  -0.955  2023-10-27   -0.380  2011-08 || legacy:   2002-06-14  -1.000   -0.988
+D4_top_tier                no   0.608  23.491  -0.929  2003-03-12   -0.487  2002-09 || legacy:           no  -0.958   -0.529
+  cap check A_prod_equal   pre-trim max L/S 2.85/2.70 (trigger 2.50); post-action max L/S 2.50/2.49; trims L/S 14/11; inf 0; OK
+      flagged 2001-09-10 16:00:00  pre-trim L/S 0.08/0.003  KO 1  underlying -1.28%  action Buy long 4.0x - 5.0x
+      flagged 2001-09-17 16:00:00  pre-trim L/S 2.144/0.003  KO 1  underlying +2.88%  action Buy long 4.0x - 5.0x
+      flagged 2002-07-15 16:00:00  pre-trim L/S 0.177/0.0  KO 1  underlying -5.28%  action Buy long 4.0x - 5.0x
+      flagged 2002-07-24 16:00:00  pre-trim L/S 2.19/0.0  KO 1  underlying +3.32%  action Buy long 4.0x - 5.0x
+      flagged 2003-09-05 16:00:00  pre-trim L/S 2.223/0.326  KO 1  underlying -1.66%  action Buy short 4.0x - 5.0x
+      flagged 2007-07-13 16:00:00  pre-trim L/S 2.003/0.0  KO 1  underlying +0.49%  action Buy long 4.0x - 5.0x
+      flagged 2008-10-24 16:00:00  pre-trim L/S 0.04/1.282  KO 1  underlying -4.96%  action Buy long 4.0x - 5.0x
+      flagged 2010-01-11 16:00:00  pre-trim L/S 2.213/0.702  KO 1  underlying +0.05%  action Buy long 4.0x - 5.0x
+      flagged 2011-09-12 16:00:00  pre-trim L/S 0.077/0.0  KO 1  underlying -2.27%  action Buy long 4.0x - 5.0x
+      flagged 2020-03-10 16:00:00  pre-trim L/S 0.363/0.0  KO 1  underlying -1.41%  action Buy long 4.0x - 5.0x
+      flagged 2020-03-12 16:00:00  pre-trim L/S 1.923/0.0  KO 7  underlying -12.24%  action Buy long 4.0x - 5.0x
+      flagged 2020-03-16 16:00:00  pre-trim L/S 2.037/0.0  KO 3  underlying -5.31%  action Buy long 4.0x - 5.0x
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.0/0.0  KO 1  underlying -1.98%  action Buy long 4.0x - 5.0x
+  cap check D4_top_tier    pre-trim max L/S 2.69/0.00 (trigger 2.50); post-action max L/S 2.49/0.00; trims L/S 6/0; inf 0; OK
+      flagged 2002-09-18 16:00:00  pre-trim L/S 2.646/0.0  KO 1  underlying -4.99%  action Buy long 4.0x - 5.0x
+
+--- cap 2 | L_seed0_lowhigh_f0.040 ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.184   0.494  -0.973  2023-10-27   -0.383  2011-08 || legacy:   2001-09-20  -1.000   -1.000
+D4_top_tier                no   0.473  15.919  -0.944  2003-03-12   -0.489  2002-09 || legacy:   2003-03-12  -1.000   -1.000
+  cap check A_prod_equal   pre-trim max L/S 2.83/2.71 (trigger 2.50); post-action max L/S 2.50/2.50; trims L/S 14/11; inf 0; OK
+      flagged 1999-12-03 16:00:00  pre-trim L/S 2.079/0.0  KO 2  underlying +3.06%  action Buy long 4.0x - 5.0x
+      flagged 2001-09-11 16:00:00  pre-trim L/S 0.0/0.605  KO 2  underlying -8.49%  action Buy long 4.0x - 5.0x
+      flagged 2003-09-03 16:00:00  pre-trim L/S 0.0/0.729  KO 1  underlying +2.25%  action Buy short 4.0x - 5.0x
+      flagged 2008-10-10 16:00:00  pre-trim L/S 0.0/0.0  KO 1  underlying -7.01%  action Buy long 4.0x - 5.0x
+      flagged 2009-10-12 16:00:00  pre-trim L/S 0.0/1.739  KO 1  underlying +1.25%  action Buy short 4.0x - 5.0x
+      flagged 2020-03-12 16:00:00  pre-trim L/S 0.053/1.582  KO 1  underlying -12.24%  action Buy short 4.0x - 5.0x
+      flagged 2022-09-23 16:00:00  pre-trim L/S 0.529/0.0  KO 1  underlying -1.97%  action Buy long 4.0x - 5.0x
+      flagged 2023-07-28 16:00:00  pre-trim L/S 2.121/0.068  KO 1  underlying +0.39%  action Buy long 4.0x - 5.0x
+  cap check D4_top_tier    pre-trim max L/S 2.68/0.00 (trigger 2.50); post-action max L/S 2.48/0.00; trims L/S 8/0; inf 0; OK
+      flagged 2003-03-12 16:00:00  pre-trim L/S 0.14/0.0  KO 1  underlying -4.44%  action Buy long 4.0x - 5.0x
+
+--- cap 2 | L_seed1_lowhigh_f0.040 ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.117   0.249  -0.982  2023-10-27   -0.454  2020-03 || legacy:   2001-09-20  -1.000   -0.987
+D4_top_tier                no   0.473  15.919  -0.944  2003-03-12   -0.489  2002-09 || legacy:   2003-03-12  -1.000   -1.000
+  cap check A_prod_equal   pre-trim max L/S 2.82/2.60 (trigger 2.50); post-action max L/S 2.50/2.50; trims L/S 15/8; inf 0; OK
+      flagged 2001-09-10 16:00:00  pre-trim L/S 0.013/0.003  KO 1  underlying -1.28%  action Buy long 4.0x - 5.0x
+      flagged 2001-09-17 16:00:00  pre-trim L/S 2.213/0.003  KO 1  underlying +2.88%  action Buy long 4.0x - 5.0x
+      flagged 2001-09-21 16:00:00  pre-trim L/S 0.0/0.004  KO 1  underlying -0.59%  action Buy long 4.0x - 5.0x
+      flagged 2002-06-26 16:00:00  pre-trim L/S 0.324/0.0  KO 1  underlying -2.47%  action Buy long 4.0x - 5.0x
+      flagged 2003-09-03 16:00:00  pre-trim L/S 1.899/0.386  KO 1  underlying +2.25%  action Buy short 4.0x - 5.0x
+      flagged 2007-06-18 16:00:00  pre-trim L/S 1.998/0.0  KO 1  underlying +0.07%  action Buy long 4.0x - 5.0x
+      flagged 2008-10-24 16:00:00  pre-trim L/S 0.041/1.29  KO 1  underlying -4.96%  action Buy long 4.0x - 5.0x
+      flagged 2009-10-12 16:00:00  pre-trim L/S 0.0/0.135  KO 1  underlying +1.25%  action Buy short 4.0x - 5.0x
+      flagged 2009-10-14 16:00:00  pre-trim L/S 0.0/2.052  KO 1  underlying +2.45%  action Buy short 4.0x - 5.0x
+      flagged 2018-12-20 16:00:00  pre-trim L/S 0.028/0.0  KO 1  underlying -1.44%  action Buy long 4.0x - 5.0x
+      flagged 2020-03-16 16:00:00  pre-trim L/S 0.0/0.0  KO 1  underlying -5.31%  action Buy long 4.0x - 5.0x
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.0/0.0  KO 1  underlying -1.98%  action Buy long 4.0x - 5.0x
+  cap check D4_top_tier    pre-trim max L/S 2.68/0.00 (trigger 2.50); post-action max L/S 2.48/0.00; trims L/S 8/0; inf 0; OK
+      flagged 2003-03-12 16:00:00  pre-trim L/S 0.14/0.0  KO 1  underlying -4.44%  action Buy long 4.0x - 5.0x
+
+--- cap 3 | L_seed0_lowhigh_f0.025 ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.089   0.335  -0.993  2023-10-27   -0.553  2011-08 || legacy:   2001-09-17  -1.000   -1.000
+D4_top_tier                no   0.502  27.797  -0.953  2003-03-12   -0.565  2002-09 || legacy:           no  -0.968   -0.548
+  cap check A_prod_equal   pre-trim max L/S 4.41/4.22 (trigger 3.75); post-action max L/S 3.74/3.74; trims L/S 38/13; inf 0; OK
+      flagged 2001-09-11 16:00:00  pre-trim L/S 0.0/0.57  KO 1  underlying -8.49%  action Buy long 4.0x - 5.0x
+      flagged 2003-09-04 16:00:00  pre-trim L/S 0.0/0.703  KO 1  underlying +0.58%  action Buy short 4.0x - 5.0x
+      flagged 2008-10-10 16:00:00  pre-trim L/S 1.775/0.0  KO 1  underlying -7.01%  action Buy long 4.0x - 5.0x
+      flagged 2009-10-14 16:00:00  pre-trim L/S 0.0/2.843  KO 1  underlying +2.45%  action Buy short 4.0x - 5.0x
+      flagged 2020-03-12 16:00:00  pre-trim L/S 0.0/1.941  KO 1  underlying -12.24%  action Buy short 4.0x - 5.0x
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.266/0.0  KO 1  underlying -1.98%  action Buy long 4.0x - 5.0x
+  cap check D4_top_tier    pre-trim max L/S 3.95/0.00 (trigger 3.75); post-action max L/S 3.73/0.00; trims L/S 7/0; inf 0; OK
+
+--- cap 3 | L_seed1_lowhigh_f0.025 ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.016   0.047  -0.998  2023-10-27   -0.568  2020-03 || legacy:   2001-09-20  -1.000   -0.995
+D4_top_tier                no   0.502  27.797  -0.953  2003-03-12   -0.565  2002-09 || legacy:           no  -0.968   -0.548
+  cap check A_prod_equal   pre-trim max L/S 5.75/4.22 (trigger 3.75); post-action max L/S 3.75/3.74; trims L/S 36/17; inf 0; EXCEEDED
+      flagged 2001-09-10 16:00:00  pre-trim L/S 0.6/0.0  KO 1  underlying -1.28%  action Buy long 4.0x - 5.0x
+      flagged 2001-09-11 16:00:00  pre-trim L/S 2.661/0.0  KO 2  underlying -8.49%  action Buy long 4.0x - 5.0x
+      flagged 2001-09-17 16:00:00  pre-trim L/S 2.955/0.0  KO 1  underlying +2.88%  action Buy long 4.0x - 5.0x
+      flagged 2002-07-15 16:00:00  pre-trim L/S 0.647/0.0  KO 1  underlying -5.28%  action Buy long 4.0x - 5.0x
+      flagged 2003-09-04 16:00:00  pre-trim L/S 2.201/0.673  KO 1  underlying +0.58%  action Buy short 4.0x - 5.0x
+      flagged 2008-10-24 16:00:00  pre-trim L/S 2.63/0.0  KO 1  underlying -4.96%  action Buy long 4.0x - 5.0x
+      flagged 2011-09-12 16:00:00  pre-trim L/S 1.823/0.0  KO 1  underlying -2.27%  action Buy long 4.0x - 5.0x
+      flagged 2018-12-27 16:00:00  pre-trim L/S 0.855/0.0  KO 1  underlying -2.37%  action Buy long 4.0x - 5.0x
+      flagged 2020-03-12 16:00:00  pre-trim L/S 5.75/0.0  KO 0  underlying -12.24%  action Buy long 4.0x - 5.0x
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.0/0.0  KO 1  underlying -1.98%  action Buy long 4.0x - 5.0x
+  cap check D4_top_tier    pre-trim max L/S 3.95/0.00 (trigger 3.75); post-action max L/S 3.73/0.00; trims L/S 7/0; inf 0; OK
+
+=============== Segment S ===============
+
+--- cap 1 | S_seed0_lowhigh_f0.025 ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.718   1.059  -0.364  2024-08-05   -0.100  2026-03 || legacy:   2022-03-07  -0.999   -0.998
+B_all7_equal               no   0.728   0.873  -0.298  2025-04-09   -0.131  2022-06 || legacy:   2022-09-28  -0.999   -0.994
+C_all7_minvar              no   0.757   0.998  -0.265  2025-04-09   -0.111  2026-03 || legacy:           no  -0.794   -0.233
+D4_top_tier                no   0.894   1.886  -0.284  2022-09-29   -0.126  2022-06 || legacy:           no  -0.746   -0.434
+  cap check A_prod_equal   pre-trim max L/S 1.15/1.26 (trigger 1.25); post-action max L/S 1.15/1.25; trims L/S 0/1; inf 0; OK
+      flagged 2022-09-28 16:00:00  pre-trim L/S 0.96/0.619  KO 1  underlying -1.00%  action Buy long 4.0x - 5.0x
+  cap check B_all7_equal   pre-trim max L/S 1.26/1.26 (trigger 1.25); post-action max L/S 1.25/1.24; trims L/S 2/1; inf 0; OK
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.142/0.881  KO 1  underlying -1.76%  action Buy long 4.0x - 5.0x
+      flagged 2022-09-28 16:00:00  pre-trim L/S 1.042/0.0  KO 1  underlying -1.00%  action Buy long 4.0x - 5.0x
+      flagged 2023-01-18 16:00:00  pre-trim L/S 1.256/0.0  KO 1  underlying +0.51%  action Buy short 4.0x - 5.0x
+  cap check C_all7_minvar  pre-trim max L/S 1.18/1.26 (trigger 1.25); post-action max L/S 1.18/1.23; trims L/S 0/1; inf 0; OK
+  cap check D4_top_tier    pre-trim max L/S 1.06/0.00 (trigger 1.25); post-action max L/S 1.06/0.00; trims L/S 0/0; inf 0; OK
+
+--- cap 1 | S_seed1_lowhigh_f0.025 ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.642   0.771  -0.362  2023-11-16   -0.123  2022-06 || legacy:   2022-03-07  -0.999   -0.997
+B_all7_equal               no   0.811   0.811  -0.234  2026-07-31   -0.122  2026-03 || legacy:           no  -0.929   -0.376
+C_all7_minvar              no   0.894   1.005  -0.271  2025-04-09   -0.075  2022-09 || legacy:           no  -0.849   -0.384
+D4_top_tier                no   0.894   1.886  -0.284  2022-09-29   -0.126  2022-06 || legacy:           no  -0.746   -0.434
+  cap check A_prod_equal   pre-trim max L/S 1.23/1.22 (trigger 1.25); post-action max L/S 1.23/1.22; trims L/S 0/0; inf 0; OK
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.0/0.0  KO 1  underlying -1.76%  action Buy long 4.0x - 5.0x
+  cap check B_all7_equal   pre-trim max L/S 1.26/1.21 (trigger 1.25); post-action max L/S 1.24/1.21; trims L/S 2/0; inf 0; OK
+      flagged 2025-02-13 16:00:00  pre-trim L/S 1.07/0.774  KO 1  underlying +2.00%  action Buy long 4.0x - 5.0x
+      flagged 2025-07-09 16:00:00  pre-trim L/S 1.116/1.116  KO 1  underlying +1.58%  action Buy long 4.0x - 5.0x
+  cap check C_all7_minvar  pre-trim max L/S 1.27/1.25 (trigger 1.25); post-action max L/S 1.25/1.25; trims L/S 2/1; inf 0; OK
+  cap check D4_top_tier    pre-trim max L/S 1.06/0.00 (trigger 1.25); post-action max L/S 1.06/0.00; trims L/S 0/0; inf 0; OK
+
+--- cap 2 | S_seed0_lowhigh_f0.025 PRIMARY ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.455   0.735  -0.649  2024-01-17   -0.255  2022-06 || legacy:   2022-03-07  -0.999   -0.998
+B_all7_equal               no   0.428   0.876  -0.620  2024-04-19   -0.254  2022-06 || legacy:   2022-09-28  -0.999   -0.994
+C_all7_minvar              no   0.564   1.177  -0.556  2024-08-05   -0.194  2026-03 || legacy:           no  -0.794   -0.233
+D4_top_tier                no   0.722   2.966  -0.534  2022-09-29   -0.255  2022-06 || legacy:           no  -0.746   -0.434
+  cap check A_prod_equal   pre-trim max L/S 2.59/2.53 (trigger 2.50); post-action max L/S 2.50/2.50; trims L/S 2/3; inf 0; OK
+      flagged 2022-09-28 16:00:00  pre-trim L/S 0.327/0.0  KO 1  underlying -1.00%  action Buy long 4.0x - 5.0x
+  cap check B_all7_equal   pre-trim max L/S 2.57/2.54 (trigger 2.50); post-action max L/S 2.48/2.46; trims L/S 1/1; inf 0; OK
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.216/1.829  KO 1  underlying -1.76%  action Buy long 4.0x - 5.0x
+      flagged 2023-01-18 16:00:00  pre-trim L/S 2.452/0.0  KO 1  underlying +0.51%  action Buy short 4.0x - 5.0x
+  cap check C_all7_minvar  pre-trim max L/S 2.43/2.51 (trigger 2.50); post-action max L/S 2.43/2.48; trims L/S 0/2; inf 0; OK
+  cap check D4_top_tier    pre-trim max L/S 2.62/0.00 (trigger 2.50); post-action max L/S 2.49/0.00; trims L/S 2/0; inf 0; OK
+
+--- cap 2 | S_seed1_lowhigh_f0.025 PRIMARY ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.318   0.676  -0.687  2023-10-30   -0.255  2022-06 || legacy:   2022-03-07  -0.999   -0.997
+B_all7_equal               no   0.553   1.298  -0.518  2023-10-27   -0.219  2026-03 || legacy:           no  -0.929   -0.376
+C_all7_minvar              no   0.584   0.966  -0.659  2025-04-09   -0.195  2026-03 || legacy:           no  -0.849   -0.384
+D4_top_tier                no   0.722   2.966  -0.534  2022-09-29   -0.255  2022-06 || legacy:           no  -0.746   -0.434
+  cap check A_prod_equal   pre-trim max L/S 2.63/2.45 (trigger 2.50); post-action max L/S 2.49/2.45; trims L/S 2/0; inf 0; OK
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.0/0.0  KO 1  underlying -1.76%  action Buy long 4.0x - 5.0x
+  cap check B_all7_equal   pre-trim max L/S 2.52/2.44 (trigger 2.50); post-action max L/S 2.50/2.44; trims L/S 1/0; inf 0; OK
+  cap check C_all7_minvar  pre-trim max L/S 2.52/2.50 (trigger 2.50); post-action max L/S 2.50/2.49; trims L/S 2/3; inf 0; OK
+      flagged 2025-02-13 16:00:00  pre-trim L/S 2.069/0.0  KO 1  underlying +2.00%  action Buy long 4.0x - 5.0x
+  cap check D4_top_tier    pre-trim max L/S 2.62/0.00 (trigger 2.50); post-action max L/S 2.49/0.00; trims L/S 2/0; inf 0; OK
+
+--- cap 2 | S_seed0_close_f0.025 ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.455   0.735  -0.649  2024-01-17   -0.255  2022-06 || legacy:   2022-03-07  -0.999   -0.998
+B_all7_equal               no   0.479   1.003  -0.574  2024-02-13   -0.254  2022-06 || legacy:   2022-09-28  -0.999   -0.994
+C_all7_minvar              no   0.564   1.177  -0.556  2024-08-05   -0.194  2026-03 || legacy:           no  -0.794   -0.233
+D4_top_tier                no   0.722   2.966  -0.534  2022-09-29   -0.255  2022-06 || legacy:           no  -0.746   -0.434
+  cap check A_prod_equal   pre-trim max L/S 2.59/2.53 (trigger 2.50); post-action max L/S 2.50/2.50; trims L/S 2/3; inf 0; OK
+      flagged 2022-09-28 16:00:00  pre-trim L/S 0.327/0.0  KO 1  underlying -1.00%  action Buy long 4.0x - 5.0x
+  cap check B_all7_equal   pre-trim max L/S 2.57/2.51 (trigger 2.50); post-action max L/S 2.48/2.46; trims L/S 1/1; inf 0; OK
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.216/1.829  KO 1  underlying -1.76%  action Buy long 4.0x - 5.0x
+      flagged 2023-02-02 16:00:00  pre-trim L/S 2.412/0.0  KO 1  underlying +1.37%  action Buy short 4.0x - 5.0x
+  cap check C_all7_minvar  pre-trim max L/S 2.43/2.51 (trigger 2.50); post-action max L/S 2.43/2.48; trims L/S 0/2; inf 0; OK
+  cap check D4_top_tier    pre-trim max L/S 2.62/0.00 (trigger 2.50); post-action max L/S 2.49/0.00; trims L/S 2/0; inf 0; OK
+
+--- cap 2 | S_seed1_close_f0.025 ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.318   0.676  -0.687  2023-10-30   -0.255  2022-06 || legacy:   2022-03-07  -0.999   -0.997
+B_all7_equal               no   0.553   1.298  -0.518  2023-10-27   -0.219  2026-03 || legacy:           no  -0.929   -0.376
+C_all7_minvar              no   0.584   0.966  -0.659  2025-04-09   -0.195  2026-03 || legacy:           no  -0.849   -0.384
+D4_top_tier                no   0.722   2.966  -0.534  2022-09-29   -0.255  2022-06 || legacy:           no  -0.746   -0.434
+  cap check A_prod_equal   pre-trim max L/S 2.63/2.45 (trigger 2.50); post-action max L/S 2.49/2.45; trims L/S 2/0; inf 0; OK
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.0/0.0  KO 1  underlying -1.76%  action Buy long 4.0x - 5.0x
+  cap check B_all7_equal   pre-trim max L/S 2.52/2.44 (trigger 2.50); post-action max L/S 2.50/2.44; trims L/S 1/0; inf 0; OK
+  cap check C_all7_minvar  pre-trim max L/S 2.52/2.50 (trigger 2.50); post-action max L/S 2.50/2.49; trims L/S 2/3; inf 0; OK
+      flagged 2025-02-13 16:00:00  pre-trim L/S 2.069/0.0  KO 1  underlying +2.00%  action Buy long 4.0x - 5.0x
+  cap check D4_top_tier    pre-trim max L/S 2.62/0.00 (trigger 2.50); post-action max L/S 2.49/0.00; trims L/S 2/0; inf 0; OK
+
+--- cap 2 | S_seed0_lowhigh_f0.000 ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.534   0.883  -0.628  2024-01-17   -0.250  2022-06 || legacy:   2022-03-07  -1.000   -1.000
+B_all7_equal               no   0.693   1.601  -0.417  2024-02-13   -0.249  2022-06 || legacy:           no  -0.986   -0.816
+C_all7_minvar              no   0.695   1.574  -0.507  2024-03-20   -0.193  2026-03 || legacy:           no  -0.762   -0.206
+D4_top_tier                no   0.780   3.512  -0.514  2022-09-29   -0.251  2022-06 || legacy:           no  -0.674   -0.384
+  cap check A_prod_equal   pre-trim max L/S 2.51/2.52 (trigger 2.50); post-action max L/S 2.45/2.47; trims L/S 1/3; inf 0; OK
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.182/0.0  KO 1  underlying -1.76%  action Buy long 4.0x - 5.0x
+  cap check B_all7_equal   pre-trim max L/S 2.51/2.50 (trigger 2.50); post-action max L/S 2.45/2.44; trims L/S 1/1; inf 0; OK
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.221/1.865  KO 1  underlying -1.76%  action Buy long 4.0x - 5.0x
+      flagged 2023-02-02 16:00:00  pre-trim L/S 2.426/0.0  KO 1  underlying +1.37%  action Buy short 4.0x - 5.0x
+  cap check C_all7_minvar  pre-trim max L/S 2.43/2.51 (trigger 2.50); post-action max L/S 2.43/2.49; trims L/S 0/2; inf 0; OK
+  cap check D4_top_tier    pre-trim max L/S 2.59/0.00 (trigger 2.50); post-action max L/S 2.46/0.00; trims L/S 2/0; inf 0; OK
+
+--- cap 2 | S_seed1_lowhigh_f0.000 ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.344   0.765  -0.674  2023-10-30   -0.249  2022-06 || legacy:   2022-03-07  -1.000   -1.000
+B_all7_equal               no   0.791   1.973  -0.402  2023-10-23   -0.212  2026-03 || legacy:           no  -0.910   -0.358
+C_all7_minvar              no   0.791   1.918  -0.612  2024-08-05   -0.211  2022-06 || legacy:           no  -0.825   -0.380
+D4_top_tier                no   0.780   3.512  -0.514  2022-09-29   -0.251  2022-06 || legacy:           no  -0.674   -0.384
+  cap check A_prod_equal   pre-trim max L/S 2.59/2.40 (trigger 2.50); post-action max L/S 2.44/2.40; trims L/S 2/0; inf 0; OK
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.0/0.0  KO 1  underlying -1.76%  action Buy long 4.0x - 5.0x
+  cap check B_all7_equal   pre-trim max L/S 2.51/2.51 (trigger 2.50); post-action max L/S 2.49/2.49; trims L/S 1/1; inf 0; OK
+  cap check C_all7_minvar  pre-trim max L/S 2.50/2.52 (trigger 2.50); post-action max L/S 2.50/2.50; trims L/S 0/2; inf 0; OK
+  cap check D4_top_tier    pre-trim max L/S 2.59/0.00 (trigger 2.50); post-action max L/S 2.46/0.00; trims L/S 2/0; inf 0; OK
+
+--- cap 2 | S_seed0_lowhigh_f0.020 ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.566   0.929  -0.586  2024-01-17   -0.254  2022-06 || legacy:   2022-03-07  -0.999   -0.998
+B_all7_equal               no   0.584   1.244  -0.493  2024-02-13   -0.253  2022-06 || legacy:   2022-09-28  -0.998   -0.978
+C_all7_minvar              no   0.527   1.113  -0.580  2024-08-05   -0.194  2026-03 || legacy:           no  -0.798   -0.224
+D4_top_tier                no   0.734   3.072  -0.530  2022-09-29   -0.254  2022-06 || legacy:           no  -0.731   -0.423
+  cap check A_prod_equal   pre-trim max L/S 2.57/2.52 (trigger 2.50); post-action max L/S 2.48/2.49; trims L/S 2/2; inf 0; OK
+      flagged 2022-03-07 16:00:00  pre-trim L/S 2.472/0.0  KO 1  underlying -1.76%  action Buy long 4.0x - 5.0x
+      flagged 2022-09-28 16:00:00  pre-trim L/S 0.34/0.0  KO 1  underlying -1.00%  action Buy long 4.0x - 5.0x
+      flagged 2023-12-07 16:00:00  pre-trim L/S 2.254/0.0  KO 1  underlying -0.15%  action Sell long 4.0x - 5.0x
+  cap check B_all7_equal   pre-trim max L/S 2.56/2.52 (trigger 2.50); post-action max L/S 2.48/2.45; trims L/S 1/1; inf 0; OK
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.28/1.832  KO 1  underlying -1.76%  action Buy long 4.0x - 5.0x
+      flagged 2023-02-02 16:00:00  pre-trim L/S 2.415/0.0  KO 1  underlying +1.37%  action Buy short 4.0x - 5.0x
+  cap check C_all7_minvar  pre-trim max L/S 2.44/2.52 (trigger 2.50); post-action max L/S 2.44/2.50; trims L/S 0/2; inf 0; OK
+  cap check D4_top_tier    pre-trim max L/S 2.61/0.00 (trigger 2.50); post-action max L/S 2.49/0.00; trims L/S 2/0; inf 0; OK
+
+--- cap 2 | S_seed1_lowhigh_f0.020 ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.302   0.660  -0.705  2023-10-30   -0.255  2022-06 || legacy:   2022-03-07  -0.999   -0.996
+B_all7_equal               no   0.604   1.456  -0.477  2023-10-23   -0.216  2026-03 || legacy:           no  -0.938   -0.385
+C_all7_minvar              no   0.611   1.250  -0.650  2024-08-05   -0.210  2022-06 || legacy:           no  -0.805   -0.383
+D4_top_tier                no   0.734   3.072  -0.530  2022-09-29   -0.254  2022-06 || legacy:           no  -0.731   -0.423
+  cap check A_prod_equal   pre-trim max L/S 2.63/2.45 (trigger 2.50); post-action max L/S 2.49/2.45; trims L/S 2/0; inf 0; OK
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.0/0.0  KO 1  underlying -1.76%  action Buy long 4.0x - 5.0x
+  cap check B_all7_equal   pre-trim max L/S 2.51/2.44 (trigger 2.50); post-action max L/S 2.49/2.44; trims L/S 1/0; inf 0; OK
+  cap check C_all7_minvar  pre-trim max L/S 2.52/2.52 (trigger 2.50); post-action max L/S 2.46/2.50; trims L/S 1/2; inf 0; OK
+  cap check D4_top_tier    pre-trim max L/S 2.61/0.00 (trigger 2.50); post-action max L/S 2.49/0.00; trims L/S 2/0; inf 0; OK
+
+--- cap 2 | S_seed0_lowhigh_f0.040 ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.384   0.728  -0.698  2023-10-30   -0.258  2022-06 || legacy:   2022-03-07  -0.999   -0.997
+B_all7_equal               no   0.444   0.957  -0.604  2024-02-13   -0.257  2022-06 || legacy:   2022-09-23  -1.000   -0.995
+C_all7_minvar              no   0.446   0.726  -0.626  2025-04-09   -0.195  2026-03 || legacy:           no  -0.852   -0.246
+D4_top_tier                no   0.681   2.706  -0.551  2022-09-29   -0.257  2022-06 || legacy:           no  -0.794   -0.470
+  cap check A_prod_equal   pre-trim max L/S 2.56/2.54 (trigger 2.50); post-action max L/S 2.48/2.48; trims L/S 3/2; inf 0; OK
+      flagged 2022-09-23 16:00:00  pre-trim L/S 0.492/0.0  KO 1  underlying -2.46%  action Buy long 4.0x - 5.0x
+      flagged 2023-07-28 16:00:00  pre-trim L/S 2.151/0.033  KO 1  underlying +0.32%  action Buy long 4.0x - 5.0x
+  cap check B_all7_equal   pre-trim max L/S 2.51/2.54 (trigger 2.50); post-action max L/S 2.50/2.49; trims L/S 1/1; inf 0; OK
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.187/1.807  KO 1  underlying -1.76%  action Buy long 4.0x - 5.0x
+      flagged 2023-01-13 16:00:00  pre-trim L/S 2.475/0.0  KO 1  underlying +0.61%  action Buy short 4.0x - 5.0x
+  cap check C_all7_minvar  pre-trim max L/S 2.53/2.51 (trigger 2.50); post-action max L/S 2.49/2.48; trims L/S 1/2; inf 0; OK
+  cap check D4_top_tier    pre-trim max L/S 2.65/0.00 (trigger 2.50); post-action max L/S 2.46/0.00; trims L/S 2/0; inf 0; OK
+
+--- cap 2 | S_seed1_lowhigh_f0.040 ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.338   0.559  -0.662  2023-10-30   -0.257  2022-06 || legacy:   2022-03-07  -0.998   -0.995
+B_all7_equal               no   0.461   0.959  -0.591  2023-10-27   -0.222  2026-03 || legacy:           no  -0.941   -0.388
+C_all7_minvar              no   0.528   1.043  -0.682  2024-08-05   -0.215  2022-06 || legacy:           no  -0.873   -0.401
+D4_top_tier                no   0.681   2.706  -0.551  2022-09-29   -0.257  2022-06 || legacy:           no  -0.794   -0.470
+  cap check A_prod_equal   pre-trim max L/S 2.65/2.44 (trigger 2.50); post-action max L/S 2.46/2.44; trims L/S 2/0; inf 0; OK
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.0/0.0  KO 1  underlying -1.76%  action Buy long 4.0x - 5.0x
+  cap check B_all7_equal   pre-trim max L/S 2.50/2.44 (trigger 2.50); post-action max L/S 2.49/2.44; trims L/S 1/0; inf 0; OK
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.211/1.871  KO 1  underlying -1.76%  action Buy long 4.0x - 5.0x
+  cap check C_all7_minvar  pre-trim max L/S 2.55/2.53 (trigger 2.50); post-action max L/S 2.49/2.49; trims L/S 1/2; inf 0; OK
+  cap check D4_top_tier    pre-trim max L/S 2.65/0.00 (trigger 2.50); post-action max L/S 2.46/0.00; trims L/S 2/0; inf 0; OK
+
+--- cap 3 | S_seed0_lowhigh_f0.025 ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.237   0.596  -0.858  2023-10-30   -0.358  2022-06 || legacy:   2022-03-07  -0.999   -0.998
+B_all7_equal               no   0.137   0.538  -0.896  2023-10-30   -0.357  2022-06 || legacy:   2022-09-28  -0.999   -0.994
+C_all7_minvar              no   0.412   1.184  -0.704  2024-08-05   -0.225  2026-03 || legacy:           no  -0.794   -0.233
+D4_top_tier                no   0.588   3.621  -0.680  2022-09-29   -0.357  2022-06 || legacy:           no  -0.746   -0.434
+  cap check A_prod_equal   pre-trim max L/S 4.13/4.09 (trigger 3.75); post-action max L/S 3.75/3.75; trims L/S 5/3; inf 0; OK
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.233/0.0  KO 1  underlying -1.76%  action Buy long 4.0x - 5.0x
+  cap check B_all7_equal   pre-trim max L/S 4.22/4.07 (trigger 3.75); post-action max L/S 3.75/3.74; trims L/S 7/6; inf 0; OK
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.249/0.0  KO 1  underlying -1.76%  action Buy long 4.0x - 5.0x
+  cap check C_all7_minvar  pre-trim max L/S 3.86/4.02 (trigger 3.75); post-action max L/S 3.74/3.73; trims L/S 2/2; inf 0; OK
+  cap check D4_top_tier    pre-trim max L/S 3.85/0.00 (trigger 3.75); post-action max L/S 3.73/0.00; trims L/S 5/0; inf 0; OK
+
+--- cap 3 | S_seed1_lowhigh_f0.025 ---
+arm                      ruin  min eq   final   maxDD      trough  worst m     when || legacy:         ruin   maxDD  worst m
+A_prod_equal               no   0.157   0.420  -0.870  2024-08-05   -0.357  2022-06 || legacy:   2022-03-07  -0.999   -0.997
+B_all7_equal               no   0.210   0.764  -0.875  2023-10-23   -0.314  2026-03 || legacy:           no  -0.929   -0.376
+C_all7_minvar              no   0.657   1.918  -0.703  2024-08-05   -0.274  2022-06 || legacy:           no  -0.849   -0.384
+D4_top_tier                no   0.588   3.621  -0.680  2022-09-29   -0.357  2022-06 || legacy:           no  -0.746   -0.434
+  cap check A_prod_equal   pre-trim max L/S 3.88/3.84 (trigger 3.75); post-action max L/S 3.74/3.75; trims L/S 6/3; inf 0; OK
+      flagged 2022-03-07 16:00:00  pre-trim L/S 0.0/0.0  KO 1  underlying -1.76%  action Buy long 4.0x - 5.0x
+  cap check B_all7_equal   pre-trim max L/S 3.94/4.10 (trigger 3.75); post-action max L/S 3.75/3.75; trims L/S 5/5; inf 0; OK
+  cap check C_all7_minvar  pre-trim max L/S 3.79/3.82 (trigger 3.75); post-action max L/S 3.75/3.69; trims L/S 3/3; inf 0; OK
+  cap check D4_top_tier    pre-trim max L/S 3.85/0.00 (trigger 3.75); post-action max L/S 3.73/0.00; trims L/S 5/0; inf 0; OK
+
+=============== Primary safety outcome (cap 2, primary setting, A_prod_equal) ===============
+  ruin count: 0/4  ->  PASS (pre-registered pass = 0/4)
+  A_cap max drawdown below legacy A in every cell: True  L_seed0_lowhigh_f0.025: -0.936 vs -1.000; L_seed1_lowhigh_f0.025: -0.956 vs -1.000; S_seed0_lowhigh_f0.025: -0.649 vs -0.999; S_seed1_lowhigh_f0.025: -0.687 vs -0.999
+
+Timing and D3/D5 verdicts: see results_cap{X}/RESULTS.txt (analyse_lh.py, unchanged). There D4_top_tier is CAPPED;
+D1_buyhold_1x and D2_MA_default are uncapped. D3/D5 are re-matched to A_cap there.
+  cap 1 L: A_prod_equal - D1_buyhold_1x: ESTABLISHED -; A_prod_equal - D2_MA_default: not established; A_prod_equal - D4_top_tier: ESTABLISHED -; A_prod_equal - D3_const_exposure: not established; A_prod_equal - D5_vol_target: ESTABLISHED -
+  cap 1 S: A_prod_equal - D1_buyhold_1x: ESTABLISHED -; A_prod_equal - D2_MA_default: not established; A_prod_equal - D4_top_tier: not established; A_prod_equal - D3_const_exposure: not established; A_prod_equal - D5_vol_target: not established
+  cap 2 L: A_prod_equal - D1_buyhold_1x: not established; A_prod_equal - D2_MA_default: not established; A_prod_equal - D4_top_tier: not established; A_prod_equal - D3_const_exposure: not established; A_prod_equal - D5_vol_target: not established
+  cap 2 S: A_prod_equal - D1_buyhold_1x: ESTABLISHED -; A_prod_equal - D2_MA_default: not established; A_prod_equal - D4_top_tier: ESTABLISHED -; A_prod_equal - D3_const_exposure: ESTABLISHED -; A_prod_equal - D5_vol_target: not established
+  cap 3 L: A_prod_equal - D1_buyhold_1x: not established; A_prod_equal - D2_MA_default: not established; A_prod_equal - D4_top_tier: not established; A_prod_equal - D3_const_exposure: not established; A_prod_equal - D5_vol_target: not established
+  cap 3 S: A_prod_equal - D1_buyhold_1x: ESTABLISHED -; A_prod_equal - D2_MA_default: not established; A_prod_equal - D4_top_tier: ESTABLISHED -; A_prod_equal - D3_const_exposure: ESTABLISHED -; A_prod_equal - D5_vol_target: not established
