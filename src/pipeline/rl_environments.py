@@ -248,6 +248,8 @@ class RLTradingEnv(gym.Env):
                  # at 1.0 each trade is sized acccording to total balance / amount of leverage categories
                  sell_opposite_direction_if_no_cash: bool = True,
                  sell_all_opposite_products_if_no_cash: bool = True,
+                 max_direction_exposure: float = None,  # 2026-10-25 (#73): opt-in cap on effective leverage
+                 exposure_trim_tolerance: float = 0.25,  # per direction; None = legacy uncapped sizing
                  starting_cash=1000000,
                  commission_rate=0.001,  # reflects a typical spread, because we can trade commission-free through wikifolio
                  verbose=True,
@@ -295,6 +297,15 @@ class RLTradingEnv(gym.Env):
         sell_all_opposite_products_if_no_cash : bool, optional
             Whether to sell all products in the opposite direction if there is no cash available for trading.
             Default is True.
+        max_direction_exposure : float, optional
+            Cap on one direction's effective exposure, sum(leverage * position value) / balance (2026-10-25,
+            FINDINGS_LEDGER.md #73). None (default) keeps the legacy sizing, which pyramids 50%-of-cash buys
+            without limit and let KO leverage drift push exposure to 23-193x before ruin. When set, a Buy is
+            shrunk to the remaining headroom, and every step first trims the highest-leverage legs once the
+            direction's exposure exceeds the cap by more than `exposure_trim_tolerance`.
+        exposure_trim_tolerance : float, optional
+            Relative overshoot tolerated before trimming back to `max_direction_exposure` (0.25 = trim
+            above 1.25x the cap). Avoids trading on every small leverage drift. Default is 0.25.
         starting_cash : float, optional
             Initial amount of cash in the environment. Default is 1,000,000.
         commission_rate : float, optional
@@ -401,6 +412,8 @@ class RLTradingEnv(gym.Env):
         self.trading_quantity_per_leverage_factor = trading_quantity_per_leverage_factor
         self.sell_opposite_direction_if_no_cash = sell_opposite_direction_if_no_cash
         self.sell_all_opposite_products_if_no_cash = sell_all_opposite_products_if_no_cash
+        self.max_direction_exposure = max_direction_exposure
+        self.exposure_trim_tolerance = exposure_trim_tolerance
         self._action_enum = None
 
         self.action_space = spaces.Discrete(len(self.action_enum))  # is re-written within self.action_enum property
@@ -497,6 +510,11 @@ class RLTradingEnv(gym.Env):
                 raise ValueError("Episode is finished, but start_new_episode_if_finished is False. Aborting...")
         else:
             done = False
+
+        # trim legs whose leverage drifted the direction's exposure above the cap (opt-in, #73):
+        if self.max_direction_exposure is not None:
+            for trim_direction in ('long', 'short'):
+                self._trim_direction_exposure(trim_direction, trade_implementation_callback)
 
         # take action:
         self.take_action(action, trade_implementation_callback=trade_implementation_callback)
@@ -607,6 +625,12 @@ class RLTradingEnv(gym.Env):
                 / price)
             maximum_buyable_shares = np.floor(self.cash / price)  # cannot buy more shares than cash
             shares_to_buy = np.min([maximum_buyable_shares, shares_to_buy])
+            if self.max_direction_exposure is not None:  # shrink to the direction's exposure headroom (#73)
+                headroom = self.max_direction_exposure - self.direction_exposure(direction)
+                leverage = self._leg_leverage(isin)
+                headroom_shares = (np.floor(max(headroom, 0.0) * self.current_balance / (leverage * price))
+                                   if np.isfinite(leverage) and leverage > 0 else 0.0)
+                shares_to_buy = np.min([shares_to_buy, headroom_shares])
 
             # conduct purchase:
             self.shares_per_product[isin] += shares_to_buy
@@ -676,6 +700,56 @@ class RLTradingEnv(gym.Env):
                 if isinstance(shares_to_sell, pd.Series):  # if multiple shares to sell (can happen upon selling)
                     for isin, shares in zip(isins, shares_to_sell):
                         trade_implementation_callback(isin=isin, amount=shares, action=type.lower())
+
+    def _leg_leverage(self, isin: str) -> float:
+        """ Leverage of one product at the current step; inf if unknown (treated as maximally risky). """
+        leverage = self.product_set.by_isin[isin].leverage_series.get(self.current_step_timestamp, np.nan)
+        return float(leverage) if np.isfinite(leverage) else np.inf
+
+    def direction_exposure(self, direction: Literal['long', 'short']) -> float:
+        """
+        Effective exposure of one direction: sum(leverage * position value) / balance, unsigned.
+
+        Knocked-out legs (price <= 0) contribute 0; a live leg with unknown leverage makes it inf.
+        """
+        balance = self.current_balance
+        if balance <= 0: return 0.0
+        exposure = 0.0
+        for isin, shares in self.shares_per_product[self.shares_per_product != 0].items():
+            if self.product_set.by_isin[isin].direction != direction: continue
+            value = shares * self.current_prices_per_product[isin]
+            if not np.isfinite(value) or value <= 0: continue
+            exposure += value * self._leg_leverage(isin)
+        return exposure / balance
+
+    def _trim_direction_exposure(self, direction: Literal['long', 'short'], trade_implementation_callback=None):
+        """
+        Sell highest-leverage legs of `direction` until its exposure is back at `max_direction_exposure`.
+
+        Only acts once exposure exceeds the cap by more than `exposure_trim_tolerance`. Legs are sold whole
+        while that still leaves an excess (or their leverage is unknown), and the last one partially.
+        """
+        cap = self.max_direction_exposure
+        if self.direction_exposure(direction) <= cap * (1 + self.exposure_trim_tolerance): return
+        balance = self.current_balance
+        held = self.shares_per_product[self.shares_per_product != 0]
+        legs = [(self._leg_leverage(isin), isin) for isin in held.index
+                if self.product_set.by_isin[isin].direction == direction and self.current_prices_per_product[isin] > 0]
+        for leverage, isin in sorted(legs, reverse=True):
+            excess = self.direction_exposure(direction) - cap
+            if excess <= 0: break
+            price = self.current_prices_per_product[isin]
+            leg_exposure = self.shares_per_product[isin] * price * leverage / balance
+            shares_to_sell = (self.shares_per_product[isin] if leg_exposure <= excess
+                              else np.ceil(self.shares_per_product[isin] * excess / leg_exposure))
+            self.shares_per_product[isin] -= shares_to_sell
+            self.cash += shares_to_sell * price * (1 - self.commission_rate)
+            if self.verbose:
+                print(f"[STEP {self.current_step}] Trimmed {shares_to_sell} shares of {isin} ({direction}, leverage "
+                      f"{leverage:.2f}) to cap {direction} exposure at {cap}.")
+            if trade_implementation_callback is not None:
+                trade_implementation_callback(isin=isin, amount=shares_to_sell, action='sell')
+        self._cached_open_positions_ts = None  # holdings changed within this step
 
     def next_episode(self):
         """
