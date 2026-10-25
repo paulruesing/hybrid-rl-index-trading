@@ -525,6 +525,58 @@ def test_resolve_live_predictions_marks_cross_scale_rows_unscoreable():
         assert metrics['c1']['n_resolved'] == 1 and metrics['c1']['live_hit_rate'] == 1.0
 
 
+def _synthetic_wf_series(perturb_last_days=0):
+    """Seeded GBM at 16:00 on business days; optionally a strong crash over the final ``perturb_last_days``."""
+    idx = pd.bdate_range('2010-01-01', '2021-12-31') + pd.Timedelta(hours=16)
+    rng = np.random.default_rng(0)
+    s = pd.Series(100 * np.exp(np.cumsum(rng.normal(0.0003, 0.01, len(idx)))), index=idx)
+    if perturb_last_days:
+        tail = s.index > s.index.max() - pd.Timedelta(days=perturb_last_days)
+        s[tail] *= np.exp(-0.01 * np.arange(1, tail.sum() + 1))
+    return s
+
+
+def _wf_one_fold(series, selection):
+    import io, contextlib
+    cfg = dict(rolling_window_size=16, forecast_horizon=2, input_representation='returns', dropout=0.0,
+               **ev.STAGE_C_COMMON)
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        return ev.walk_forward_validate(cfg, 'd', series, n_folds=1, val_window_days=365, n_train_epochs=6,
+                                        seed=0, selection=selection, verbose=False)[0]
+
+
+def test_walk_forward_nested_selection_never_sees_scored_window():
+    """#72 regression: changing the scored window's labels must not change a nested fold's trained weights.
+
+    The last 120 days are crashed, which changes the scored val block's later labels (and the inputs of
+    the val samples ending inside it). Val samples whose inputs end before the crash have identical
+    inputs, so under nested selection (training never touches the val block) their predictions must
+    match bit for bit. Under 'same_window' they differ, because the val loss steers the restored epoch
+    and the LR schedule -- which is the leak, and it also shows the test is sensitive."""
+    base, pert = _synthetic_wf_series(), _synthetic_wf_series(perturb_last_days=120)
+    crash_start = pert.index.max() - pd.Timedelta(days=120)
+    for selection, expect_equal in (('nested', True), ('same_window', False)):
+        a, b = _wf_one_fold(base, selection), _wf_one_fold(pert, selection)
+        assert a.selection == b.selection == selection
+        clean = pd.to_datetime(a.dates_val) < crash_start
+        assert clean.sum() > 50 and np.array_equal(a.dates_val, b.dates_val)
+        same = np.array_equal(a.predictions_val[clean], b.predictions_val[clean])
+        assert same == expect_equal, f"{selection}: clean-input predictions equal={same}, expected {expect_equal}"
+
+
+def test_walk_forward_rejects_unknown_selection():
+    try:
+        ev.walk_forward_validate({}, 'd', _synthetic_wf_series(), selection='val')
+    except ValueError as e:
+        assert 'selection' in str(e)
+    else:
+        raise AssertionError("unknown selection accepted")
+
+
+def test_fold_result_selection_defaults_to_none_for_old_pickles():
+    assert _fold_result(0).selection is None
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_') and callable(v)]
     failed = 0

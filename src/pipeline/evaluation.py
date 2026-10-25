@@ -316,6 +316,9 @@ class FoldResult:
     dates_val: 'np.ndarray' = field(repr=False, default=None)  # per-sample as-of date
                                                                  # (X_dates_val[:, -1]),
                                                                  # WALKFORWARD_RETRAIN_BENCHMARK_AGENDA.md §1.3
+    # checkpoint-selection scheme (FINDINGS_LEDGER.md #72); None on FoldResults pickled before the field
+    # existed -- those all used 'same_window':
+    selection: str = None
 
 
 def _across_std(values) -> float:
@@ -554,6 +557,79 @@ _CATEGORY_FOLD_DEFAULTS = {
     'd': {'n_folds': 4, 'val_window_days': 365, 'n_train_epochs': 80},
 }
 
+WALK_FORWARD_SELECTIONS = ('nested', 'same_window')
+_NESTED_CLASSES = {}
+
+
+def _nested_selection_class(predictor_cls):
+    """
+    Subclass of ``predictor_cls`` whose ``run_training`` early-stops/selects on an inner train slice.
+
+    While training runs, ``dataloader_train`` serves train samples ``[0, n_tr - n_in - gap)`` and
+    ``dataloader_val`` serves ``[n_tr - n_in, n_tr)``: a selection slice the size of the scored val split
+    at the end of the training data, separated from the fit slice by ``gap = forecast_horizon`` samples so
+    no fit target overlaps a selection target. Early stopping, best-weight restore and the plateau LR
+    scheduler therefore never see the scored val split (FINDINGS_LEDGER.md #72). Outside training the
+    loaders, and every ``*_val`` property, refer to the real val split as usual.
+
+    Parameters
+    ----------
+    predictor_cls : type
+        ``LSTMPredictor`` or ``TransformerPredictor`` (both inherit ``NNPredictor.run_training``).
+
+    Returns
+    -------
+    type
+        Cached subclass; each instance records ``nested_selection = (n_train, n_inner_sel, n_inner_fit)``.
+
+    Raises
+    ------
+    ValueError
+        At training time, if the train split is too small for fit slice > selection slice.
+    """
+    if predictor_cls in _NESTED_CLASSES:
+        return _NESTED_CLASSES[predictor_cls]
+    from torch.utils.data import DataLoader, Subset
+
+    class _Nested(predictor_cls):
+        _inner = False
+        nested_selection = None
+
+        def run_training(self, *args, **kwargs):
+            n_tr, n_in, gap = len(self.X_train), len(self.X_val), int(self.forecast_horizon)
+            if n_tr - n_in - gap <= n_in:
+                raise ValueError(f"train split too small for nested selection ({n_tr} train, {n_in} val, "
+                                 f"gap {gap}); use selection='same_window' or fewer/shorter folds.")
+            self._inner_fit = list(range(0, n_tr - n_in - gap))
+            self._inner_sel = list(range(n_tr - n_in, n_tr))
+            self.nested_selection = (n_tr, n_in, len(self._inner_fit))
+            self._inner = True
+            try:
+                return super().run_training(*args, **kwargs)
+            finally:
+                # predictions cached during training were computed on the inner loaders -- drop them so
+                # predictions_val/loss_val/hit_rate_val recompute on the real val split.
+                self._inner = False
+                self._predictions_val = self._predictions_train = None
+
+        @property
+        def dataloader_train(self):
+            if self._inner:
+                return DataLoader(Subset(self.dataset_train, self._inner_fit), batch_size=self.batch_size,
+                                  shuffle=True)
+            return super().dataloader_train
+
+        @property
+        def dataloader_val(self):
+            if self._inner:
+                return DataLoader(Subset(self.dataset_train, self._inner_sel), batch_size=self.batch_size,
+                                  shuffle=False)
+            return super().dataloader_val
+
+    _Nested.__name__ = _Nested.__qualname__ = f"NestedSelection{predictor_cls.__name__}"
+    _NESTED_CLASSES[predictor_cls] = _Nested
+    return _Nested
+
 
 def walk_forward_validate(config: dict,
                           category: str,
@@ -565,16 +641,19 @@ def walk_forward_validate(config: dict,
                           early_stopping_patience: int = 10,
                           seed: int = None,
                           training_procedure: 'callable' = None,
+                          selection: str = 'nested',
                           verbose: bool = True) -> list:
     """
     Expanding-window walk-forward validation of ONE predictor config across regime folds.
 
     Trains a fresh predictor per fold on an anchored (expanding) window ending at each fold's val
-    window, evaluates on that window, and returns one ``FoldResult`` per fold (oldest first). The
-    per-fold val block serves both early-stopping/checkpoint selection and the reported OOS metric --
-    mildly optimistic, but it matches production (the weekly fine-tune early-stops on its chronological
-    tail); a nested train/early-stop/test split would cut d's ~52-sample folds a third way and is
-    rejected. Every fold trains from fresh random init: warm-starting fold k+1 from fold k would
+    window, evaluates on that window, and returns one ``FoldResult`` per fold (oldest first). By default
+    (``selection='nested'``) early stopping, best-weight restore and the LR scheduler run on an inner slice
+    at the end of each fold's training data, so the scored val block is never seen during training.
+    ``selection='same_window'`` is the pre-2026-10-25 behaviour, where the scored val block also selects the
+    checkpoint. That leaks the block's labels: for near-collapsed models the restored epoch is "the output
+    level that best fits this window's drift" (corr of fold-mean prediction with the fold's own mean target
+    0.56-0.94 vs ~0 under nested; FINDINGS_LEDGER.md #72). Keep it only to reproduce old results. Every fold trains from fresh random init: warm-starting fold k+1 from fold k would
     suppress the fold-to-fold variance that Stage C measures.
 
     Parameters
@@ -601,6 +680,9 @@ def walk_forward_validate(config: dict,
         Forward-compat hook (Phase 2 items 2.1/2.2). ``None`` (the only implemented behaviour) => fresh
         single-stage training inside ``__init__``. When set, the predictor is constructed untrained
         (``n_train_epochs=None``) and ``training_procedure(predictor, fold_series)`` is called instead.
+        Under ``selection='nested'`` the inner-slice loaders apply to any ``run_training`` call it makes.
+    selection : {'nested', 'same_window'}, default 'nested'
+        Checkpoint-selection scheme (see above). Recorded on every ``FoldResult.selection``.
     verbose : bool, default True
 
     Returns
@@ -611,7 +693,8 @@ def walk_forward_validate(config: dict,
     Raises
     ------
     ValueError
-        If a fold's val window catches no resolving samples.
+        If a fold's val window catches no resolving samples, ``selection`` is unknown, or (nested) a
+        fold's train split is too small for the inner slice.
     AssertionError
         On any tripwire failure (probe/real sample-count mismatch, rounding-trick failure, per-fold
         train/val leakage, non-monotonic n_train, or overlapping realised val windows).
@@ -637,7 +720,11 @@ def walk_forward_validate(config: dict,
     val_window_days = defaults['val_window_days'] if val_window_days is None else val_window_days
     n_train_epochs = defaults['n_train_epochs'] if n_train_epochs is None else n_train_epochs
 
+    if selection not in WALK_FORWARD_SELECTIONS:
+        raise ValueError(f"selection must be one of {WALK_FORWARD_SELECTIONS}, got {selection!r}.")
     predictor_cls = {'LSTM': LSTMPredictor, 'Transformer': TransformerPredictor}[architecture]
+    if selection == 'nested':
+        predictor_cls = _nested_selection_class(predictor_cls)
     sr, _ = STAGE_B_CATEGORY_FRAME[category]
     # No preset_type (would override RW/FH); model_save_directory stays default None (throwaway models).
     frame_kwargs = dict(sampling_rate_minutes=sr, daily_prediction_hour=16,
@@ -685,6 +772,8 @@ def walk_forward_validate(config: dict,
         assert len(predictor.X_val) == n_val, \
             "rounding trick failed -- check create_train_validation_split"
         assert predictor.Y_dates_train[-1][-1] < predictor.X_dates_val[0][0], "train/val leakage"
+        if selection == 'nested':
+            assert predictor.nested_selection is not None, "nested selection did not run"
 
         # metrics from post-training properties, coercing tensors to float (predictor_parametrisation_
         # loop's tensor-poisoning wart) and reusing predictor properties -- one formula, no drift.
@@ -716,7 +805,8 @@ def walk_forward_validate(config: dict,
             runtime_s=time.perf_counter() - t0,
             predictions_val=predictions_val, targets_val=targets_val,
             reference_prices_val=np.asarray(predictor.X_reference_prices_val, dtype=float),
-            dates_val=np.asarray(predictor.X_dates_val[:, -1]))
+            dates_val=np.asarray(predictor.X_dates_val[:, -1]),
+            selection=selection)
 
     results = []
     intended_val_starts, intended_val_ends = [], []

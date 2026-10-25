@@ -83,3 +83,9 @@ The scored window is never seen. Run on d1/d2/d3 seed0; results are appended bel
 - **Previous-fold correlation** under nested selection is +0.43 for d1/d2. That is expected and
   legitimate: the inner selection slice is the period just before the fold, so the chosen level tracks
   recent drift.
+
+## Fix in the harness (2026-10-25)
+`evaluation.walk_forward_validate` now defaults to `selection='nested'`, using the same inner-slice scheme as the control. The scheme is implemented in `_nested_selection_class`.
+- `selection='same_window'` keeps the old, leaky behaviour, so earlier results can still be reproduced.
+- `FoldResult.selection` records which scheme each fold used.
+- Regression test: perturbing the scored window must leave a nested fold's trained weights bit-identical. Under `same_window`, the same perturbation changes them.
