@@ -1,0 +1,91 @@
+# Gate 0.4 results (pre-registration: PREREGISTRATION.md, commit e1972b5)
+
+Gate text, quoted before any result:
+
+> **HAR-RV-Modul** (`src/pipeline/vol_forecast.py`): RV aus Stundenrenditen, HAR d/w/m, expandierende
+> Schätzung, Forecast für 1/5/22 Tage; Vergleich gegen EWMA und GARCH(1,1) | Dukascopy (vorhanden) |
+> 1 Tag | **Erfolgskriterium: OOS-R² (log-RV, Woche) ≥ 0,4 und schlägt EWMA (QLIKE)**
+> (DATA_STRATEGY_PROPOSAL.md §6.1, row 0.4)
+
+Pass rule (pre-registered): Campbell–Thompson OOS-R² (log-RV, h=5) >= 0.40 AND mean QLIKE(HAR) < QLIKE(EWMA span60) AND < QLIKE(EWMA λ0.94). GARCH(1,1) not run (`arch` not installed).
+
+Inputs: 2026-10-24 18_10_02 ^GDAXI daily price data 1987-12-30 to 2026-10-23.csv (L, Parkinson), 2026-10-24 18_16_39 ^GDAXI intraday price data 2012-06-14 to 2026-10-23.csv (S, hourly RV)
+
+[L h=5 primary_1996+] (GATE) n=7808 1996-01-02->2026-10-19  => PASS
+    HAR     R2_CT 0.691  R2_conv 0.684  R2_MZ 0.684  QLIKE 0.1731
+    EWMA60  R2_CT 0.597  R2_conv 0.589  R2_MZ 0.621  QLIKE 0.2224
+    EWMA94  R2_CT 0.641  R2_conv 0.634  R2_MZ 0.655  QLIKE 0.1974
+    DM t (QLIKE HAR-EWMA60) -6.10, (HAR-EWMA94) -5.32  [negative = HAR better]
+[L h=5 sens_excl_1999-01..2004-01] (GATE) n=6521 1996-01-02->2026-10-19  => PASS
+    HAR     R2_CT 0.648  R2_conv 0.601  R2_MZ 0.604  QLIKE 0.1854
+    EWMA60  R2_CT 0.553  R2_conv 0.493  R2_MZ 0.533  QLIKE 0.2323
+    EWMA94  R2_CT 0.596  R2_conv 0.542  R2_MZ 0.571  QLIKE 0.2092
+    DM t (QLIKE HAR-EWMA60) -5.05, (HAR-EWMA94) -4.48  [negative = HAR better]
+
+[L h=1 primary_1996+] (report only) n=7811 1996-01-02->2026-10-23
+    HAR     R2_CT 0.540  R2_conv 0.533  R2_MZ 0.533  QLIKE 0.3531
+    EWMA60  R2_CT 0.385  R2_conv 0.375  R2_MZ 0.475  QLIKE 0.4041
+    EWMA94  R2_CT 0.435  R2_conv 0.426  R2_MZ 0.505  QLIKE 0.3753
+    DM t (QLIKE HAR-EWMA60) -7.55, (HAR-EWMA94) -5.58  [negative = HAR better]
+[L h=1 sens_excl_1999-01..2004-01] (report only) n=6524 1996-01-02->2026-10-23
+    HAR     R2_CT 0.499  R2_conv 0.452  R2_MZ 0.453  QLIKE 0.3712
+    EWMA60  R2_CT 0.331  R2_conv 0.269  R2_MZ 0.387  QLIKE 0.4212
+    EWMA94  R2_CT 0.382  R2_conv 0.325  R2_MZ 0.421  QLIKE 0.3935
+    DM t (QLIKE HAR-EWMA60) -6.52, (HAR-EWMA94) -4.90  [negative = HAR better]
+
+[L h=22 primary_1996+] (report only) n=7791 1996-01-02->2026-09-24
+    HAR     R2_CT 0.651  R2_conv 0.637  R2_MZ 0.639  QLIKE 0.1807
+    EWMA60  R2_CT 0.606  R2_conv 0.591  R2_MZ 0.619  QLIKE 0.2207
+    EWMA94  R2_CT 0.628  R2_conv 0.613  R2_MZ 0.642  QLIKE 0.2076
+    DM t (QLIKE HAR-EWMA60) -2.84, (HAR-EWMA94) -2.54  [negative = HAR better]
+[L h=22 sens_excl_1999-01..2004-01] (report only) n=6504 1996-01-02->2026-09-24
+    HAR     R2_CT 0.605  R2_conv 0.541  R2_MZ 0.548  QLIKE 0.1892
+    EWMA60  R2_CT 0.570  R2_conv 0.500  R2_MZ 0.536  QLIKE 0.2259
+    EWMA94  R2_CT 0.586  R2_conv 0.518  R2_MZ 0.560  QLIKE 0.2157
+    DM t (QLIKE HAR-EWMA60) -2.23, (HAR-EWMA94) -2.11  [negative = HAR better]
+
+[S h=5 primary_all] (GATE) n=3394 2013-08-01->2026-10-19  => PASS
+    HAR     R2_CT 0.466  R2_conv 0.462  R2_MZ 0.462  QLIKE 0.2001
+    EWMA60  R2_CT 0.311  R2_conv 0.307  R2_MZ 0.377  QLIKE 0.2484
+    EWMA94  R2_CT 0.371  R2_conv 0.367  R2_MZ 0.419  QLIKE 0.2252
+    DM t (QLIKE HAR-EWMA60) -4.01, (HAR-EWMA94) -3.90  [negative = HAR better]
+[S h=5 sub_2020-11+] (GATE) n=1538 2020-11-02->2026-10-19  => PASS
+    HAR     R2_CT 0.415  R2_conv 0.385  R2_MZ 0.391  QLIKE 0.1922
+    EWMA60  R2_CT 0.218  R2_conv 0.178  R2_MZ 0.277  QLIKE 0.2375
+    EWMA94  R2_CT 0.280  R2_conv 0.243  R2_MZ 0.323  QLIKE 0.2190
+    DM t (QLIKE HAR-EWMA60) -3.49, (HAR-EWMA94) -2.95  [negative = HAR better]
+
+[S h=1 primary_all] (report only) n=3398 2013-08-01->2026-10-23
+    HAR     R2_CT 0.311  R2_conv 0.310  R2_MZ 0.313  QLIKE 2.4518
+    EWMA60  R2_CT 0.073  R2_conv 0.072  R2_MZ 0.206  QLIKE 0.4844
+    EWMA94  R2_CT 0.123  R2_conv 0.122  R2_MZ 0.233  QLIKE 0.4572
+    DM t (QLIKE HAR-EWMA60) 1.00, (HAR-EWMA94) 1.01  [negative = HAR better]
+[S h=1 sub_2020-11+] (report only) n=1542 2020-11-02->2026-10-23
+    HAR     R2_CT 0.293  R2_conv 0.284  R2_MZ 0.292  QLIKE 0.4047
+    EWMA60  R2_CT 0.006  R2_conv -0.007  R2_MZ 0.180  QLIKE 0.4420
+    EWMA94  R2_CT 0.077  R2_conv 0.065  R2_MZ 0.218  QLIKE 0.4167
+    DM t (QLIKE HAR-EWMA60) -2.24, (HAR-EWMA94) -0.94  [negative = HAR better]
+
+[S h=22 primary_all] (report only) n=3355 2013-09-02->2026-09-24
+    HAR     R2_CT 0.395  R2_conv 0.379  R2_MZ 0.379  QLIKE 0.2080
+    EWMA60  R2_CT 0.305  R2_conv 0.287  R2_MZ 0.372  QLIKE 0.2618
+    EWMA94  R2_CT 0.318  R2_conv 0.300  R2_MZ 0.398  QLIKE 0.2541
+    DM t (QLIKE HAR-EWMA60) -1.70, (HAR-EWMA94) -1.70  [negative = HAR better]
+[S h=22 sub_2020-11+] (report only) n=1521 2020-11-02->2026-09-24
+    HAR     R2_CT 0.358  R2_conv 0.297  R2_MZ 0.318  QLIKE 0.1456
+    EWMA60  R2_CT 0.216  R2_conv 0.143  R2_MZ 0.276  QLIKE 0.1844
+    EWMA94  R2_CT 0.232  R2_conv 0.160  R2_MZ 0.309  QLIKE 0.1763
+    DM t (QLIKE HAR-EWMA60) -1.85, (HAR-EWMA94) -1.92  [negative = HAR better]
+
+## Verdict (pre-registered rule, h=5)
+- L (Parkinson, 1996+): PASS (R2_CT 0.691; QLIKE 0.173 vs EWMA 0.222/0.197; DM t -6.1/-5.3). Sensitivity excl. 1999-01..2004-01: PASS (0.648), so not provisional.
+- S (hourly RV, 2013-08+): PASS (R2_CT 0.466; QLIKE 0.200 vs 0.248/0.225; DM t -4.0/-3.9). Sub-window 2020-11+: PASS (0.415), with the smallest margin.
+- GARCH(1,1): not run (`arch` not installed). This is an omission against the gate's "Vergleich" wording, not against its criterion.
+
+## Note found after scoring (no method change)
+S h=1 (report only): HAR mean QLIKE 2.45 is driven by one day. 2014-01-02 contributes 80% of the summed loss
+(forecast 1.1e-8 vs RV 7.3e-5). The preceding 2013-12-24/12-31 are short sessions with near-zero hourly RV,
+so the log-HAR features collapse. Excluding that day, the mean is 0.484, still above EWMA (0.484/0.457).
+h=5 and h=22 are not materially affected (the gate passes either way). For Phase 1 (weekly cadence,
+Parkinson in L) this is irrelevant. Any future hourly-RV use should floor or mask short sessions, which would
+need a new pre-registration.
