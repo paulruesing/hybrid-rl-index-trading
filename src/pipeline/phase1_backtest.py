@@ -165,11 +165,22 @@ def arm_targets(market: Market, rv: pd.Series, sigma_star: float, arms=("V", "T"
     return pd.DataFrame(out, index=idx)
 
 
-def weekly_rebalance_mask(index: pd.DatetimeIndex) -> np.ndarray:
-    """ True on the last trading day of each ISO week. """
+def weekly_rebalance_mask(index: pd.DatetimeIndex, weekday: int = 4) -> np.ndarray:
+    """
+    True on the last trading day with weekday <= `weekday` (0 = Mon .. 4 = Fri) in each ISO week, i.e. the
+    target weekday, or the previous trading day if it is a holiday. A week with no trading day <= `weekday`
+    has no decision. `weekday=4` is the frozen primary (A4.3); 0-3 are the R4 decision-day-shift extras.
+    """
     iso = index.isocalendar()
     key = iso["year"].astype(int).values * 100 + iso["week"].astype(int).values
-    return np.r_[key[1:] != key[:-1], True]
+    wd = index.weekday.values
+    mask = np.zeros(len(index), bool)
+    elig = wd <= weekday
+    for k in np.unique(key):
+        pos = np.flatnonzero((key == k) & elig)
+        if len(pos):
+            mask[pos[-1]] = True
+    return mask
 
 
 def p_ko_brownian(sigma_ann: float, bucket: int, days: int = 5) -> float:
@@ -199,7 +210,7 @@ class ArmResult:
 def simulate_arm(name: str, market: Market, raw_target: pd.Series, start, end=None, spread_pa: float = 0.025,
                  barrier: str = "lowhigh", trade_cost=lambda bucket: 0.0, sigma_for_pko: pd.Series = None,
                  initial_equity: float = 1.0, ako: bool = True, ruin_frac: float = 0.01,
-                 commission: float = 0.0) -> ArmResult:
+                 commission: float = 0.0, signal_lag_days: int = 0, decision_weekday: int = 4) -> ArmResult:
     """
     Daily simulation of one arm from `start` (cash until the first rebalance on/after start) to `end`.
 
@@ -222,6 +233,11 @@ def simulate_arm(name: str, market: Market, raw_target: pd.Series, start, end=No
         exceed 1× (D1).
     ako : bool
         Apply the A-KO step-down (A4.b). Primary: on for every arm.
+    signal_lag_days : int
+        Rows between the signal (target and A-KO σ̂) and the fill (A6, R4 conformity fix: 1 in every
+        real run). With 0, the target computed at row i is filled at row i's price.
+    decision_weekday : int
+        See `weekly_rebalance_mask`.
     ruin_frac : float
         Ruin = equity below this share of the start equity (#73: 1%). From then on the arm stops trading and
         holds its remaining equity in cash.
@@ -232,7 +248,12 @@ def simulate_arm(name: str, market: Market, raw_target: pd.Series, start, end=No
     idx = c.index
     sel = (idx >= pd.Timestamp(start)) & ((idx <= pd.Timestamp(end)) if end is not None else True)
     pos_idx = np.flatnonzero(sel)
-    reb = weekly_rebalance_mask(idx)
+    reb = weekly_rebalance_mask(idx, decision_weekday)
+    if signal_lag_days < 0:
+        raise ValueError("signal_lag_days must be >= 0")
+    raw_target = raw_target.shift(signal_lag_days)
+    if sigma_for_pko is not None:
+        sigma_for_pko = sigma_for_pko.shift(signal_lag_days)
     r_real = market.rate_realised_pct.values / 100.0
     cash, qty, base, direction = initial_equity, 0.0, 0.0, 0
     eq, lev, tb = [], [], []

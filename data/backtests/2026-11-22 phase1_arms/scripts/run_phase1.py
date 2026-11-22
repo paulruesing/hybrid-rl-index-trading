@@ -17,6 +17,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT))
 from src.pipeline import phase1_backtest as pb, rates, price_db, vol_forecast as vf  # noqa: E402
+from src.pipeline.preprocessing import build_asof_daily_series  # noqa: E402
 
 HERE = Path(__file__).resolve().parents[1]
 CFG = json.loads((HERE / "config.json").read_text())
@@ -25,7 +26,8 @@ CFG = json.loads((HERE / "config.json").read_text())
 EXPECTED = {"sigma_star_parkinson": 0.1409, "sigma_star_secondary_parkinson": 0.2114, "sigma_star_close_to_close": 0.184,
             "trend_lookbacks_td": [21, 63, 126, 252], "ruin_frac": 0.01, "barrier_primary": "lowhigh",
             "spread_pa_primary": 0.025, "commission_per_side": 0.001, "n_configs": 7,
-            "selectable": ["D5", "T", "V", "VT"]}
+            "selectable": ["D5", "T", "V", "VT"], "signal_lag_days": 1, "decision_weekday": 4}
+LAG = None  # set from config in main()
 
 
 def assert_config():
@@ -42,27 +44,41 @@ def premium(bucket: int) -> float:
     return CFG["entry_premium_by_bucket"][str(abs(bucket))]
 
 
-def load_market():
-    d = pd.read_csv(ROOT / CFG["daily_file"], parse_dates=["date"]).set_index("date").sort_index()
+def load_market(zero_cash: bool = False):
+    """
+    A6: the fill/KO grid is the as-of daily series (`build_asof_daily_series`): row t (session t) holds the
+    settled O/H/L/C of session t-1. Signals are lagged a further `signal_lag_days` rows in the simulation.
+    """
+    raw = pd.read_csv(ROOT / CFG["daily_file"], parse_dates=["date"]).set_index("date").sort_index()
+    cols = {}
+    for k in ("Open", "High", "Low", "Close"):
+        a = build_asof_daily_series(raw[k])
+        a.index = a.index.normalize()
+        cols[k] = a
+    d = pd.DataFrame(cols)
+    assert (d["Close"].values == raw["Close"].shift(1).dropna().values).all(), "as-of grid misaligned"
     idx = d.index
     eng = price_db.get_engine()
     src = {sid: rates.read_source(eng, sid) for sid in rates.SOURCES}
     ra = rates.cash_rate_asof(idx, src)["rate_pct"]
     rr = rates.cash_rate_realised(idx, src)["rate_pct"]
     assert ra.notna().all() and rr.notna().all(), "rate gaps on trading days"
-    m = pb.Market(d["Close"], d["Low"], d["High"], pd.Series(ra.values, idx), pd.Series(rr.values, idx))
+    rr_vals = np.zeros(len(idx)) if zero_cash else rr.values
+    m = pb.Market(d["Close"], d["Low"], d["High"], pd.Series(ra.values, idx), pd.Series(rr_vals, idx))
     return d, m
 
 
-def resolved(seg, run, arm, sigma_star, rv_name, har_log, barrier, spread, start, end):
+def resolved(seg, run, arm, sigma_star, rv_name, har_log, barrier, spread, start, end, weekday, lag):
     return {"segment": seg, "run": run, "arm": arm, "sigma_star": sigma_star, "rv": rv_name, "har_log": har_log,
             "barrier": barrier, "spread_pa": spread, "commission_per_side": CFG["commission_per_side"],
             "entry_premium_by_bucket": CFG["entry_premium_by_bucket"], "ako": True, "ruin_frac": CFG["ruin_frac"],
-            "lookbacks": list(pb.LOOKBACKS), "decision_day": CFG["decision_day"], "sim_start": str(start.date()),
+            "lookbacks": list(pb.LOOKBACKS), "decision_day": CFG["decision_day"], "decision_weekday": weekday,
+            "signal_lag_days": lag, "fill_price_definition": CFG["fill_price_definition"], "sim_start": str(start.date()),
             "sim_end": str(end.date())}
 
 
-def run_set(m, rv, sigma_star, har_log, seg, run, start, end, arms, barrier="lowhigh", spread=0.025, rv_name="parkinson"):
+def run_set(m, rv, sigma_star, har_log, seg, run, start, end, arms, barrier="lowhigh", spread=0.025, rv_name="parkinson",
+            weekday=4):
     tg = pb.arm_targets(m, rv, sigma_star, tuple(a for a in arms if a != "VT_sec"), har_log=har_log)
     if "VT_sec" in arms:
         tg["VT_sec"] = pb.arm_targets(m, rv, CFG["sigma_star_secondary_parkinson"], ("VT",), har_log=har_log)["VT"]
@@ -71,10 +87,13 @@ def run_set(m, rv, sigma_star, har_log, seg, run, start, end, arms, barrier="low
     for a in arms:
         out[a] = pb.simulate_arm(a, m, tg[a], start, end, spread_pa=spread, barrier=barrier,
                                  trade_cost=premium, sigma_for_pko=s_har, ako=True,
-                                 ruin_frac=CFG["ruin_frac"], commission=CFG["commission_per_side"])
+                                 ruin_frac=CFG["ruin_frac"], commission=CFG["commission_per_side"],
+                                 signal_lag_days=CFG["signal_lag_days"], decision_weekday=weekday)
         sig = CFG["sigma_star_secondary_parkinson"] if a == "VT_sec" else sigma_star
-        cfgs.append(resolved(seg, run, a, sig, rv_name, har_log, barrier, spread, start, end))
-    cash = pb.simulate_arm("CASH", m, pd.Series(0.0, m.close.index), start, end, ako=False)
+        cfgs.append(resolved(seg, run, a, sig, rv_name, har_log, barrier, spread, start, end, weekday,
+                             CFG["signal_lag_days"]))
+    cash = pb.simulate_arm("CASH", m, pd.Series(0.0, m.close.index), start, end, ako=False,
+                           signal_lag_days=CFG["signal_lag_days"], decision_weekday=weekday)
     return out, pb.monthly_returns(cash.equity), cfgs
 
 
@@ -118,6 +137,7 @@ def main():
     # resolved config: write, then assert every arm ran with the frozen primary settings
     (HERE / "resolved_config.json").write_text(json.dumps(resolved_all, indent=1))
     for c in resolved_all:
+        assert c["signal_lag_days"] == 1 and c["fill_price_definition"].startswith("asof_daily_close"), c
         if c["run"] == "primary":
             assert c["barrier"] == "lowhigh" and c["spread_pa"] == 0.025 and c["har_log"] is True and c["ako"]
             assert c["sigma_star"] == (0.2114 if c["arm"] == "VT_sec" else 0.1409)
@@ -132,6 +152,30 @@ def main():
                                       L["months"], S["months"], n_boot=nb)
     prov = pb.provisional_flags(gates["primary"], gates["c2c_estimator"])
     winner = pb.choose(gates["primary"], prov)
+
+    # ---- report-only extras (R4): 0% cash interest for T and D1; decision-weekday shift 0-4 at lag 1
+    extras = {}
+    d0, m0 = load_market(zero_cash=True)
+    ex_runs = {}
+    for seg in ("L", "S"):
+        st, en, mo = seg_bounds(m0.close.index, seg)
+        ex_runs[seg] = run_set(m0, vf.parkinson_rv(d0), CFG["sigma_star_parkinson"], True, seg, "extra_cash0", st, en, ("T", "D1"))
+        resolved_all += ex_runs[seg][2]
+    g0 = pb.evaluate_gates(ex_runs["L"][0], ex_runs["S"][0], ex_runs["L"][1], ex_runs["S"][1], L["months"], S["months"], n_boot=nb)
+    extras["cash0"] = {"gates": g0, "summary": {f"{seg}|{a}": pb.summary(r, ex_runs[seg][1], results[seg]["months"])
+                                              for seg in ("L", "S") for a, r in ex_runs[seg][0].items()}}
+    extras["weekday_shift"] = {}
+    for wd in CFG["report_only_extras"]["decision_weekday_shift"]:
+        rs = {}
+        for seg in ("L", "S"):
+            st, en, mo = seg_bounds(m.close.index, seg)
+            rs[seg] = run_set(m, rv_p, CFG["sigma_star_parkinson"], True, seg, f"extra_weekday{wd}", st, en,
+                              ("V", "T", "VT", "D1", "D5"), weekday=wd)
+            resolved_all += rs[seg][2]
+        gw = pb.evaluate_gates(rs["L"][0], rs["S"][0], rs["L"][1], rs["S"][1], L["months"], S["months"], n_boot=nb)
+        extras["weekday_shift"][wd] = {a: {"pass": g["pass"], "G1": g["G1"], "G2": g["G2"], "G4": g["G4"], "maxDD": g["maxDD"],
+                                           "CVaR_vs_D1": g["CVaR_vs_D1"], "CAGR_vs_D1": g["CAGR_vs_D1"]} for a, g in gw.items()}
+    (HERE / "resolved_config.json").write_text(json.dumps(resolved_all, indent=1))
 
     summ = {}
     for seg in ("L", "S"):
@@ -166,6 +210,7 @@ def main():
     hurdle = {seg: pb.noise_hurdle_sharpe_ann(len(results[seg]["months"]), CFG["n_configs"]) for seg in ("L", "S")}
 
     out = {"gates": gates, "provisional": prov, "winner": winner, "summary": summ, "diagnostics": diag, "A_cap": acap,
+           "report_only_extras": extras,
            "noise_hurdle_sharpe_ann": hurdle,
            "bounds": {seg: results[seg]["bounds"] for seg in ("L", "S")}}
     (HERE / "results.json").write_text(json.dumps(out, indent=1, default=str))
@@ -174,7 +219,7 @@ def main():
 
     def ci(x):
         return f"{x['point']:+.4f} [{x['lo']:+.4f}, {x['hi']:+.4f}]"
-    lines = ["# Phase-1 arm results (PHASE1_PLAN A1-A4; config.json; reviewer review pending, NOTHING CONCLUDED)", "",
+    lines = ["# Phase-1 arm results, A6 rerun (PHASE1_PLAN A1-A6; signal_lag_days=1, as-of fills; reviewer review pending, NOTHING CONCLUDED)", "",
              f"L bounds {results['L']['bounds']}, S bounds {results['S']['bounds']}; noise hurdle (ann. Sharpe, N=7): "
              f"L {hurdle['L']:.3f}, S {hurdle['S']:.3f}", ""]
     for rn in ("primary", "c2c_estimator"):
@@ -188,6 +233,15 @@ def main():
     lines += [f"provisional: {prov}", f"choice rule outcome (pending review): {winner}", "", "## Summaries"]
     for k, v in summ.items():
         lines.append(f"{k}: " + ", ".join(f"{kk} {vv:.4f}" if isinstance(vv, float) else f"{kk} {vv}" for kk, vv in v.items()))
+    lines += ["", "## REPORT-ONLY EXTRA: 0% cash interest (T, D1)"]
+    for a, g in extras["cash0"]["gates"].items():
+        lines.append(f"{a}: G1 {g['G1']} (maxDD {g['maxDD']:.3f} vs D1 {g['maxDD_D1']:.3f}; CVaR-D1 {ci(g['CVaR_vs_D1'])}) | G2 {g['G2']} "
+                     f"(CAGR-D1 {ci(g['CAGR_vs_D1'])}) | G4 {g['G4']} (S Sharpe-D1 {ci(g['S_Sharpe_vs_D1'])}) => pass {g['pass']}")
+    lines += ["", "## REPORT-ONLY EXTRA: decision weekday shift (0=Mon .. 4=Fri primary), lag 1"]
+    for wd, gg in extras["weekday_shift"].items():
+        for a, g in gg.items():
+            lines.append(f"wd{wd} {a}: pass {g['pass']} (G1 {g['G1']} maxDD {g['maxDD']:.3f}, CVaR-D1 {ci(g['CVaR_vs_D1'])}; "
+                         f"G2 {g['G2']} CAGR-D1 {ci(g['CAGR_vs_D1'])}; G4 {g['G4']})")
     lines += ["", "## Diagnostics (reported only)"] + [f"{k}: {v}" for k, v in diag.items()]
     lines += ["", "## A_cap contrast (#74, different cost model)"] + [f"{k}: {v}" for k, v in acap.items()]
     (HERE / "RESULTS.txt").write_text("\n".join(lines) + "\n")

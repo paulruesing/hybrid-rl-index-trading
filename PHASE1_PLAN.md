@@ -274,3 +274,25 @@ the two data flags in c1081cb. Data looked at for it: the ^SP500TR − ^GSPC log
    the N = 7 noise hurdle. No trading decision is made from it (§4).
 6. All later timing/lag amendments (A6+) apply to §4 unchanged.
 
+**Amendment 6: conformity fix (R4), 2026-11-22.** Source: trading-reviewer R4 **BLOCK** via trading-chief.
+The first run (1fc7ffc) did **not** implement A1.7 (features ≤ t−1, execution at t). Its harness decided at
+close k with features through close k (`sigma_har` shift(−1), `trend_vote`, `sigma_ewma` as of close k) and
+filled at that same close k: zero lag between information and fill. I had written that convention into A4.3
+as "the as-of convention", which was wrong: A3.3 put the fill at t's as-of close with features ≤ t−1. The
+reviewer's independent check: T fails G1 at lag 1 (maxDD −55.4%). **The 1fc7ffc results are void as a test
+of the plan** (kept in git history only).
+
+**The only changes:**
+1. **`signal_lag_days = 1`** is an explicit config field, recorded in every arm's resolved config and
+   asserted. The target and the A-KO σ̂ used at decision row t are those computed one row earlier.
+2. **Fills use `preprocessing.build_asof_daily_series`** (per A3.3) instead of the raw yfinance Close.
+   Applied to the settled daily O/H/L/C, each row t holds the settled values of session t−1. KO checks,
+   Parkinson RV and the trend vote all run on this grid. Rates stay indexed by the row date.
+
+Everything else (arms, σ\*, gates, bootstrap, choice rule, costs, sensitivities) is unchanged. All arms are
+re-run with the full bootstrap and the same gates, and the choice rule is applied literally (A1.2: no pass →
+D4_cap / status quo). **Report-only extras**, labelled as such and never gate-relevant: (a) T and D1 with
+0% cash interest (wikifolio cash earns none); (b) decision weekday shifted Mon..Fri (0–4) at lag 1.
+**Standing caveats (reviewer):** maxDD is a single-path statistic, dominated by 2–3 episodes, and fragile;
+G2 (non-inferiority) has weak power; and T at 1× is index/cash switching, not a knock-out strategy.
+

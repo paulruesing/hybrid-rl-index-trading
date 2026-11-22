@@ -1,32 +1,107 @@
 {
-  "plan": "PHASE1_PLAN.md incl. Amendments 1-4 (4e9f4ea)",
+  "plan": "PHASE1_PLAN.md incl. Amendments 1-6 (A6 = R4 conformity fix)",
   "daily_file": "data/daily_price_downloads_dax/2026-10-24 18_10_02 ^GDAXI daily price data 1987-12-30 to 2026-10-23.csv",
-  "segments": {"L": {"score_start": "1996-01", "score_end": "2026-09"},
-               "S": {"score_start": "2020-11", "score_end": "2026-09"}},
+  "segments": {
+    "L": {
+      "score_start": "1996-01",
+      "score_end": "2026-09"
+    },
+    "S": {
+      "score_start": "2020-11",
+      "score_end": "2026-09"
+    }
+  },
   "sigma_star_parkinson": 0.1409,
   "sigma_star_secondary_parkinson": 0.2114,
   "sigma_star_close_to_close": 0.184,
-  "har": {"horizon": 5, "log_primary": true, "log_c2c_sensitivity": false, "min_train": 250, "refit": "MS"},
+  "har": {
+    "horizon": 5,
+    "log_primary": true,
+    "log_c2c_sensitivity": false,
+    "min_train": 250,
+    "refit": "MS"
+  },
   "ewma_span_D5": 60,
-  "trend_lookbacks_td": [21, 63, 126, 252],
+  "trend_lookbacks_td": [
+    21,
+    63,
+    126,
+    252
+  ],
   "decision_day": "last trading day of ISO week",
   "rounding": "nearest, exact .5 down, |L|<=0.5 -> 0, cap 5",
-  "ako": {"active_all_arms": true, "holding_days": 5, "p_max": 0.05, "model": "zero-drift Brownian barrier, HAR sigma of the run's RV"},
+  "ako": {
+    "active_all_arms": true,
+    "holding_days": 5,
+    "p_max": 0.05,
+    "model": "zero-drift Brownian barrier, HAR sigma of the run's RV"
+  },
   "ko_selection": "one fresh certificate at the bucket leverage at the fill; whole equity",
   "roll_rule": "roll iff round-half-down(current leverage) != target bucket after A-KO, or direction differs, or knocked out",
   "ruin_frac": 0.01,
   "barrier_primary": "lowhigh",
   "spread_pa_primary": 0.025,
   "commission_per_side": 0.001,
-  "entry_premium_by_bucket": {"1": 0.000622, "2": 0.000622, "3": 0.000666, "4": 0.001698, "5": 0.001296},
-  "bootstrap": {"n_boot": 20000, "block_months": 6, "seed": 0},
+  "entry_premium_by_bucket": {
+    "1": 0.000622,
+    "2": 0.000622,
+    "3": 0.000666,
+    "4": 0.001698,
+    "5": 0.001296
+  },
+  "bootstrap": {
+    "n_boot": 20000,
+    "block_months": 6,
+    "seed": 0
+  },
   "n_configs": 7,
-  "selectable": ["D5", "T", "V", "VT"],
-  "contrast_only": ["TLS", "VT_sec", "A_cap"],
-  "sensitivities_reported": {"barrier_close": true, "spread_pa": [0.02, 0.04], "exclude_months": ["1999-01", "2004-01"]},
-  "acap_files": {"L": ["data/backtests/2026-10-25 exposure_cap/results_cap2/monthly_L_seed0_lowhigh_f0.025.csv",
-                        "data/backtests/2026-10-25 exposure_cap/results_cap2/monthly_L_seed1_lowhigh_f0.025.csv"],
-                 "S": ["data/backtests/2026-10-25 exposure_cap/results_cap2/monthly_S_seed0_lowhigh_f0.025.csv",
-                        "data/backtests/2026-10-25 exposure_cap/results_cap2/monthly_S_seed1_lowhigh_f0.025.csv"],
-                 "column": "A_prod_equal"}
+  "selectable": [
+    "D5",
+    "T",
+    "V",
+    "VT"
+  ],
+  "contrast_only": [
+    "TLS",
+    "VT_sec",
+    "A_cap"
+  ],
+  "sensitivities_reported": {
+    "barrier_close": true,
+    "spread_pa": [
+      0.02,
+      0.04
+    ],
+    "exclude_months": [
+      "1999-01",
+      "2004-01"
+    ]
+  },
+  "acap_files": {
+    "L": [
+      "data/backtests/2026-10-25 exposure_cap/results_cap2/monthly_L_seed0_lowhigh_f0.025.csv",
+      "data/backtests/2026-10-25 exposure_cap/results_cap2/monthly_L_seed1_lowhigh_f0.025.csv"
+    ],
+    "S": [
+      "data/backtests/2026-10-25 exposure_cap/results_cap2/monthly_S_seed0_lowhigh_f0.025.csv",
+      "data/backtests/2026-10-25 exposure_cap/results_cap2/monthly_S_seed1_lowhigh_f0.025.csv"
+    ],
+    "column": "A_prod_equal"
+  },
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "decision_weekday": 4,
+  "report_only_extras": {
+    "cash_zero_interest_arms": [
+      "T",
+      "D1"
+    ],
+    "decision_weekday_shift": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
+  }
 }

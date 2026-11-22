@@ -86,6 +86,26 @@ def test_roll_costs_both_sides():
     assert np.isclose(r.equity.iloc[-1], (1 - 0.003) * (1 - 0.001) * (1 - 0.003))
 
 
+def test_signal_lag_one_day():
+    idx = pd.bdate_range("2020-01-06", periods=10)      # Fridays at positions 4 and 9
+    m = _market(pd.Series(100.0, idx))
+    tgt = pd.Series(0.0, idx); tgt.iloc[4] = 3.0        # signal only on the first Friday's close
+    r0 = pb.simulate_arm("l0", m, tgt, idx[0], ako=False, signal_lag_days=0)
+    r1 = pb.simulate_arm("l1", m, tgt, idx[0], ako=False, signal_lag_days=1)
+    assert r0.target_bucket.iloc[4] == 3
+    assert r1.target_bucket.iloc[4] == 0                 # lag 1: the Friday decision sees Thursday's target
+    tgt2 = pd.Series(0.0, idx); tgt2.iloc[3] = 3.0      # Thursday's signal is what lag 1 fills on Friday
+    r2 = pb.simulate_arm("l2", m, tgt2, idx[0], ako=False, signal_lag_days=1)
+    assert r2.target_bucket.iloc[4] == 3
+
+
+def test_decision_weekday_shift():
+    idx = pd.bdate_range("2020-01-06", periods=10).drop(pd.Timestamp("2020-01-15"))   # a Wednesday holiday
+    m2 = pb.weekly_rebalance_mask(idx, 2)
+    assert list(idx[m2]) == [pd.Timestamp("2020-01-08"), pd.Timestamp("2020-01-14")]   # holiday -> previous day
+    assert list(idx[pb.weekly_rebalance_mask(idx, 4)]) == [pd.Timestamp("2020-01-10"), pd.Timestamp("2020-01-17")]
+
+
 def test_ko_on_intraweek_low_not_on_close():
     idx = pd.bdate_range("2020-01-06", periods=10)       # Mon .. Fri next week
     c = pd.Series(100.0, idx)
