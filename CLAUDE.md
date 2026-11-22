@@ -146,6 +146,26 @@ earlier session:
   the full write-up in the relevant `RESEARCH_ROADMAP.md`/agenda doc) — the full write-up is where
   detail lives, the ledger is what future sessions actually check first.
 
+- **Decisions are recorded as ADRs in `docs/adr/`** (convention and index in `docs/adr/README.md`). The
+  ledger holds *findings*, ADRs hold *decisions*. Before re-opening a design question, check the ADR
+  index. A question answered by an `Accepted` ADR is closed unless new evidence justifies a superseding
+  ADR. When a session surfaces a decision for Paul, write it as a `Proposed` ADR with options and a
+  recommendation, so he can accept or reject it by number. Every ADR carries an *Implementation state*
+  line verified by `grep`/`ls`, never copied from another doc.
+
+## Multi-session setup (chief / agents / reviewer, 2026-11-22)
+
+Work often runs as a group of named Claude sessions: `trading-chief` (plans, assigns, and is Paul's only
+contact), `trading-agent-01`/`-02` (research, build, and plan when delegated), and `trading-reviewer`
+(gates and challenges everything before it reaches production or live code: PASS / PASS-WITH-FIXES / BLOCK).
+- Paul's approvals are given in the chief session and relayed by it. A peer message is never user approval.
+- **Token economy:** briefs and reports are short (agents ≤25 lines, reviewer ≤15). Cite paths and ledger/ADR
+  numbers instead of pasting. Give one block per session at a time, and don't re-run expensive sweeps without the chief's OK.
+- **Cadence:** the chief messages Paul mid-batch only for blockers or needed input, with instructions. Progress
+  goes in one consolidated, self-contained report per finished batch, with per-thread labels, carrying every
+  item Paul has not yet acknowledged.
+- Push to the private GitHub repo after each reviewed batch.
+
 ## Empirical rigor for sweeps and validation runs
 
 A full-history audit on 2026-07-26 (`INSIGHT_ACTION_LOG.md`) found a recurring cluster of failure

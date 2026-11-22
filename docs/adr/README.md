@@ -71,7 +71,7 @@ Ledger rows (#NN) and doc sections this rests on.
 | [0014](0014-exposure-cap-in-production.md) | Per-direction exposure cap 2.0 in production | Accepted (cap 2.0) | in code (opt-in, off) |
 | [0015](0015-move-repo-out-of-icloud.md) | Move the repo out of iCloud Drive | **Proposed** | not implemented |
 
-## CLAUDE.md pointer (to be added by Paul or trading-chief)
+## CLAUDE.md pointer (applied by trading-chief 2026-11-22)
 
 The session that created this directory did not edit `CLAUDE.md`, because the request came from a peer
 session. Proposed paragraph for the end of the "Research & decision documentation discipline" section:
