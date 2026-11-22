@@ -245,3 +245,32 @@ toy-tested only) had to make. Data looked at since A3: none.
      assumed). It is not comparable on level, only on shape.
    - Noise hurdle N = 7 (A3.3).
 
+**Amendment 5 (2026-11-22, §4 multi-market diagnostic; before any §4 run).** Source: trading-chief's ruling on
+the two data flags in c1081cb. Data looked at for it: the ^SP500TR − ^GSPC log spread only (no strategy run).
+
+1. **Price vs total return.** All five §4 indices are price indices, while ^GDAXI is total-return. Price-only
+   biases the comparison **in favour of T**: B&H misses the whole dividend, T misses it only while in cash.
+   T vs B&H is therefore reported twice: (i) price-only; (ii) both legs on a synthetic TR series,
+   close × exp(y·t), applied to O/H/L/C alike, so the trend vote also sees dividends. **A T advantage that
+   disappears under (ii) counts as none.** Dividend yields y (constant):
+   - ^GSPC: **1.81% p.a.**, the measured ^SP500TR − ^GSPC annualised log spread 1996-01 → 2026-09
+     (1.44% for 2020-11 → 2026-09). This is also the empirical check on the size of the bias: T is also run
+     on ^SP500TR itself and compared with (ii) for ^GSPC.
+   - ^NDX 0.9%, ^STOXX50E 3.3%, ^N225 1.7%, ^FTSE 3.6%. **Source: approximate long-run averages from the
+     author's recollection of published index factsheets, NOT verified.** Every §4 statement must hold at
+     y ± 1 pp. Buying TR data is flagged to Paul only if §4 looks promising.
+2. **^STOXX50E** (Yahoo from 2007-03-30) is **S-window only**. It is reported but never pooled into L-type
+   statements.
+3. **σ̂ for VT:** Parkinson HAR (the DAX L estimator class) on every index, since real H/L covers each
+   index's training start (GSPC 1962, NDX 1985, FTSE 1984, N225 1988-04, STOXX50E 2007 for S). ^SP500TR has
+   H/L only from 2009, so its runs use ^GSPC's Parkinson RV. σ\* is unchanged (14.09%) per §4's "unchanged".
+   The per-index Parkinson/close-to-close ratio is not re-fitted (a known limitation).
+4. **Cash rates:** the excess-return vote and the flat leg use the **local** short rate (OECD 3-month interbank
+   via FRED: US, JP, GB; EUR rates as for the DAX), with the same as-of / realised split (A3.5). Not yet
+   fetched. P&L is in local currency (no FX, no quanto cost), which is a stated limitation.
+5. **Equal-risk portfolio** (§4's statistic): monthly T (and VT) returns per index, weighted by the inverse
+   trailing-36-month volatility of each index's arm returns known at the end of the previous month,
+   rebalanced monthly. In L: DAX + GSPC/NDX/N225/FTSE; in S: also STOXX50E. Reported vs DAX-only against
+   the N = 7 noise hurdle. No trading decision is made from it (§4).
+6. All later timing/lag amendments (A6+) apply to §4 unchanged.
+
