@@ -209,3 +209,39 @@ hourly calculations (A1); the ^GDAXI H/L audit 1993–2003 and the Parkinson/hou
    this run (HAR passed before this rule was written). V/VT/TLS would use EWMA (span 60) of the same RV
    series as σ̂, with everything else unchanged, and the arm would be renamed V_EWMA etc.
 
+**Amendment 4 (2026-11-22, no data; before any arm run).** Source: trading-reviewer R3b PASS-WITH-FIXES via
+trading-chief, plus freezes of choices that the harness (`src/pipeline/phase1_backtest.py`, dfab58b/37c60c9,
+toy-tested only) had to make. Data looked at since A3: none.
+
+1. **(a) Estimator sensitivity HAR runs in levels** (`har_forecast(..., log=False)`) on close-to-close RV,
+   with σ\* = 18.4%. Non-positive level forecasts carry the last valid σ̂ forward (A3.4).
+2. **(b) The A-KO rule is active in every arm** (Paul: leverage weighted against knock-outs). At each
+   decision, if the target bucket b has P(KO within 5 trading days | σ̂) ≥ 5% (zero-drift Brownian barrier;
+   σ̂ = the run's HAR forecast of the same RV series), step down to the next lower |b| that satisfies it,
+   down to 0 if none does. The direction is kept. The number of binding decisions is logged per arm. D1 (1×,
+   no barrier) can never bind.
+3. **(c) Frozen mechanics** (recorded per arm in each run's `resolved_config.json`, asserted at run start):
+   - trend lookbacks **21/63/126/252 trading days**;
+   - decision day = **last trading day of each ISO week** (Friday, or the previous trading day if Friday
+     is a holiday). Decision and fill at that close, KO checks from the next day (the as-of convention, #65);
+   - bucket rounding: nearest integer with **exact .5 rounding down**, |L\*| ≤ 0.5 → 0, cap 5;
+   - **KO selection:** one fresh certificate at exactly the bucket leverage at the fill
+     (long B = S(1 − 1/b), short B = S(1 + 1/b)), with the whole equity invested;
+   - **roll rule:** roll iff round-half-down(current leverage) ≠ target bucket after A-KO, or the direction
+     differs, or the position was knocked out;
+   - **ruin** = equity < 1% of start (#73). The arm liquidates and holds cash for the rest of the run.
+4. **Further freezes the harness needed:**
+   - **Segments:** L scored 1996-01 → **2026-09**, S scored **2020-11 → 2026-09** (the data end 2026-10-23,
+     so 2026-09 is the last full month). Both run on the same daily harness with Parkinson RV (weekly
+     rules need no hourly env). Each segment is its own run, in cash until its first decision.
+   - **Costs:** commission **0.1% of traded value on each side** of a roll (the #73/#74 env
+     `commission_rate`), plus an entry issuer premium = the #29 median by bucket: 1×–2× 0.062%, 3× 0.067%,
+     4× 0.170%, 5× 0.130% (`premium_curve.csv`, by (b−1, b]). Financing = realised rate + 2.5%.
+   - **Bootstrap:** 20,000 resamples, circular 6-month blocks, seed 0.
+   - **Reported-only sensitivities:** `close` barrier; spread 2.0% / 4.0%; the 1999-01 → 2004-01 month
+     exclusion. **Gate-relevant sensitivity:** the A4.1 close-to-close estimator (A3.2, provisional rule).
+   - **A_cap contrast:** #74 `results_cap2/monthly_{L,S}_seed{0,1}_lowhigh_f0.025.csv`, column
+     `A_prod_equal`, reported only. Its cost model differs (constant 2.5% base drift, no cash interest
+     assumed). It is not comparable on level, only on shape.
+   - Noise hurdle N = 7 (A3.3).
+
