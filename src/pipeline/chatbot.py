@@ -16,6 +16,7 @@ from collections import deque
 from threading import Timer, Lock
 from datetime import datetime
 import logging
+from src.utils.redaction import register_secret, redact_secrets
 
 from src.utils.chatbot_app import create_app
 
@@ -340,6 +341,7 @@ class TelegramChatbot:
     def __init__(self, chatbot_env_path: Union[str, Path], verbose: bool = False):
         if not load_dotenv(chatbot_env_path): raise ValueError("Failed to load .env file")
         self._bot_token = os.getenv("TELEGRAM_BOT_TOKEN")
+        register_secret(self._bot_token)  # never let the token reach a log (requests puts it in exception URLs)
         self._chat_id = os.getenv("TELEGRAM_CHAT_ID")
         if not self._bot_token or not self._chat_id:
             raise ValueError("Missing required environment variables: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID")
@@ -435,7 +437,7 @@ class TelegramChatbot:
         try:
             response = requests.post(url, data=data, files=files, timeout=10)
         except requests.RequestException as e:
-            if self.verbose: print(f"Telegram request failed: {e}")
+            if self.verbose: print(f"Telegram request failed: {redact_secrets(e)}")
             return False
 
         if self.verbose:

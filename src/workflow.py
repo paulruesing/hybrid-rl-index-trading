@@ -32,6 +32,11 @@ from ctypes import c_char
 import multiprocessing
 import threading
 from selenium.common.exceptions import WebDriverException
+from src.utils.redaction import install_stream_redaction
+# Before anything can print: launchd sends stdout/stderr straight into ~/Library/Logs, and requests
+# exceptions carry the Telegram bot token in their URL (12 plaintext copies in workflow.log, 2026-11-22).
+# Runs in every spawned child too, since spawn re-imports this module.
+install_stream_redaction()
 
 
 ###################### VARIABLES ######################
