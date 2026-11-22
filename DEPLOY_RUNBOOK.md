@@ -41,8 +41,8 @@ Order: **dry-run exit 0 -> real run -> `ls` new checkpoints for c1, c2, d1, d2, 
 1. `python scripts/fine_tune_predictors.py --dry-run` (cwd = repo root, `PYTHONPATH=$(pwd)`). Reads file names only.
    Exit 0 = every preset has a source checkpoint; exit 1 = some preset has none (do not run for real until fixed).
 2. Pick the window. Fine-tuning is **unseeded and uses data up to "now"**: running it again never reproduces the
-   same checkpoints, so a bad run cannot be recreated, only redone. It is a long job (200 epochs per preset) and
-   competes for CPU/RAM and for the same checkpoint directory. Therefore:
+   same checkpoints, so a bad run cannot be recreated, only redone. The last successful scheduled run (2026-08-24) took about 6 minutes,
+   on the data of that day; budget more, and note it competes for CPU/RAM and for the same checkpoint directory. Therefore:
    - Run **after 17:45 on a weekday, or on a weekend**.
    - **Never between 16:00 and 17:15** (pre-trade chain + `predict_and_trade` + its data fetches).
    - **Not Monday 18:30 to midnight** (the scheduled `fine_tune_predictors` runs then).
@@ -83,3 +83,77 @@ skipped (step 2; a restart with stale models is allowed but tagged `STALE MODELS
 The Mac must be awake around 16:00-17:30 on weekdays and Monday 18:30, or checkpoints age out again and the
 afternoon chain is skipped. Catch-up (`CATCH_UP_WINDOWS` in workflow.py: predict_and_trade up to 90 minutes, tagged
 `LATE, after close` from 17:30) softens a missed slot but does not replace a wake schedule (`pmset repeat wake`).
+
+## 5. 2026-11-22 deploy: exact command list
+
+Prerequisites (do not start without all three): trading-reviewer PASS on `fix/scheduler-robustness`, Paul's approval relayed
+by trading-chief, and a time window per step 2 (a Sunday is fine; on a weekday only after 17:45, never Mon 18:30-24:00).
+
+**Why the old process must be stopped first.** PID 25383 (started 2026-10-24 19:00:38, last exit -15) runs the code it loaded
+then: no catch-up, no stale tags, no exposure cap (the live checkout has no `SlotRunLedger`/`message_tags`). Merging under it
+could mix versions through lazy imports, and it is still polling: the Mac is currently kept awake by `caffeinate`, so on
+Monday it would fire its own `fine_tune_predictors` at 18:30 (last real run 2026-08-24; the 10-12 and 10-19 runs died with
+`OSError(11)`), and `ensure_leverage_coverage`/`update_portfolio`/`predict_and_trade` at 16:05/16:15/16:59 with the old code.
+So: stop it, then merge, then everything else, then start.
+
+```zsh
+REPO="$HOME/Library/Mobile Documents/com~apple~CloudDocs/PR iCloud/Work/Personal/Programming/Github Repos/hybrid-rl-index-trading"
+PY="$HOME/miniconda3/envs/rl_env/bin/python"
+LOG="$HOME/Library/Logs/hybrid_rl_trading"
+cd "$REPO"
+
+# 0. Pre-flight (read-only). Expect: branch main, nothing tracked modified, one workflow job, dataless 0.
+git branch --show-current
+git status --short | grep -v '^??'
+launchctl list | grep hybridrl
+find . -flags +dataless | wc -l
+git merge-tree --write-tree --name-only main fix/scheduler-robustness | head -3   # one tree id and no CONFLICT lines = clean (checked 2026-11-22)
+pgrep -fl fine_tune_predictors                                                    # expect nothing
+
+# 1. Stop the old process (the dashboard job stays loaded). Expect: second command prints nothing.
+launchctl bootout gui/$(id -u)/com.paulrusing.hybridrl.workflow
+launchctl list | grep hybridrl.workflow
+
+# 2. Merge (local only; pushing is a separate step after the deploy checks).
+git merge --no-ff fix/scheduler-robustness -m "Merge fix/scheduler-robustness: scheduler robustness, stale tags, cap 2, startup guard (#75)"
+for t in tests/test_*.py; do PYTHONPATH="$REPO" "$PY" "$t" 2>&1 | grep -E 'FAIL|passed'; done   # no FAIL lines
+
+# 3. Scrub the 12 old token lines (job is stopped, so nothing writes to the file). Expect: 0.
+"$PY" -c "import re,sys; p=sys.argv[1]; t=open(p,errors='replace').read(); open(p,'w').write(re.sub(r'(?<!\d)(\d{8,10}):[A-Za-z0-9_-]{30,}', r'\1:<REDACTED>', t))" "$LOG/workflow.log"
+grep -cE 'bot[0-9]{8,10}:[A-Za-z0-9_-]{30,}' "$LOG/workflow.log"
+# (optional, only if the log ever left this Mac: rotate the token via @BotFather and update input/chatbot.env first)
+
+# 4. Fine-tune. Dry-run first: must exit 0 and list c1..d3 (+ b1, b2) with a source checkpoint.
+PYTHONPATH="$REPO" "$PY" scripts/fine_tune_predictors.py --dry-run; echo "exit $?"
+PYTHONPATH="$REPO" "$PY" scripts/fine_tune_predictors.py --presets c1 c2 d1 d2 d3 > "$LOG/fine_tune_2026-11-22.log" 2>&1; echo "exit $?"
+#    exit 0 and "5/5 presets wrote a checkpoint" in the log. On exit 1: do NOT start the job; read the log.
+#    (The scheduled run fine-tunes b1/b2 too; the live presets are c1 c2 d1 d2 d3, so this is enough to remove STALE MODELS.)
+
+# 5. Verify the new checkpoints with your own eyes: five files dated today, one per live preset.
+ls -t data/saved_models/**/*.pt | head -8
+find . -flags +dataless | wc -l          # still 0
+
+# 6. Smoke the merged tree (about 4 minutes; fake credentials, nothing sent): must end "SMOKE: 20/20 checks passed".
+PYTHONPATH="$REPO" "$PY" scripts/smoke_workflow.py --live-root "$REPO" | tail -3
+
+# 7. Start. Loads the merged code and the fresh checkpoints.
+launchctl bootstrap gui/$(id -u) "$HOME/Library/LaunchAgents/com.paulrusing.hybridrl.workflow.plist"
+sleep 90
+launchctl list | grep hybridrl                       # workflow row: a PID and exit status 0
+```
+
+Post-restart checks (within ~10 minutes, then again at the first weekday slots):
+1. Telegram: first message is `Workflow started. Cap 2 active, trims possible ...`. With step 4 done there is **no**
+   `[STALE MODELS ...]` prefix; with `[STALE DATA (last bar ...)]` appearing only after a `predict_and_trade` run on an old feed.
+2. `tail -30 "$LOG/workflow.err.log"`: no `Traceback`, no `STARTUP BLOCKED`, no `Scheduler warning`.
+3. `ls -l data/scheduler/slot_ledger.json` exists; `pgrep -fl workflow.py` shows exactly one parent plus its two children.
+4. First weekday: Telegram shows the 16:05, 16:15 and 16:59 steps; the 16:59 message contains `[DEVELOPMENT]`;
+   `data/prediction_tracking/trade_log.csv` and `live_predictions.csv` have fresh mtimes; `data/portfolios/` has a new
+   `Scraped Certificate Set` file; no message ends in `raised`.
+5. Prices must move again: `psql hybrid_rl_trading -Atc "select resolution, max(timestamp) from interpolated_prices group by 1"`
+   should advance past 2026-10-23. If not, the feed is still frozen (#62/#66): messages will say `STALE DATA` and the cause is
+   the data source, not this deploy.
+
+Rollback (any failed step after 2): `launchctl bootout gui/$(id -u)/com.paulrusing.hybridrl.workflow`;
+`git revert -m 1 <merge commit>`; `launchctl bootstrap ...` as in step 7. The old code works with the new checkpoints.
+After the checks pass, trading-chief decides when to push (CLAUDE.md: push after each reviewed batch).
