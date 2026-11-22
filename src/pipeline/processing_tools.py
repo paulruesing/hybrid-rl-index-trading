@@ -644,3 +644,18 @@ def pretrade_deadline(now: datetime = None, minutes: float = 35.0, hard_cap: tup
 def is_late_run(now: datetime, close: tuple = (17, 30)) -> bool:
     """ True at/after the XETRA close: a caught-up predict_and_trade from then on is tagged "LATE, after close". """
     return (now.hour, now.minute) >= close
+
+
+def data_staleness_tag(last_bar, now: datetime = None, max_trading_days: int = 1) -> str:
+    """
+    "STALE DATA (last bar YYYY-MM-DD)" if the newest price bar is more than `max_trading_days` weekdays older than
+    `now`, else "". At predict time (16:59) a healthy feed has today's bar (0 weekdays; Monday after a Friday bar is
+    1). Exchange holidays are NOT modelled, so the first run after a holiday can show a false tag; that errs
+    towards warning. Chief/reviewer R2c, 2026-11-22: predictions on a frozen feed (#62) must say so.
+    """
+    import numpy as np
+    now = now or datetime.now()
+    last = last_bar.date() if hasattr(last_bar, "date") else last_bar
+    if int(np.busday_count(last, now.date())) > max_trading_days:
+        return f"STALE DATA (last bar {last.isoformat()})"
+    return ""

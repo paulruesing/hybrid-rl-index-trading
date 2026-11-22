@@ -20,15 +20,16 @@ Behaviour after the R2 change (ADR-0012, "no pause"):
   when the 60-day window is empty, so they keep working after 2026-12-10.
 - Stale is not fixed by restarting: only a fine-tune refreshes models. Predictions are still made, flagged.
 
-## 1. FIRST (Paul): rotate the Telegram bot token
+## 1. The Telegram token in the old log: scrub (required), rotate (optional)
 
 The bot token sits in `~/Library/Logs/hybrid_rl_trading/workflow.log` in plaintext: 12 lines, `NameResolutionError`
-retries between 2026-11-12 and 11-17 (new log output is redacted since commit 0451037; old lines are not). The
-old token must be revoked before anything else, because the log (and any copy of it) is where it can leak from.
-1. In Telegram, @BotFather: `/revoke`, choose the bot, copy the new token.
-2. Put it into `input/chatbot.env` as `TELEGRAM_BOT_TOKEN=<new token>`. Nothing reads it until the process restarts
-   (step 3), so notifications keep failing or succeeding on the old token until then; that is expected.
-3. Only then continue; do not scrub the log first (a scrubbed log with a live token proves nothing).
+retries between 2026-11-12 and 11-17. New log output is redacted since commit 0451037; the old lines are not.
+`~/Library/Logs` is outside iCloud Drive and outside git, so the exposure is **local to this Mac**.
+- **Required:** scrub those 12 lines (step 3.3, done while the job is stopped). Redaction already keeps new output clean.
+- **Optional:** rotate the token (@BotFather `/revoke`, then put the new one in `input/chatbot.env` as
+  `TELEGRAM_BOT_TOKEN`; the process picks it up at the next start) **only if that log has ever left the machine**
+  (shared, attached to a bug report, backed up somewhere off-device). If you rotate, do it before step 3 so the
+  restart loads the new token.
 
 ## 2. Refresh the models (before the restart in step 3)
 
@@ -55,18 +56,18 @@ Order: **dry-run exit 0 -> real run -> `ls` new checkpoints for c1, c2, d1, d2, 
 
 ## 3. Stop, scrub the log, start (the restart)
 
-Needs Paul's approval relayed by trading-chief, the token rotated (step 1), and the model refresh done or consciously
+Needs Paul's approval relayed by trading-chief, the optional token rotation (step 1) done if wanted, and the model refresh done or consciously
 skipped (step 2; a restart with stale models is allowed but tagged `STALE MODELS`).
 
 1. `launchctl list | grep hybridrl`: exactly one workflow job. Never also start `workflow.py` by hand.
 2. Stop it (this also closes the log so nothing writes to it while scrubbing):
    `launchctl bootout gui/$(id -u)/com.paulrusing.hybridrl.workflow`
    then confirm `launchctl list | grep hybridrl.workflow` prints nothing (the dashboard job stays loaded).
-3. Scrub the 12 old lines in place (the old token is revoked, so this is hygiene):
+3. Scrub the 12 old lines in place (required; nothing writes to the file while the job is stopped):
    `python3 -c "import re,sys; p=sys.argv[1]; t=open(p,errors='replace').read(); open(p,'w').write(re.sub(r'(?<!\d)(\d{8,10}):[A-Za-z0-9_-]{30,}', r'\1:<REDACTED>', t))" ~/Library/Logs/hybrid_rl_trading/workflow.log`
    Verify: `grep -cE 'bot[0-9]{8,10}:[A-Za-z0-9_-]{30,}' ~/Library/Logs/hybrid_rl_trading/workflow.log` prints 0.
 4. `find . -flags +dataless | wc -l` must be 0 (iCloud eviction is what crash-looped the job in #62).
-5. Start it (loads the new token and the new code):
+5. Start it (loads the new code, and the new token if you rotated):
    `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.paulrusing.hybridrl.workflow.plist`
    If it reports "already loaded" or an I/O error, `launchctl print gui/$(id -u)/com.paulrusing.hybridrl.workflow` shows
    why; do not retry in a loop.

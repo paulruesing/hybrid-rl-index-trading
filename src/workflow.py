@@ -13,7 +13,7 @@ from src.utils.function_decorators import retry_decorator, timed_callback_decora
 import src.pipeline.web_interaction as webinteraction
 import src.utils.file_management as filemgmt
 from src.utils.chatbot_app import create_app
-from src.pipeline.processing_tools import RobustEventManager, FortifiedSharedMemory, check_schedule, verify_schedule, check_request_mapping, check_schedule_diary, SlotRunLedger, check_schedule_with_catchup, missing_predictor_presets, hold_until_predictors_available, load_live_predictor_manager, preset_checkpoint_ages, staleness_tag, pretrade_deadline, is_late_run
+from src.pipeline.processing_tools import RobustEventManager, FortifiedSharedMemory, check_schedule, verify_schedule, check_request_mapping, check_schedule_diary, SlotRunLedger, check_schedule_with_catchup, missing_predictor_presets, hold_until_predictors_available, load_live_predictor_manager, preset_checkpoint_ages, staleness_tag, data_staleness_tag, pretrade_deadline, is_late_run
 
 from datetime import datetime
 import time
@@ -1139,6 +1139,9 @@ def predict_and_trade(add_missing_isins: bool = False):
     data_manager.update(force_include_scraped=True)
     log_intraday_download_result(data_manager)  # Phase 3.1 (agenda §6.3)
     env.price_series = data_manager.env_interp_prices
+    # Every message of this run says so if the price feed is frozen (#62: 7 weeks unnoticed; smoke run 2026-11-22:
+    # a recommendation was built on 4-week-old bars with only the model-age tag).
+    chatter.message_tags['data'] = data_staleness_tag(env.price_series.index[-1], datetime.now())
     env.volume_series = data_manager.env_interp_volume  # was never refreshed after startup (found 2026-10-24)
     env.native_series = native_env_series()
     portfolio.update_all_price_series(data_manager.non_etf_env_interp_prices)

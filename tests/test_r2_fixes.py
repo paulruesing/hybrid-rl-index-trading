@@ -207,6 +207,28 @@ def test_predict_window_is_at_most_90_minutes_and_late_means_after_1730():
     assert not pt.is_late_run(datetime(2026, 11, 23, 17, 29)) and pt.is_late_run(datetime(2026, 11, 23, 17, 30))
 
 
+# ------------------------------------------------------------------ data staleness tag (R2c)
+def test_data_staleness_tag_thresholds():
+    tag = pt.data_staleness_tag
+    tue = datetime(2026, 11, 24, 16, 59)
+    assert tag(datetime(2026, 11, 24, 16, 0), tue) == ""                       # today's bar
+    assert tag(datetime(2026, 11, 23, 17, 0), tue) == ""                       # 1 trading day old: tolerated
+    assert tag(datetime(2026, 11, 20, 17, 0), datetime(2026, 11, 23, 16, 59)) == ""   # Friday bar, Monday run
+    assert tag(datetime(2026, 11, 20, 17, 0), tue) == "STALE DATA (last bar 2026-11-20)"
+    assert tag(datetime(2026, 10, 23, 17, 0), datetime(2026, 11, 22, 13, 0)) == "STALE DATA (last bar 2026-10-23)"
+    assert tag(__import__("pandas").Timestamp("2026-10-23 17:00"), tue).startswith("STALE DATA")   # pandas input
+
+
+def test_predict_and_trade_sets_data_tag_after_update_before_first_message():
+    src = (REPO / "src" / "workflow.py").read_text()
+    body = src[src.index("def predict_and_trade("):]
+    body = body[:body.index("\n@", 10)] if "\n@" in body[10:] else body
+    i_update = body.index("data_manager.update(")
+    i_tag = body.index("chatter.message_tags['data'] = data_staleness_tag(env.price_series.index[-1]")
+    i_first_msg = body.index("chatter(")
+    assert i_update < i_tag < i_first_msg
+
+
 # ------------------------------------------------------------------ 7. rejected ISINs: 2 hits, 30 days
 def test_rejected_store_two_hits_thirty_day_expiry():
     d0 = datetime(2026, 11, 1)

@@ -220,6 +220,11 @@ def step_c(wf, rec, root: Path) -> None:
     check("c1 predict_and_trade returned without exception", err is None, (err or "")[-400:].replace("\n", " "))
     msgs = rec.texts(start)
     check("c2 '[DEVELOPMENT]' in the messages", any("[DEVELOPMENT]" in m for m in msgs), f"{len(msgs)} messages")
+    last_bar = str(wf.data_manager.env_interp_prices.index[-1].date())
+    stale_expected = (datetime.now().date() - datetime.fromisoformat(last_bar).date()).days > 3
+    has_tag = any(f"[STALE DATA (last bar {last_bar})]" in m for m in msgs)
+    check("c2b STALE DATA tag present iff the newest bar is stale", has_tag == stale_expected,
+          f"last_bar={last_bar} tag_present={has_tag}")
     check("c3 no 'raised'/'failed' message from the workflow", not [m for m in msgs if "raised" in m or "failed" in m.lower()],
           "; ".join(m[:90] for m in msgs if "raised" in m or "failed" in m.lower())[:300])
     for m in msgs:
