@@ -1,6 +1,9 @@
+import json
 import multiprocessing
+import os
 from ctypes import c_char
 from datetime import datetime, timedelta
+from pathlib import Path
 from src.utils.file_management import TxtConfig
 
 class RobustEventManager:
@@ -68,7 +71,7 @@ class FortifiedSharedMemory:
             self.shared_output_str.value = b"\x00" * str_len
 
 
-def check_schedule(function_schedule: dict[callable, list[int]], was_executed: list[bool]) -> (bool, callable, list[bool]):
+def check_schedule(function_schedule: dict[callable, list[int]], was_executed: list[bool], now: datetime = None) -> (bool, callable, list[bool]):
     """
     Check which scheduled function should be executed based on the current time.
 
@@ -104,7 +107,7 @@ def check_schedule(function_schedule: dict[callable, list[int]], was_executed: l
     - The execution flags in `was_executed` are updated to reflect new executions and reset based on time transitions.
     - Please call this function in a loop while reusing its returns as new arguments.
     """
-    now = datetime.now()
+    now = now or datetime.now()  # injectable for tests (FINDINGS_LEDGER.md #75)
     func_to_be_executed = None
 
     def _unit_matches(scheduled, current) -> bool:
@@ -149,6 +152,132 @@ def check_schedule(function_schedule: dict[callable, list[int]], was_executed: l
 
     # return all working memory and func to be executed:
     return (func_to_be_executed is not None), func_to_be_executed, was_executed
+
+
+class SlotRunLedger:
+    """
+    Persisted record of the last scheduled slot each function was DISPATCHED for. It makes
+    `check_schedule_with_catchup` idempotent per slot across polls, process restarts and catch-ups
+    (FINDINGS_LEDGER.md #75).
+
+    A JSON file ``{function_name: "YYYY-MM-DD HH:MM"}`` (the slot's datetime), written atomically
+    (tmp + os.replace) BEFORE the function runs. A crash mid-run therefore never re-runs the slot.
+    "Never double-send" wins over "always deliver".
+
+    If the file does not exist yet (first start after deploy), every slot that has already passed
+    today is marked as dispatched, so the deploy itself never triggers a catch-up.
+    """
+
+    def __init__(self, path, function_schedule: dict = None, now: datetime = None):
+        self.path = Path(path)
+        self._last = {}
+        if self.path.exists():
+            with open(self.path, encoding="utf-8") as f:
+                self._last = json.load(f)
+        elif function_schedule is not None:
+            now = now or datetime.now()
+            for func, schedule in function_schedule.items():
+                slot = todays_slot(schedule, now)
+                if slot is not None and slot <= now:
+                    self._last[func.__name__] = slot.strftime("%Y-%m-%d %H:%M")
+            self._write()
+
+    def already_dispatched(self, name: str, slot: datetime) -> bool:
+        last = self._last.get(name)
+        return last is not None and last >= slot.strftime("%Y-%m-%d %H:%M")
+
+    def mark_dispatched(self, name: str, slot: datetime) -> None:
+        self._last[name] = slot.strftime("%Y-%m-%d %H:%M")
+        self._write()
+
+    def _write(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self._last, f, indent=1, sort_keys=True)
+        os.replace(tmp, self.path)
+
+
+def _matches(scheduled, current) -> bool:
+    if scheduled is None:
+        return True
+    if isinstance(scheduled, list):
+        return current in scheduled
+    return current == scheduled
+
+
+def todays_slot(schedule: list, now: datetime):
+    """
+    Today's slot datetime for a ``[day, weekday, hour, minute]`` schedule, or None if the schedule
+    has no slot today. Only defined for a scalar hour and minute (every production entry). Lists or
+    None in hour/minute return None, and those entries use the legacy exact-match path.
+    """
+    day, weekday, hour, minute = schedule
+    if not isinstance(hour, int) or not isinstance(minute, int):
+        return None
+    if not (_matches(day, now.day) and _matches(weekday, now.weekday())):
+        return None
+    return now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+
+
+def check_schedule_with_catchup(function_schedule: dict, was_executed: list, ledger: SlotRunLedger,
+                                catch_up_windows: dict = None, now: datetime = None):
+    """
+    `check_schedule` plus catch-up of missed slots (FINDINGS_LEDGER.md #75).
+
+    With the old exact-minute match, a slot was lost silently whenever the process didn't poll
+    during that minute: Mac asleep, or the scheduler blocked by a long-running function. Here, a
+    function with a scalar hour/minute is due if today's slot has passed, ``now < slot + window``,
+    and the ledger has not recorded it. The window comes from ``catch_up_windows[func]`` (a
+    timedelta) and defaults to one minute, which reproduces the old exact-minute behaviour. If
+    several are due, the EARLIEST slot is dispatched first (so ensure_leverage_coverage ->
+    update_portfolio -> predict_and_trade keep their order). The ledger is marked before returning,
+    so each slot is dispatched at most once per day.
+
+    Schedules with a list/None hour or minute fall back to `check_schedule` unchanged.
+
+    Returns
+    -------
+    (bool, callable or None, list of bool, datetime or None)
+        As `check_schedule`, plus the dispatched slot's datetime (None for the legacy path). The caller
+        can tell a catch-up from an on-time run with ``now - slot > 1 minute``.
+    """
+    now = now or datetime.now()
+    catch_up_windows = catch_up_windows or {}
+    one_minute = timedelta(minutes=1)
+
+    due = []
+    legacy = {}
+    for func, schedule in function_schedule.items():
+        day, weekday, hour, minute = schedule
+        if not isinstance(hour, int) or not isinstance(minute, int):
+            legacy[func] = schedule
+            continue
+        slot = todays_slot(schedule, now)
+        if slot is None or now < slot:
+            continue
+        window = max(catch_up_windows.get(func, one_minute), one_minute)
+        if now >= slot + window:
+            continue
+        if ledger.already_dispatched(func.__name__, slot):
+            continue
+        due.append((slot, func))
+
+    if due:
+        slot, func = min(due, key=lambda t: t[0])
+        ledger.mark_dispatched(func.__name__, slot)
+        return True, func, was_executed, slot
+
+    if legacy:
+        # legacy entries keep their own was_executed slots, indexed in the FULL schedule's order
+        names = list(function_schedule)
+        sub_flags = [was_executed[names.index(f)] for f in legacy]
+        execute, func, sub_flags = check_schedule(legacy, sub_flags, now=now)
+        for f, flag in zip(legacy, sub_flags):
+            was_executed[names.index(f)] = flag
+        return execute, func, was_executed, None
+
+    return False, None, was_executed, None
 
 
 def check_schedule_diary(schedule_diary_manager: TxtConfig, function_schedule: dict, verbose: bool = False,

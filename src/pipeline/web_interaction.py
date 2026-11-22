@@ -2,6 +2,9 @@ import src.utils.str_conversion as strconv
 import src.utils.file_management as filemgmt
 
 from typing import Union, Optional, Literal
+import json
+import os
+from datetime import datetime
 import time
 import re
 from selenium import webdriver
@@ -401,8 +404,51 @@ def fetch_ko_certificates_from_onvista(underlying_name: str = "DAX",
     return frame
 
 
+class WikifolioProductNotFound(ValueError):
+    """
+    Wikifolio's product search shows no suggestion for an ISIN ("Kein Ergebnis"): the product is
+    not in wikifolio's investable universe. A ValueError subclass, so existing `except ValueError`
+    callers are unaffected. FINDINGS_LEDGER.md #75: DE000GW1P177 (GS X-Turbo short on DAX/XDAX,
+    live on onvista) was rejected this way every day.
+    """
+
+
+class RejectedIsinStore:
+    """
+    Persisted set of ISINs that wikifolio rejected (`WikifolioProductNotFound`), so that
+    `find_isin_for_leverage_gap` stops proposing them (FINDINGS_LEDGER.md #75).
+
+    A JSON file ``{isin: {"first_rejected": "YYYY-MM-DD", "reason": str}}``, written atomically
+    (tmp + os.replace). Entries never expire. To retry an ISIN, delete its entry by hand.
+    """
+
+    def __init__(self, path: Union[Path, str]):
+        self.path = Path(path)
+        self._entries = {}
+        if self.path.exists():
+            with open(self.path, encoding="utf-8") as f:
+                self._entries = json.load(f)
+
+    def __contains__(self, isin: str) -> bool:
+        return isin in self._entries
+
+    def isins(self) -> set:
+        return set(self._entries)
+
+    def add(self, isin: str, reason: str = "") -> None:
+        if isin in self._entries:
+            return
+        self._entries[isin] = {"first_rejected": datetime.now().strftime("%Y-%m-%d"), "reason": reason[:300]}
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self._entries, f, indent=1, sort_keys=True)
+        os.replace(tmp, self.path)
+
+
 def find_isin_for_leverage_gap(onvista_df: pd.DataFrame, direction: Literal['long', 'short'],
-                               leverage_span: (float, float)) -> Optional[str]:
+                               leverage_span: (float, float),
+                               exclude_isins: Optional[set] = None) -> Optional[str]:
     """
     Pick a candidate ISIN to fill one uncovered (direction, leverage_span) bucket
     (`KOCertificateSet.check_current_leverage_coverage`, 2026-08-03), from a bulk onvista scrape
@@ -420,18 +466,72 @@ def find_isin_for_leverage_gap(onvista_df: pd.DataFrame, direction: Literal['lon
     direction : {'long', 'short'}
     leverage_span : (float, float)
         Inclusive lower/upper leverage bounds (upper may be `np.inf`).
+    exclude_isins : set, optional
+        ISINs never to return, e.g. `RejectedIsinStore.isins()` plus candidates already tried
+        this run (FINDINGS_LEDGER.md #75).
 
     Returns
     -------
     str or None
         The chosen ISIN, or None if no candidate in `onvista_df` falls inside the span (e.g. the
-        market genuinely doesn't offer a product at that leverage right now).
+        market genuinely doesn't offer a product at that leverage right now, or every one is excluded).
     """
     candidates = onvista_df[onvista_df['direction'] == direction].dropna(subset=['leverage'])
+    if exclude_isins:
+        candidates = candidates[~candidates['isin'].isin(list(exclude_isins))]
     candidates = candidates[(candidates['leverage'] >= leverage_span[0]) & (candidates['leverage'] <= leverage_span[1])]
     if candidates.empty:
         return None
     return candidates.sort_values('leverage', ascending=True).iloc[0]['isin']
+
+
+def fill_leverage_gaps(onvista_df: pd.DataFrame, missing: list, add_isin, rejected_store: RejectedIsinStore,
+                       max_attempts_per_bucket: int = 5) -> (list, list, list):
+    """
+    For each uncovered (direction, leverage_span) bucket, add the best candidate ISIN to wikifolio.
+    Skips persisted rejections, and when wikifolio rejects a candidate, persists that and tries the
+    next one (FINDINGS_LEDGER.md #75).
+
+    Parameters
+    ----------
+    onvista_df : pd.DataFrame
+        Output of `fetch_ko_certificates_from_onvista`.
+    missing : list of (direction, leverage_span)
+        The uncovered buckets.
+    add_isin : callable(str) -> None
+        Adds one ISIN to the wikifolio, raising `WikifolioProductNotFound` if wikifolio doesn't list
+        it. Any other exception propagates (it says nothing about the product itself).
+    rejected_store : RejectedIsinStore
+    max_attempts_per_bucket : int, optional
+        Upper bound on wikifolio searches per bucket per run. Defaults to 5.
+
+    Returns
+    -------
+    (added, still_missing, newly_rejected)
+        ISINs added; "direction span" labels left uncovered; ISINs rejected during this run.
+    """
+    added, still_missing, newly_rejected = [], [], []
+    for direction, leverage_span in missing:
+        tried = set()
+        for _ in range(max_attempts_per_bucket):
+            isin = find_isin_for_leverage_gap(onvista_df, direction, leverage_span,
+                                              exclude_isins=rejected_store.isins() | tried | set(added))
+            if isin is None:
+                break
+            tried.add(isin)
+            try:
+                add_isin(isin)
+            except WikifolioProductNotFound as e:
+                rejected_store.add(isin, reason=str(e))
+                newly_rejected.append(isin)
+                continue
+            added.append(isin)
+            break
+        else:
+            isin = None
+        if isin is None:
+            still_missing.append(f"{direction} {leverage_span}")
+    return added, still_missing, newly_rejected
 
 
 # DEPRECATED (SCRAPER_MIGRATION_AGENDA.md §2): superseded by Playwright's bundled/auto-managed
@@ -880,7 +980,7 @@ def add_products_to_wikifolio(driver: webdriver.Chrome, isins_to_add: list[str],
                 EC.visibility_of_element_located((By.CSS_SELECTOR, suggestion_selector))
             )
         except TimeoutException:
-            raise ValueError(
+            raise WikifolioProductNotFound(
                 f"No product suggestion appeared for ISIN {isin!r} within {timeout}s "
                 f"(invalid ISIN, or the product is untradeable/unrecognised -- 'Kein Ergebnis').")
 

@@ -13,7 +13,7 @@ from src.utils.function_decorators import retry_decorator, timed_callback_decora
 import src.pipeline.web_interaction as webinteraction
 import src.utils.file_management as filemgmt
 from src.utils.chatbot_app import create_app
-from src.pipeline.processing_tools import RobustEventManager, FortifiedSharedMemory, check_schedule, verify_schedule, check_request_mapping, check_schedule_diary
+from src.pipeline.processing_tools import RobustEventManager, FortifiedSharedMemory, check_schedule, verify_schedule, check_request_mapping, check_schedule_diary, SlotRunLedger, check_schedule_with_catchup
 
 from datetime import datetime
 import time
@@ -56,6 +56,7 @@ WORKING_DIR_PREDICTORS = SAVED_MODELS / "working_dir_pred_manager"
 
 SAVED_PORTFOLIOS = DATA / "portfolios"
 SCRAPE_TRACKING = DATA / "scrape_tracking"  # SCRAPER_MIGRATION_AGENDA.md §6.1
+WIKIFOLIO_REJECTED_ISINS_FILE = SCRAPE_TRACKING / "wikifolio_rejected_isins.json"  # FINDINGS_LEDGER.md #75
 
 PREDICTION_TRACKING = DATA / "prediction_tracking"  # NEW -- live prediction log + drift checks
                                                      # (PHASE2_IMPLEMENTATION_AGENDA.md §4)
@@ -71,6 +72,7 @@ PRIVATE_FILES = ROOT / "private"
 INPUT_FILES = ROOT / "input"  # config/credential files live here now (moved out of private/)
 # define config files:
 SCHEDULE_DIARY_FILE = INPUT_FILES / "schedule_diary.txt"
+SLOT_LEDGER_FILE = DATA / "scheduler" / "slot_ledger.json"  # FINDINGS_LEDGER.md #75: per-slot dispatch record
 ENV_CONFIGURATION_FILE = INPUT_FILES / "env_configuration.txt"
 CHATBOT_ENV_FILE = INPUT_FILES / "chatbot.env"
 # read in config files:
@@ -876,7 +878,7 @@ def log_scrape_run(report, log_file_path: Path = None) -> None:
 
 
 @timed_callback_decorator(callback=chatter)
-def update_portfolio(issue_date_offset_days: int = 50) -> None:
+def update_portfolio(issue_date_offset_days: int = 50, max_runtime_minutes: float = 35.0) -> None:
     """
     Full-portfolio rebuild from a bulk onvista scrape, merged against the previous saved
     'Scraped Certificate Set' CSV (SCRAPER_MIGRATION_AGENDA.md §7). Replaces the old
@@ -889,6 +891,12 @@ def update_portfolio(issue_date_offset_days: int = 50) -> None:
         Number of days subtracted from the current date to set as the synthetic issue date for every
         certificate (production has never used the real scraped issue date, SCRAPER_MIGRATION_AGENDA.md
         §5.4 -- this preserves that existing behaviour).
+    max_runtime_minutes : float, optional
+        Wall-clock budget, measured from the call. After it, no further per-ISIN Stammdaten fallback
+        fetches are started (`KOCertificateSet.from_onvista_scrape(stammdaten_deadline=...)`), and
+        the remaining implausible certificates are carried forward. Defaults to 35 so a 16:15 run
+        finishes before predict_and_trade's 16:59 slot. Unbounded, this function ran 15.7h on
+        2026-11-12 and blocked the scheduler (FINDINGS_LEDGER.md #75).
 
     Notes
     -----
@@ -900,6 +908,7 @@ def update_portfolio(issue_date_offset_days: int = 50) -> None:
     global portfolio  # to use and later overwrite global var
 
     chatter("Fetching updated certificate data from onvista (primary) / deutsche-boerse (fallback).")
+    stammdaten_deadline = time.time() + 60 * max_runtime_minutes
 
     try:
         onvista_frame = webinteraction.fetch_ko_certificates_from_onvista()
@@ -915,7 +924,11 @@ def update_portfolio(issue_date_offset_days: int = 50) -> None:
         underlying_price_series=data_manager.non_etf_env_interp_prices,
         previous_set=portfolio,
         issue_date_offset_days=issue_date_offset_days,
+        stammdaten_deadline=stammdaten_deadline,
     )
+    if report.stammdaten_skipped_deadline_isins:
+        chatter(f"update_portfolio hit its {max_runtime_minutes:g}-min budget: skipped the Stammdaten "
+               f"fallback for {len(report.stammdaten_skipped_deadline_isins)} ISIN(s), carried forward.")
 
     log_scrape_run(report, SCRAPE_TRACKING / "scrape_run_log.csv")   # §6.1-6.3, inline, no separate schedule entry
 
@@ -971,27 +984,33 @@ def ensure_leverage_coverage() -> None:
            f"searching onvista for replacement product(s).")
     onvista_frame = webinteraction.fetch_ko_certificates_from_onvista()
 
-    isins_to_add, still_missing = [], []
-    for _, row in missing.iterrows():
-        isin = webinteraction.find_isin_for_leverage_gap(onvista_frame, row['direction'], row['leverage_span'])
-        if isin is not None:
-            isins_to_add.append(isin)
-        else:
-            still_missing.append(f"{row['direction']} {row['leverage_span']}")
+    # Wikifolio login is lazy: no browser session if every bucket has no candidate. Each candidate
+    # goes in on its own, so that a rejected ISIN ("Kein Ergebnis") is persisted and the next-best
+    # candidate is tried, instead of the same ISIN failing every day (FINDINGS_LEDGER.md #75).
+    rejected_store = webinteraction.RejectedIsinStore(WIKIFOLIO_REJECTED_ISINS_FILE)
+    driver_holder = []
 
-    if still_missing:
-        chatter(f"No onvista product currently exists for: {', '.join(still_missing)} -- "
-               f"the market doesn't offer one at this leverage right now.")
-    if not isins_to_add:
-        return
+    def _add_one(isin: str) -> None:
+        if not driver_holder:
+            driver_holder.append(webinteraction.login_to_wikifolio(WIKIFOLIO_USER_KEY[0], WIKIFOLIO_USER_KEY[1]))
+        webinteraction.add_products_to_wikifolio(driver_holder[0], [isin])
 
-    driver = webinteraction.login_to_wikifolio(WIKIFOLIO_USER_KEY[0], WIKIFOLIO_USER_KEY[1])
     try:
-        webinteraction.add_products_to_wikifolio(driver, isins_to_add)
-        chatter(f"Added {len(isins_to_add)} new product(s) to cover previously-uncovered leverage "
-               f"bucket(s): {', '.join(isins_to_add)}.")
+        added, still_missing, newly_rejected = webinteraction.fill_leverage_gaps(
+            onvista_frame, list(zip(missing['direction'], missing['leverage_span'])), _add_one, rejected_store)
     finally:
-        driver.quit()
+        if driver_holder:
+            driver_holder[0].quit()
+
+    if newly_rejected:
+        chatter(f"Wikifolio does not list {', '.join(newly_rejected)} -- recorded in "
+               f"{WIKIFOLIO_REJECTED_ISINS_FILE.name}, will not be proposed again.")
+    if still_missing:
+        chatter(f"No addable onvista product currently exists for: {', '.join(still_missing)} "
+               f"(none at this leverage, or all candidates rejected by wikifolio).")
+    if added:
+        chatter(f"Added {len(added)} new product(s) to cover previously-uncovered leverage "
+               f"bucket(s): {', '.join(added)}.")
 
 
 @timed_callback_decorator(callback=chatter)
@@ -1277,6 +1296,21 @@ function_schedule = {
     monitor_drift: [[1, 2, 3, 4, 5, 6, 7], 5, 12, 0],
 }
 
+# How long after its slot a missed run may still be caught up (FINDINGS_LEDGER.md #75): the Mac
+# sleeps through slots, and a long-running function blocks the single-threaded scheduler. Absent
+# entries keep the old exact-minute behaviour. The pre-trade chain gets a window that closes before
+# predict_and_trade's 16:59 slot, so a stale coverage/portfolio step never delays a timely
+# recommendation. The predict_and_trade window (3h, until 19:59) is a judgement call for review.
+CATCH_UP_WINDOWS = {
+    ensure_leverage_coverage: pd.Timedelta(minutes=40).to_pytimedelta(),   # 16:05 -> 16:45
+    update_portfolio: pd.Timedelta(minutes=30).to_pytimedelta(),           # 16:15 -> 16:45
+    predict_and_trade: pd.Timedelta(hours=3).to_pytimedelta(),             # 16:59 -> 19:59
+    fine_tune_predictors: pd.Timedelta(hours=6).to_pytimedelta(),
+    back_test_predictors: pd.Timedelta(hours=6).to_pytimedelta(),
+    parametrize_predictors: pd.Timedelta(hours=6).to_pytimedelta(),
+    monitor_drift: pd.Timedelta(hours=12).to_pytimedelta(),
+}
+
 def validate_executions(execute_missed_functions: bool = False, verbose=True):
     """
     Compares scheduling information in a diary file to a provided dictionary.
@@ -1376,6 +1410,7 @@ def responsive_workflow_process(shared_input_str: multiprocessing.Array, shared_
     # prepare scheduler
     verify_schedule(function_schedule)
     was_executed = [False] * len(function_schedule.keys())  # bools to prevent multiple execution
+    slot_ledger = SlotRunLedger(SLOT_LEDGER_FILE, function_schedule)
 
     # prepare chatbot:
     last_chatbot_input = ""
@@ -1383,7 +1418,11 @@ def responsive_workflow_process(shared_input_str: multiprocessing.Array, shared_
     # run while loop:
     while True:
         #### SCHEDULER ####
-        execute, func, was_executed = check_schedule(function_schedule, was_executed)
+        execute, func, was_executed, slot = check_schedule_with_catchup(
+            function_schedule, was_executed, slot_ledger, CATCH_UP_WINDOWS)
+        if execute and slot is not None and datetime.now() - slot > pd.Timedelta(minutes=1):
+            chatter(f"Catching up missed slot: {func.__name__} was due {slot:%H:%M}, running now "
+                   f"({datetime.now():%H:%M}).")
         if execute:
             # A single scheduled function's unhandled exception used to kill this entire process --
             # confirmed live 2026-07-29: a KeyError deep in update_portfolio's certificate pricing
