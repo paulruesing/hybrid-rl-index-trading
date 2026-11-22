@@ -104,6 +104,12 @@ def test_hourly_rv_excludes_overnight():
     assert r.loc["2020-01-03"] == 0.0                # the 101 -> 120 overnight jump is not counted
 
 
+def test_close_to_close_rv():
+    c = pd.Series([100.0, 110.0, 99.0], index=pd.bdate_range("2020-01-01", periods=3))
+    r = vf.close_to_close_rv(c)
+    assert len(r) == 2 and np.isclose(r.iloc[0], np.log(1.1) ** 2) and np.isclose(r.iloc[1], np.log(0.9) ** 2)
+
+
 def test_har_tracks_persistent_process():
     rv = _rv(n=2500, seed=3)
     f = vf.har_forecast(rv, min_train=250)

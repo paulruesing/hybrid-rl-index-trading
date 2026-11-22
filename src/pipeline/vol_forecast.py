@@ -89,6 +89,18 @@ def hourly_rv(hourly_close: pd.Series) -> pd.Series:
     return (r ** 2).groupby(r.index.normalize()).sum().rename("rv_hourly")
 
 
+def close_to_close_rv(close: pd.Series) -> pd.Series:
+    """
+    Squared daily log close-to-close return as a variance proxy (includes the overnight gap).
+
+    Used only for the PHASE1_PLAN Amendment 3 item 2 **estimator sensitivity** (a HAR on this series over
+    the full L segment, σ* in close-to-close units). A zero-return day gives rv = 0, and under `log=True`
+    a forecast whose t-1 daily regressor is 0 is NaN; arms carry the last valid σ̂ forward (A3 item 4).
+    """
+    c = close.dropna().sort_index().astype(float)
+    return (np.log(c).diff() ** 2).dropna().rename("rv_close_to_close")
+
+
 def rv_overlap_diagnostic(rv_park: pd.Series, rv_hour: pd.Series) -> dict:
     """
     Compare Parkinson and hourly RV on their overlap (Amendment 1 item 6: reported, not a gate).

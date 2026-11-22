@@ -20,6 +20,10 @@ Splice (`cash_rate_asof`): de_callmoney_m until 1998-12, eonia_d 1999-01-04 .. 2
 2019-10-01 (EONIA was itself €STR + 8.5bp from 2019-10-02, so switching there avoids a methodology break
 inside the euro leg).
 
+**Two accessors (PHASE1_PLAN Amendment 3 item 5):** `cash_rate_asof` (publication-lagged) for signals,
+and `cash_rate_realised` (rate in effect on the day) for P&L accrual. **Vintage:** the OECD/FRED and ECB
+series are today's vintage (fetched_at); OECD history may have been revised since first publication.
+
 **Point-in-time (PHASE1_PLAN Amendment 1 item 7):** a monthly-average observation for month M is usable
 from the first business day of month M+2. A daily observation for day d is usable from the next business
 day. `cash_rate_asof(dates)` returns, for each decision date t, the latest observation usable at t.
@@ -217,6 +221,52 @@ def cash_rate_asof(dates, sources: dict[str, pd.Series]) -> pd.DataFrame:
                          for a, t in zip(m["available"], m["t"])]
     m = m.set_index("t").rename(columns={"value_pct": "rate_pct"})
     return m[["rate_pct", "series_id", "obs_date", "staleness_bd"]]
+
+
+def cash_rate_realised(dates, sources: dict[str, pd.Series]) -> pd.DataFrame:
+    """
+    Realised rate in effect on each day, for **P&L accrual only** (flat-leg interest, KO financing).
+
+    Parameters
+    ----------
+    dates : array-like of datetime
+        Accrual days d.
+    sources : dict[str, pd.Series]
+        series_id -> raw observations.
+
+    Returns
+    -------
+    pd.DataFrame
+        Indexed by `dates`: `rate_pct`, `series_id`, `obs_date`.
+
+    Notes
+    -----
+    Unlike `cash_rate_asof`, this uses no publication lag: day d accrues at the fixing dated d (daily
+    legs, last fixing <= d on TARGET holidays) or at d's own monthly average (pre-1999 leg). It therefore
+    uses information published after d and **must never feed a signal or a sizing decision**. Signals use
+    `cash_rate_asof` (PHASE1_PLAN Amendment 3 item 5). The splice windows are the same as `SPLICE`.
+    """
+    q = pd.DatetimeIndex(dates)
+    rows = []
+    for sid, start, end in SPLICE:
+        s = sources[sid]
+        if SOURCES[sid]["freq"] == "M":
+            key = q.to_period("M").to_timestamp()
+            val = s.reindex(key).values
+            obs = key
+        else:
+            pos = s.index.searchsorted(q, side="right") - 1
+            ok = pos >= 0
+            val = np.where(ok, s.values[np.clip(pos, 0, None)], np.nan)
+            obs = pd.DatetimeIndex(np.where(ok, s.index.values[np.clip(pos, 0, None)], np.datetime64("NaT")))
+        in_win = np.ones(len(q), bool)
+        if start:
+            in_win &= q >= pd.Timestamp(start)
+        if end:
+            in_win &= q <= pd.Timestamp(end)
+        rows.append(pd.DataFrame({"rate_pct": val, "series_id": sid, "obs_date": obs}, index=q)[in_win])
+    out = pd.concat(rows).sort_index()
+    return out.reindex(q)
 
 
 # ---------------------------------------------------------------- coverage report

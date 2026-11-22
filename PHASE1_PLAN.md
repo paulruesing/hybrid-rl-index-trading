@@ -170,3 +170,42 @@ by agent-02). Still no arm, backtest or HAR OOS evaluation run.
    side of the threshold in this sensitivity is reported as **"provisional"**, not as a pass, and the choice
    rule (A1.2) uses only non-provisional passes. This adds 0 configs; N is unchanged.
 
+**Amendment 3 (2026-11-22, before any arm run; written AFTER the gate-0.4 result).** Source: trading-reviewer
+R3 PASS-WITH-FIXES, options chosen by trading-chief. **Honest ordering:** the gate-0.4 evaluation
+(`data/backtests/2026-11-22 har_gate_0_4/`, pre-registered in e1972b5, scored in 95bc462) had already been
+run and read when this amendment was written. A3 does **not** change the HAR specification or its target
+(horizon 5, log-HAR, monthly expanding refit, drop-last-h, `min_train` 250 stay as committed in 2775c0e/e1972b5).
+The gate threshold and its consequence stay as in DATA_STRATEGY §6.1.
+
+**Data looked at so far (cumulative):** the 1988–1995 close-to-close vol (A1.9); DATA_STRATEGY §2.2's 2012+
+hourly calculations (A1); the ^GDAXI H/L audit 1993–2003 and the Parkinson/hourly overlap 2012–2026 (A2);
+**the gate-0.4 run**: HAR vs EWMA forecast accuracy for Parkinson RV on decision days 1996-01-02 → 2026-10-19
+(plus the 1999–2004-excluded window) and for hourly RV on 2013-08-01 → 2026-10-19. Result: PASS on both
+(Ledger #77). No arm P&L, leverage path or drawdown of any candidate has been computed.
+
+1. **σ\* in Parkinson units.** Parkinson RV is an intraday-range measure and reads below close-to-close
+   variance, so σ\* = 18.4% (close-to-close, A1.9) is converted. The vol ratio is √(ΣRV_P / Σr²_cc), fitted
+   **only on 1993-12-14 → 1995-12-31 (515 days)** = √0.5872 = **0.766**. That gives **σ\*_P = 18.4% × 0.766 =
+   14.09%**, and the secondary contrast is 1.5 × σ\*_P = **21.14%** (replacing 27.6%). **D5 = EWMA (span 60)
+   of the same Parkinson RV, targeting σ\*_P.** Diagnostic (reported, not gated): every arm's realised
+   close-to-close vol and mean leverage.
+2. **Estimator sensitivity replaces A2.3 as the gate sensitivity.** The Parkinson-dependent arms
+   (V, VT, TLS, D5) are re-run with a HAR on **close-to-close RV** (`close_to_close_rv`, identical HAR spec)
+   over the full L segment, with σ\* = 18.4% (close-to-close units, no conversion). A gate outcome that flips
+   under the same CI rule makes the primary pass **provisional**. The choice rule (A1.2) uses only
+   non-provisional passes. T and A_cap do not use RV and are not re-run. A2.3's 1999-01 → 2004-01 exclusion
+   becomes a **reported extra only** and no longer decides provisional status.
+3. **Consistency:** A1.4 now reads **N = 7** throughout (5 arms + VT secondary + A_cap), and the noise hurdle
+   uses N = 7. A1.7: in L the **fill price at t is t's as-of daily close** (#65, `build_asof_daily_series`),
+   and features use closes ≤ t−1.
+4. **NaN σ̂** (an invalid range day in the t−1 features, a zero close-to-close return under log-HAR, or a
+   missing refit) **carries forward the last valid σ̂**. A leading NaN before the first valid forecast is
+   impossible in L (first refit ~1995-01). If one occurs anyway, the arm is flat.
+5. **Two rate accessors, fixed roles.** Signals and sizing (excess-return trend vote, anything decided at t)
+   use `rates.cash_rate_asof` (publication-lagged). **P&L accrual** (interest on the flat leg, KO financing
+   = realised rate + 2.5% p.a.) uses `rates.cash_rate_realised` (the rate in effect on the accrual day).
+   Rate series are today's vintage (OECD history may have been revised).
+6. **Fallback if HAR fails a future gate re-check:** stated here for completeness, although it is moot for
+   this run (HAR passed before this rule was written). V/VT/TLS would use EWMA (span 60) of the same RV
+   series as σ̂, with everything else unchanged, and the arm would be renamed V_EWMA etc.
+

@@ -64,6 +64,20 @@ def test_asof_uses_only_available_rows_and_splice():
     assert (pit["obs_date"] < pit.index).all()
 
 
+def test_realised_accessor_no_lag_and_splice():
+    src = _sources()
+    d = pd.to_datetime(["1998-12-15", "1999-01-04", "1999-01-09", "2019-09-30", "2019-10-01"])
+    r = rates.cash_rate_realised(d, src)
+    assert r.loc["1998-12-15", "rate_pct"] == 4.0                      # Dec-98's own average (no lag)
+    assert r.loc["1999-01-04", "series_id"] == "eonia_d" and r.loc["1999-01-04", "obs_date"] == pd.Timestamp("1999-01-04")
+    assert r.loc["1999-01-09", "obs_date"] == pd.Timestamp("1999-01-08")  # Saturday -> last fixing
+    assert r.loc["2019-09-30", "series_id"] == "eonia_d"
+    assert r.loc["2019-10-01", "series_id"] == "estr_d" and r.loc["2019-10-01", "rate_pct"] == -0.5
+    # differs from the as-of accessor exactly by the lag
+    a = rates.cash_rate_asof(d, src)
+    assert a.loc["1998-12-15", "rate_pct"] == 3.0 and a.loc["2019-10-01", "series_id"] == "eonia_d"
+
+
 def test_parse_formats():
     fred = "observation_date,IRSTCI01DEM156N\n1987-12-01,3.5\n1988-01-01,\n1988-02-01,3.3\n"
     s = rates.parse_source("de_callmoney_m", fred)
