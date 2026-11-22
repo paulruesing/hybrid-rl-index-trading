@@ -20,6 +20,10 @@ The `StockPriceDataManager(...)` kwargs are NOT copied: they are read from the m
 (tests/test_fine_tune_script.py pins this). Not replicated: `log_intraday_download_result` (workflow-only
 tracking row) and the Telegram status chatter.
 
+Checkpoint reproducibility: a re-run does NOT reproduce the same checkpoints. Training is unseeded and the
+data runs to "now", so every run writes new, different files. After the real run the script lists the
+checkpoint files written and exits 1 if any requested preset wrote none.
+
 Usage (cwd = repo root, PYTHONPATH = repo root):
     python scripts/fine_tune_predictors.py --dry-run     # report only: touches no network, no model, no file
     python scripts/fine_tune_predictors.py               # the real fine-tune (long; needs approval, see runbook)
@@ -52,10 +56,10 @@ def data_manager_kwargs_ast() -> dict:
     raise RuntimeError("data_manager = StockPriceDataManager(...) not found in workflow.py")
 
 
-def build_data_manager():
+def build_data_manager(av_key: str = None):
     from src.pipeline.preprocessing import StockPriceDataManager
     namespace = {
-        "AV_API_KEY": (REPO / "input" / "Alpha Vantage API Key.txt").read_text(),
+        "AV_API_KEY": av_key if av_key is not None else (REPO / "input" / "Alpha Vantage API Key.txt").read_text(),
         "DOWNLOADED_PRICES": DATA / "minutely_price_downloads",
         "INTERPOLATED_PRICES": DATA / "interpolated_prices_dax",
         "SCRAPED_RAW_DOWNLOADS": DATA / "scraped_raw_downloads_archive",
@@ -65,6 +69,41 @@ def build_data_manager():
     kwargs = {k: eval(compile(ast.Expression(v), "<workflow.py>", "eval"), {}, namespace)
               for k, v in data_manager_kwargs_ast().items()}
     return StockPriceDataManager(**kwargs)
+
+
+def source_manager(presets, data_manager=None):
+    """
+    PredictorManager over the 60-day window; if any requested preset has no checkpoint there, the newest
+    checkpoints regardless of age (same fallback as the scheduled call in workflow.py), so this still works
+    after 2026-12-10. Returns (manager, used_stale_fallback).
+    """
+    from src.pipeline.predictors import PredictorManager
+    from src.pipeline.processing_tools import missing_predictor_presets, stale_fallback_cutoff
+    pm = PredictorManager(data_manager=data_manager, initialisation_dir=SAVED_MODELS, recursive=True,
+                          not_older_than_n_days=FINE_TUNE_WINDOW_DAYS)
+    if missing_predictor_presets(pm, list(presets)):
+        cutoff = stale_fallback_cutoff(SAVED_MODELS)
+        if cutoff is not None:
+            return PredictorManager(data_manager=data_manager, initialisation_dir=SAVED_MODELS, recursive=True,
+                                    exclude_files_before=__import__("pandas").Timestamp(cutoff)), True
+    return pm, False
+
+
+def checkpoints(models_dir=None) -> set:
+    return set(Path(models_dir or SAVED_MODELS).glob("**/*.pt"))
+
+
+def written_by_preset(before: set, after: set, presets) -> dict:
+    """ {preset: [new checkpoint file names]} for files in `after - before`, preset inferred from the file name. """
+    from src.pipeline.predictors import PredictorManager
+    pm = PredictorManager(data_manager=None)
+    for f in sorted(after - before):
+        pm.add_predictor(file_path=str(f))
+    out = {p: [] for p in presets}
+    for info in pm.predictors.values():
+        if info["architecture"] == "LSTM" and info["preset_type"] in out:
+            out[info["preset_type"]].append(Path(info["file_path"]).name)
+    return out
 
 
 def plan(presets, pred_manager) -> list:
@@ -85,8 +124,10 @@ def main(argv=None) -> int:
 
     from src.pipeline.predictors import PredictorManager
     if args.dry_run:   # metadata only: no data manager, no model load, no network, no writes
-        pm = PredictorManager(data_manager=None, initialisation_dir=SAVED_MODELS, recursive=True,
-                              not_older_than_n_days=FINE_TUNE_WINDOW_DAYS)
+        pm, stale = source_manager(args.presets)
+        if stale:
+            print(f"NOTE: no checkpoint inside the {FINE_TUNE_WINDOW_DAYS}-day window for some presets; "
+                  f"using the newest available (stale fallback).")
         rows = plan(args.presets, pm)
         for preset, ckpt in rows:
             print(f"{preset}: {ckpt if ckpt else 'NO CHECKPOINT within %d days -> would be skipped/fail' % FINE_TUNE_WINDOW_DAYS}")
@@ -97,12 +138,17 @@ def main(argv=None) -> int:
 
     data_manager = build_data_manager()
     data_manager.update()
-    pm = PredictorManager(data_manager=data_manager, initialisation_dir=SAVED_MODELS, recursive=True,
-                          not_older_than_n_days=FINE_TUNE_WINDOW_DAYS)
+    pm, _ = source_manager(args.presets, data_manager=data_manager)
+    before = checkpoints()
     pm.fine_tune_predictors(architectures_to_finetune=ARCHITECTURES, types_to_finetune=args.presets,
                             finetune_working_directory=WORKING_DIR_PREDICTORS,
                             train_epochs=TRAIN_EPOCHS, early_stopping_patience=PATIENCE)
-    return 0
+    written = written_by_preset(before, checkpoints(), args.presets)
+    for preset in args.presets:
+        print(f"{preset}: " + (", ".join(written[preset]) if written[preset] else "NO NEW CHECKPOINT"))
+    none = [p for p in args.presets if not written[p]]
+    print(f"{len(args.presets) - len(none)}/{len(args.presets)} presets wrote a checkpoint.")
+    return 1 if none else 0
 
 
 if __name__ == "__main__":

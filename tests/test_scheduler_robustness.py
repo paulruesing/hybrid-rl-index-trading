@@ -191,6 +191,8 @@ def _onvista_short():
 
 
 def test_rejected_isin_is_persisted_and_next_candidate_added():
+    # first rejection: the ISIN is skipped for the rest of THIS run (next candidate added) but is not yet
+    # excluded; a 2nd rejection on a later day excludes it (reviewer R2: 2 hits)
     with tempfile.TemporaryDirectory() as tmp:
         store = wi.RejectedIsinStore(Path(tmp) / "rej.json")
         calls = []
@@ -204,11 +206,15 @@ def test_rejected_isin_is_persisted_and_next_candidate_added():
         assert calls == ["DE000GW1P177", "DE000NEXT001"] and added == ["DE000NEXT001"]
         assert rejected == ["DE000GW1P177"] and missing == []
 
-        # next day, fresh process: the rejected ISIN is never tried again
+        # next day, fresh process: one earlier hit only -> tried again, rejected again -> now excluded
         store2 = wi.RejectedIsinStore(Path(tmp) / "rej.json")
-        assert "DE000GW1P177" in store2
+        assert "DE000GW1P177" not in store2
+        tomorrow = datetime.now() + timedelta(days=1)
+        store2.add("DE000GW1P177", "Kein Ergebnis", now=tomorrow)
+        store3 = wi.RejectedIsinStore(Path(tmp) / "rej.json")
+        assert store3.is_excluded("DE000GW1P177", now=tomorrow)
         calls.clear()
-        wi.fill_leverage_gaps(_onvista_short(), [("short", (1.0, 2.0))], add, store2)
+        wi.fill_leverage_gaps(_onvista_short(), [("short", (1.0, 2.0))], add, store3)
         assert calls == ["DE000NEXT001"], calls
 
 
@@ -221,7 +227,7 @@ def test_all_candidates_rejected_reports_bucket_missing():
 
         added, missing, rejected = wi.fill_leverage_gaps(_onvista_short(), [("short", (1.0, 2.0))], add, store)
         assert added == [] and missing == ["short (1.0, 2.0)"] and len(rejected) == 3
-        assert store.isins() == set(_onvista_short()["isin"])
+        assert store.isins() == set()          # one hit each: nothing excluded yet (needs 2 hits)
 
 
 def test_other_errors_propagate_and_are_not_recorded_as_rejections():

@@ -51,7 +51,7 @@ def test_realerts_every_24h_while_blocked():
 
 def test_workflow_guard_runs_before_env_construction():
     src = (Path(__file__).resolve().parents[1] / "src" / "workflow.py").read_text()
-    guard = src.index("hold_until_predictors_available(\n    missing_predictor_presets(")
+    guard = src.index("hold_until_predictors_available(missing_predictor_presets(pred_manager, _live_presets()),")
     assert guard < src.index("env = RLTradingEnv(")
 
 

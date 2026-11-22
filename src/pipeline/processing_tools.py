@@ -164,17 +164,45 @@ class SlotRunLedger:
     (tmp + os.replace) BEFORE the function runs. A crash mid-run therefore never re-runs the slot.
     "Never double-send" wins over "always deliver".
 
-    If the file does not exist yet (first start after deploy), every slot that has already passed
-    today is marked as dispatched, so the deploy itself never triggers a catch-up.
+    Failure handling (reviewer R2, 2026-11-22). This class never raises on I/O:
+      - Read failure (missing file on first start, or corrupt/evicted/OSError): seeded like a first start,
+        i.e. every slot that has already passed today counts as dispatched, so a bad file can never trigger
+        a catch-up storm or a double-send. A read failure other than "no file" also calls `alert`.
+      - Write failure: the state stays in memory (so this process still never double-dispatches) and
+        `alert` is called once per failure streak.
+
+    Parameters
+    ----------
+    path : path-like
+    function_schedule : dict, optional
+        Needed for seeding; without it a failed read yields an empty ledger.
+    now : datetime, optional
+    alert : callable(str), optional
+        Receives a one-line description of an I/O problem. Exceptions from it are swallowed.
     """
 
-    def __init__(self, path, function_schedule: dict = None, now: datetime = None):
+    def __init__(self, path, function_schedule: dict = None, now: datetime = None, alert=None):
         self.path = Path(path)
+        self._alert = alert
         self._last = {}
-        if self.path.exists():
-            with open(self.path, encoding="utf-8") as f:
-                self._last = json.load(f)
-        elif function_schedule is not None:
+        self._write_failing = False
+        self.read_error = None
+        exists = False
+        try:
+            exists = self.path.exists()
+            if exists:
+                with open(self.path, encoding="utf-8") as f:
+                    loaded = json.load(f)
+                if not isinstance(loaded, dict):
+                    raise ValueError(f"expected a JSON object, got {type(loaded).__name__}")
+                self._last = {str(k): str(v) for k, v in loaded.items()}
+        except (OSError, ValueError) as e:     # JSONDecodeError is a ValueError
+            exists = False
+            self._last = {}
+            self.read_error = e
+            self._notify(f"slot ledger {self.path.name} unreadable ({e!r}); seeding as on a first start "
+                         f"(no catch-up until tomorrow's slots)")
+        if not exists and function_schedule is not None:
             now = now or datetime.now()
             for func, schedule in function_schedule.items():
                 slot = todays_slot(schedule, now)
@@ -182,20 +210,34 @@ class SlotRunLedger:
                     self._last[func.__name__] = slot.strftime("%Y-%m-%d %H:%M")
             self._write()
 
+    def _notify(self, text: str) -> None:
+        if self._alert is not None:
+            try:
+                self._alert(text)
+            except Exception:
+                pass
+
     def already_dispatched(self, name: str, slot: datetime) -> bool:
         last = self._last.get(name)
         return last is not None and last >= slot.strftime("%Y-%m-%d %H:%M")
 
     def mark_dispatched(self, name: str, slot: datetime) -> None:
-        self._last[name] = slot.strftime("%Y-%m-%d %H:%M")
+        self._last[name] = slot.strftime("%Y-%m-%d %H:%M")   # memory first: survives a failed write
         self._write()
 
     def _write(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(self.path.suffix + ".tmp")
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(self._last, f, indent=1, sort_keys=True)
-        os.replace(tmp, self.path)
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(self._last, f, indent=1, sort_keys=True)
+            os.replace(tmp, self.path)
+            self._write_failing = False
+        except OSError as e:
+            if not self._write_failing:
+                self._notify(f"slot ledger {self.path.name} not writable ({e!r}); keeping state in memory, "
+                             f"a restart will not remember today's runs")
+            self._write_failing = True
 
 
 def _matches(scheduled, current) -> bool:
@@ -517,3 +559,63 @@ def hold_until_predictors_available(missing: list, recheck, alert, sleep=None,
             alert(missing)
             waited_since_alert = 0.0
     return cycles
+
+
+# --------------------------------------------------------------------------- checkpoint staleness
+def checkpoint_date(path) -> datetime:
+    """ Date encoded in the first 10 characters of a checkpoint file name (the same rule PredictorManager uses). """
+    return datetime.strptime(Path(path).name[:10], "%Y-%m-%d")
+
+
+def stale_fallback_cutoff(models_dir, window_days: int = 3):
+    """
+    Cutoff for loading "the newest checkpoints regardless of age" (ADR-0012, no pause): newest checkpoint date
+    minus `window_days`, so a fine-tune run's sibling checkpoints (written minutes apart) all qualify while
+    older generations don't outrank them on validation hit rate. None if there is no checkpoint at all.
+    Pass as `PredictorManager(..., exclude_files_before=cutoff)`: files dated <= cutoff are skipped.
+    """
+    dates = []
+    for f in Path(models_dir).glob("**/*.pt"):
+        try:
+            dates.append(checkpoint_date(f))
+        except ValueError:
+            continue
+    return (max(dates) - timedelta(days=window_days)) if dates else None
+
+
+def preset_checkpoint_ages(pred_manager, presets, now: datetime = None, architecture: str = "LSTM") -> dict:
+    """ {preset: age in days of the checkpoint the env would use (best val. HR), or None if there is none} """
+    now = now or datetime.now()
+    ages = {}
+    for p in presets:
+        best = pred_manager.get_predictors_by_type_sorted(architecture=architecture, preset_type=p,
+                                                          return_instances=False, k_best=1)
+        ages[p] = (now - checkpoint_date(best[0]["file_path"])).days if best else None
+    return ages
+
+
+def staleness_tag(ages: dict, max_age_days: int = 30) -> str:
+    """ "" if every preset's checkpoint is within `max_age_days`; else "STALE MODELS (age Nd)" with N = the oldest. """
+    known = [a for a in ages.values() if a is not None]
+    oldest = max(known) if known else None
+    return f"STALE MODELS (age {oldest}d)" if oldest is not None and oldest > max_age_days else ""
+
+
+def pretrade_deadline(now: datetime = None, minutes: float = 35.0, hard_cap: tuple = (16, 50)) -> float:
+    """
+    Absolute wall-clock deadline (epoch seconds) for the pre-trade chain (ensure_leverage_coverage,
+    update_portfolio): ``min(now + minutes, today at hard_cap)``. The hard cap keeps a late-starting step from
+    running into predict_and_trade's 16:59 slot (reviewer R2, 2026-11-22). The cap only applies while `now` is
+    before it: a manual run at 20:00 gets plain now + minutes, not an already-expired deadline.
+    """
+    now = now or datetime.now()
+    deadline = now + timedelta(minutes=minutes)
+    cap = now.replace(hour=hard_cap[0], minute=hard_cap[1], second=0, microsecond=0)
+    if now < cap:
+        deadline = min(deadline, cap)
+    return deadline.timestamp()
+
+
+def is_late_run(now: datetime, close: tuple = (17, 30)) -> bool:
+    """ True at/after the XETRA close: a caught-up predict_and_trade from then on is tagged "LATE, after close". """
+    return (now.hour, now.minute) >= close

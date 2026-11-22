@@ -347,6 +347,13 @@ class TelegramChatbot:
             raise ValueError("Missing required environment variables: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID")
 
         self.verbose = verbose
+        # Short tags prefixed to EVERY outgoing message while set, e.g. "STALE MODELS (age 42d)" or
+        # "LATE, after close" (reviewer R2, 2026-11-22). A dict so independent reasons can come and go.
+        self.message_tags = {}
+
+    def _tagged(self, message: str) -> str:
+        tags = [t for t in self.message_tags.values() if t]
+        return f"[{' | '.join(tags)}] {message}" if tags else message
 
     def __call__(self, message: str):
         """
@@ -359,7 +366,7 @@ class TelegramChatbot:
 
     def send_message(self, message: str, image_path: Union[str, Path] = None) -> bool:
         """
-        Sends a message with an optional image attachment.
+        Sends a message with an optional image attachment. Any `message_tags` are prefixed.
 
         Parameters
         ----------
@@ -373,6 +380,7 @@ class TelegramChatbot:
         bool
             True if the message was sent successfully, False otherwise.
         """
+        message = self._tagged(message)
         if self.verbose:
             print("Sending message: {}".format(message))
 

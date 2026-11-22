@@ -13,7 +13,7 @@ from src.utils.function_decorators import retry_decorator, timed_callback_decora
 import src.pipeline.web_interaction as webinteraction
 import src.utils.file_management as filemgmt
 from src.utils.chatbot_app import create_app
-from src.pipeline.processing_tools import RobustEventManager, FortifiedSharedMemory, check_schedule, verify_schedule, check_request_mapping, check_schedule_diary, SlotRunLedger, check_schedule_with_catchup, missing_predictor_presets, hold_until_predictors_available
+from src.pipeline.processing_tools import RobustEventManager, FortifiedSharedMemory, check_schedule, verify_schedule, check_request_mapping, check_schedule_diary, SlotRunLedger, check_schedule_with_catchup, missing_predictor_presets, hold_until_predictors_available, stale_fallback_cutoff, preset_checkpoint_ages, staleness_tag, pretrade_deadline, is_late_run
 
 from datetime import datetime
 import time
@@ -149,25 +149,46 @@ data_manager = StockPriceDataManager(ticker_symbol='DAX',
                                     cd_price_definition='interpolated_intraday',
                                     )
 
-pred_manager = PredictorManager(data_manager=data_manager, initialisation_dir=SAVED_MODELS, recursive=True,
-                                not_older_than_n_days=30,  # only recently fine-tuned models
-                                )
+MODEL_MAX_AGE_DAYS = 30   # checkpoints older than this are "stale": still used, but every message says so
 
 
-# Zero loaded predictors used to crash the env construction below with IndexError (a launchd crash loop):
-# checkpoints older than 30 days are filtered out, and the newest are 2026-10-11 (2026-11-22, agent-02 C1).
-# Instead: one clear Telegram alert, then hold and re-check hourly. Fix = fine-tune, see DEPLOY_RUNBOOK.md.
+def _live_presets() -> list:
+    return env_config_manager.get_as_type('predictors_to_include', 'list')
+
+
+def _load_pred_manager(newest_age_limit_days: int = MODEL_MAX_AGE_DAYS) -> PredictorManager:
+    """
+    Predictors for live inference. Normally only checkpoints younger than `newest_age_limit_days`. If any live
+    preset has none, fall back to the NEWEST checkpoints regardless of age (ADR-0012 / Paul: "no pause"; reviewer
+    R2, 2026-11-22), so a missed fine-tune degrades to stale-but-flagged predictions instead of a dead process.
+    Before this, zero loaded predictors raised IndexError in the env construction below (a launchd crash loop;
+    agent-02 C1: 0/28 checkpoints younger than 30 days on 2026-11-22).
+    """
+    pm = PredictorManager(data_manager=data_manager, initialisation_dir=SAVED_MODELS, recursive=True,
+                          not_older_than_n_days=newest_age_limit_days)
+    if missing_predictor_presets(pm, _live_presets()):
+        cutoff = stale_fallback_cutoff(SAVED_MODELS)
+        if cutoff is not None:
+            pm = PredictorManager(data_manager=data_manager, initialisation_dir=SAVED_MODELS, recursive=True,
+                                  exclude_files_before=pd.Timestamp(cutoff))
+    return pm
+
+
+pred_manager = _load_pred_manager()
+
+
+# The ONLY remaining hold: a live preset with no checkpoint file at all (nothing to predict with). One alert,
+# then hourly re-checks until fine-tuning/restoring produces one (DEPLOY_RUNBOOK.md).
 def _recheck_predictors() -> list:
     global pred_manager
-    pred_manager = PredictorManager(data_manager=data_manager, initialisation_dir=SAVED_MODELS, recursive=True,
-                                    not_older_than_n_days=30)
-    return missing_predictor_presets(pred_manager, env_config_manager.get_as_type('predictors_to_include', 'list'))
+    pred_manager = _load_pred_manager()
+    return missing_predictor_presets(pred_manager, _live_presets())
 
 
 def _alert_missing_predictors(missing: list) -> None:
-    text = (f"STARTUP BLOCKED: no LSTM checkpoint younger than 30 days for preset(s) {', '.join(missing)} "
-            f"in {SAVED_MODELS}. Not trading. Fix: run fine_tune_predictors() (DEPLOY_RUNBOOK.md); "
-            f"the process re-checks hourly and continues by itself.")
+    text = (f"STARTUP BLOCKED: no LSTM checkpoint of ANY age for preset(s) {', '.join(missing)} "
+            f"in {SAVED_MODELS}. Not trading. Fix: DEPLOY_RUNBOOK.md; the process re-checks hourly and "
+            f"continues by itself.")
     print(text, file=sys.stderr, flush=True)
     try:
         TelegramChatbot(CHATBOT_ENV_FILE).send_message(message=text)
@@ -175,9 +196,8 @@ def _alert_missing_predictors(missing: list) -> None:
         print(f"Telegram alert failed: {e!r}", file=sys.stderr, flush=True)
 
 
-hold_until_predictors_available(
-    missing_predictor_presets(pred_manager, env_config_manager.get_as_type('predictors_to_include', 'list')),
-    recheck=_recheck_predictors, alert=_alert_missing_predictors)
+hold_until_predictors_available(missing_predictor_presets(pred_manager, _live_presets()),
+                                recheck=_recheck_predictors, alert=_alert_missing_predictors)
 
 
 # inialise portfolios (certificate sets):
@@ -236,6 +256,28 @@ agent = MultiProductAgent(observation_types=env.observation_types,
 # run). If this ever needs to fall back, call chatter.set_webhook(<ngrok-url> + '/telegram-webhook') once
 # to (re-)register the webhook.
 chatter = TelegramChatbot(CHATBOT_ENV_FILE, verbose=True)  # MailChatbot(...) / WhatsAppChatbot(...)
+
+
+def refresh_staleness_tag() -> str:
+    """ Recompute the "STALE MODELS (age Nd)" tag from the live pred_manager and set/clear it on `chatter`. """
+    tag = staleness_tag(preset_checkpoint_ages(pred_manager, _live_presets()), MODEL_MAX_AGE_DAYS)
+    chatter.message_tags['stale'] = tag
+    return tag
+
+
+refresh_staleness_tag()
+
+
+@timed_callback_decorator(callback=chatter)
+def check_model_staleness() -> None:
+    """
+    Daily 08:00: refresh the "STALE MODELS (age Nd)" tag and, if stale, send the once-a-day alert
+    (Paul / ADR-0012: stale predictions are flagged, never paused).
+    """
+    tag = refresh_staleness_tag()
+    if tag:
+        chatter(f"Live predictions use checkpoints older than {MODEL_MAX_AGE_DAYS} days. Fine-tuning "
+                f"(scheduled Mondays 18:30, or scripts/fine_tune_predictors.py) refreshes them.")
 
 
 ###################### DESCRIPTIVE FUNCTIONS ######################
@@ -737,6 +779,15 @@ def fine_tune_predictors(patience_tuple: [int] = (10,), presets_to_include: [str
     temp_pred_manager = PredictorManager(data_manager=data_manager, initialisation_dir=SAVED_MODELS, recursive=True,
                                          not_older_than_n_days=60,  # models of last two month
                                          )
+    if missing_predictor_presets(temp_pred_manager, list(presets_to_include)):
+        # Fine-tuning must still work after a missed cycle (FINDINGS_LEDGER.md #75, reviewer R2): without this
+        # the 60-day window empties on 2026-12-10 and the stale models could never be refreshed.
+        cutoff = stale_fallback_cutoff(SAVED_MODELS)
+        if cutoff is not None:
+            temp_pred_manager = PredictorManager(data_manager=data_manager, initialisation_dir=SAVED_MODELS,
+                                                 recursive=True, exclude_files_before=pd.Timestamp(cutoff))
+            chatter("No checkpoint inside the 60-day window for some presets: fine-tuning from the newest "
+                    "available checkpoints instead.")
 
     chatter(f"I am going to *fine-tune the predictors* with presets {presets_to_include}. This may take a while.")
     # fine tune best pred of defined types:
@@ -750,10 +801,9 @@ def fine_tune_predictors(patience_tuple: [int] = (10,), presets_to_include: [str
 
     # reinitialise predictor manager with small not_older_than_n_days
     global pred_manager  # modify beyond function scope
-    pred_manager = PredictorManager(data_manager=data_manager, initialisation_dir=SAVED_MODELS, recursive=True,
-                                    not_older_than_n_days=10,
-                                    # models of last week (and some more days if fine-tuning was delayed)
-                                    )
+    pred_manager = _load_pred_manager(newest_age_limit_days=10)
+    # models of last week (and some more days if fine-tuning was delayed); stale-tolerant like startup
+    refresh_staleness_tag()
 
     chatter("Fine-tuning runs finished!")
     chatter(describe_best_predictors(presets_to_include=presets_to_include))
@@ -930,10 +980,11 @@ def update_portfolio(issue_date_offset_days: int = 50, max_runtime_minutes: floa
         certificate (production has never used the real scraped issue date, SCRAPER_MIGRATION_AGENDA.md
         §5.4 -- this preserves that existing behaviour).
     max_runtime_minutes : float, optional
-        Wall-clock budget, measured from the call. After it, no further per-ISIN Stammdaten fallback
-        fetches are started (`KOCertificateSet.from_onvista_scrape(stammdaten_deadline=...)`), and
-        the remaining implausible certificates are carried forward. Defaults to 35 so a 16:15 run
-        finishes before predict_and_trade's 16:59 slot. Unbounded, this function ran 15.7h on
+        Wall-clock budget, measured from the call, capped at 16:50 on trading afternoons
+        (`pretrade_deadline`). It bounds the onvista bulk fetch (past it: `ScrapeDeadlineExceeded`, handled as
+        a total scrape failure -> everything carried forward) and the per-ISIN Stammdaten fallback fetches
+        (past it none are started; the rest are carried forward). A navigation already in flight is not
+        interrupted, so the overrun is bounded by one page timeout (30 s x 3 attempts), not zero. Unbounded, this function ran 15.7h on
         2026-11-12 and blocked the scheduler (FINDINGS_LEDGER.md #75).
 
     Notes
@@ -946,11 +997,13 @@ def update_portfolio(issue_date_offset_days: int = 50, max_runtime_minutes: floa
     global portfolio  # to use and later overwrite global var
 
     chatter("Fetching updated certificate data from onvista (primary) / deutsche-boerse (fallback).")
-    stammdaten_deadline = time.time() + 60 * max_runtime_minutes
+    # ONE absolute deadline for the whole function: min(now + budget, 16:50), covering the onvista bulk
+    # fetch AND the per-ISIN Stammdaten fallbacks (reviewer R2: the first version bounded only the latter).
+    deadline = pretrade_deadline(minutes=max_runtime_minutes)
 
     try:
-        onvista_frame = webinteraction.fetch_ko_certificates_from_onvista()
-    except Exception as e:   # total scrape failure -- log a full-failure run, don't crash the schedule
+        onvista_frame = webinteraction.fetch_ko_certificates_from_onvista(deadline=deadline)
+    except Exception as e:   # total scrape failure (incl. ScrapeDeadlineExceeded) -- log a full-failure run, don't crash the schedule
         chatter(f"onvista scrape failed entirely: {e}")
         onvista_frame = pd.DataFrame(columns=[
             'isin', 'wkn', 'direction', 'base_price', 'ko_threshold', 'valuation_date', 'bid_price',
@@ -962,7 +1015,7 @@ def update_portfolio(issue_date_offset_days: int = 50, max_runtime_minutes: floa
         underlying_price_series=data_manager.non_etf_env_interp_prices,
         previous_set=portfolio,
         issue_date_offset_days=issue_date_offset_days,
-        stammdaten_deadline=stammdaten_deadline,
+        stammdaten_deadline=deadline,
     )
     if report.stammdaten_skipped_deadline_isins:
         chatter(f"update_portfolio hit its {max_runtime_minutes:g}-min budget: skipped the Stammdaten "
@@ -1020,7 +1073,8 @@ def ensure_leverage_coverage() -> None:
 
     chatter(f"Leverage coverage check: {len(missing)} bucket(s) uncovered -- "
            f"searching onvista for replacement product(s).")
-    onvista_frame = webinteraction.fetch_ko_certificates_from_onvista()
+    deadline = pretrade_deadline()   # same absolute cap as update_portfolio (min(now+35min, 16:50))
+    onvista_frame = webinteraction.fetch_ko_certificates_from_onvista(deadline=deadline)
 
     # Wikifolio login is lazy: no browser session if every bucket has no candidate. Each candidate
     # goes in on its own, so that a rejected ISIN ("Kein Ergebnis") is persisted and the next-best
@@ -1029,6 +1083,8 @@ def ensure_leverage_coverage() -> None:
     driver_holder = []
 
     def _add_one(isin: str) -> None:
+        if time.time() > deadline:
+            raise webinteraction.ScrapeDeadlineExceeded("deadline passed before the next wikifolio add")
         if not driver_holder:
             driver_holder.append(webinteraction.login_to_wikifolio(WIKIFOLIO_USER_KEY[0], WIKIFOLIO_USER_KEY[1]))
         webinteraction.add_products_to_wikifolio(driver_holder[0], [isin])
@@ -1042,7 +1098,7 @@ def ensure_leverage_coverage() -> None:
 
     if newly_rejected:
         chatter(f"Wikifolio does not list {', '.join(newly_rejected)} -- recorded in "
-               f"{WIKIFOLIO_REJECTED_ISINS_FILE.name}, will not be proposed again.")
+               f"{WIKIFOLIO_REJECTED_ISINS_FILE.name}; excluded after a 2nd rejection (30-day expiry).")
     if still_missing:
         chatter(f"No addable onvista product currently exists for: {', '.join(still_missing)} "
                f"(none at this leverage, or all candidates rejected by wikifolio).")
@@ -1332,17 +1388,26 @@ function_schedule = {
     # 1st Saturday of the month, 12:00 -- hours before fine_tune_predictors (Mon 17:54), clear of other
     # Saturday jobs (PHASE2_IMPLEMENTATION_AGENDA.md §4c):
     monitor_drift: [[1, 2, 3, 4, 5, 6, 7], 5, 12, 0],
+
+    check_model_staleness: [None, None, 8, 0],   # daily: one alert while checkpoints are older than 30 days
 }
 
 # How long after its slot a missed run may still be caught up (FINDINGS_LEDGER.md #75): the Mac
 # sleeps through slots, and a long-running function blocks the single-threaded scheduler. Absent
-# entries keep the old exact-minute behaviour. The pre-trade chain gets a window that closes before
-# predict_and_trade's 16:59 slot, so a stale coverage/portfolio step never delays a timely
-# recommendation. The predict_and_trade window (3h, until 19:59) is a judgement call for review.
+# entries keep the old exact-minute behaviour.
+# Pre-trade chain: a step may START up to 16:45, and update_portfolio / ensure_leverage_coverage each stop
+# their scraping at an absolute deadline of min(start + 35 min, 16:50) (`pretrade_deadline`). That bounds
+# the page-level work, not a navigation already in flight (up to 3 x 30 s), so the chain is *designed* to hand
+# over before 16:59 but not guaranteed to: ensure_leverage_coverage and update_portfolio run one after the
+# other in the single-threaded scheduler and a slot that falls inside another function's runtime is queued,
+# not skipped. (The earlier comment here claimed the chain "never delays a timely recommendation"; that was
+# not true, and is corrected here, reviewer R2 2026-11-22.)
+# predict_and_trade: 90 minutes (16:59 -> 18:29). Anything dispatched at/after 17:30 (XETRA close) is tagged
+# "LATE, after close" (see the scheduler loop), because the recommendation then comes after the XETRA close.
 CATCH_UP_WINDOWS = {
     ensure_leverage_coverage: pd.Timedelta(minutes=40).to_pytimedelta(),   # 16:05 -> 16:45
     update_portfolio: pd.Timedelta(minutes=30).to_pytimedelta(),           # 16:15 -> 16:45
-    predict_and_trade: pd.Timedelta(hours=3).to_pytimedelta(),             # 16:59 -> 19:59
+    predict_and_trade: pd.Timedelta(minutes=90).to_pytimedelta(),          # 16:59 -> 18:29
     fine_tune_predictors: pd.Timedelta(hours=6).to_pytimedelta(),
     back_test_predictors: pd.Timedelta(hours=6).to_pytimedelta(),
     parametrize_predictors: pd.Timedelta(hours=6).to_pytimedelta(),
@@ -1448,7 +1513,16 @@ def responsive_workflow_process(shared_input_str: multiprocessing.Array, shared_
     # prepare scheduler
     verify_schedule(function_schedule)
     was_executed = [False] * len(function_schedule.keys())  # bools to prevent multiple execution
-    slot_ledger = SlotRunLedger(SLOT_LEDGER_FILE, function_schedule)
+    slot_ledger = SlotRunLedger(SLOT_LEDGER_FILE, function_schedule,
+                                alert=lambda text: chatter(f"Scheduler warning: {text}"))
+
+    # First message after every (re)start: what changed in behaviour, so a restart is never silent
+    # (reviewer R2 item 3, Paul-approved cap 2 per ADR-0014). A failure here must not stop the scheduler.
+    try:
+        chatter(f"Workflow started. Cap {env.max_direction_exposure:g} active, trims possible "
+                f"(a direction above the cap is sold down to it; see FINDINGS_LEDGER.md #74).")
+    except Exception as e:
+        print(f"startup message failed: {e!r}", file=sys.stderr, flush=True)
 
     # prepare chatbot:
     last_chatbot_input = ""
@@ -1456,11 +1530,22 @@ def responsive_workflow_process(shared_input_str: multiprocessing.Array, shared_
     # run while loop:
     while True:
         #### SCHEDULER ####
-        execute, func, was_executed, slot = check_schedule_with_catchup(
-            function_schedule, was_executed, slot_ledger, CATCH_UP_WINDOWS)
+        # The ledger mark/write happens INSIDE check_schedule_with_catchup, so it sits inside this try too:
+        # an unexpected error there must cost one poll, not the scheduler process (reviewer R2 item 2).
+        try:
+            execute, func, was_executed, slot = check_schedule_with_catchup(
+                function_schedule, was_executed, slot_ledger, CATCH_UP_WINDOWS)
+        except Exception as e:
+            chatter(f"Scheduler check raised {e!r} -- skipping this poll.")
+            time.sleep(5)
+            continue
+        late_tag = ""
         if execute and slot is not None and datetime.now() - slot > pd.Timedelta(minutes=1):
+            now_ = datetime.now()
             chatter(f"Catching up missed slot: {func.__name__} was due {slot:%H:%M}, running now "
-                   f"({datetime.now():%H:%M}).")
+                   f"({now_:%H:%M}).")
+            if func is predict_and_trade and is_late_run(now_):
+                late_tag = "LATE, after close"
         if execute:
             # A single scheduled function's unhandled exception used to kill this entire process --
             # confirmed live 2026-07-29: a KeyError deep in update_portfolio's certificate pricing
@@ -1468,10 +1553,13 @@ def responsive_workflow_process(shared_input_str: multiprocessing.Array, shared_
             # WorkflowProcess outright, silently taking every future scheduled trigger (including that
             # day's predict_and_trade) down with it, with no supervisor to notice or restart it. One
             # bad function must never be able to do that again.
+            chatter.message_tags['late'] = late_tag      # on every message of this run, cleared after
             try:
                 func(); log_execution(func)
             except Exception as e:
                 chatter(f"Scheduled function {func.__name__!r} raised {e!r} -- skipped, scheduler continues.")
+            finally:
+                chatter.message_tags['late'] = ""
 
         #### CHATBOT ANSWERER ####
         ##### at each iteration, check whether the connected chatbot process needs to read out information:

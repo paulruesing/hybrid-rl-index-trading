@@ -207,7 +207,12 @@ def dismiss_consent_dialog(page, timeout_ms: int = 5000) -> bool:
     return True
 
 
-def _goto_with_retry(page, url: str, timeout_ms: int, attempts: int = 3, backoff_s: float = 5.0) -> None:
+class ScrapeDeadlineExceeded(RuntimeError):
+    """ The wall-clock deadline passed before the scrape finished (FINDINGS_LEDGER.md #75, reviewer R2). """
+
+
+def _goto_with_retry(page, url: str, timeout_ms: int, attempts: int = 3, backoff_s: float = 5.0,
+                     deadline: Optional[float] = None) -> None:
     """ ``page.goto`` with a few retries on navigation timeout (onvista occasionally hangs on load). """
     for attempt in range(1, attempts + 1):
         try:
@@ -216,6 +221,8 @@ def _goto_with_retry(page, url: str, timeout_ms: int, attempts: int = 3, backoff
         except PlaywrightTimeoutError as e:
             if attempt == attempts:
                 raise RuntimeError(f"page navigation timed out {attempts}x for {url} ({e})")
+            if deadline is not None and time.time() > deadline:
+                raise ScrapeDeadlineExceeded(f"deadline passed while retrying {url}")
             time.sleep(backoff_s * attempt)
 
 
@@ -237,7 +244,8 @@ def fetch_ko_certificates_from_onvista(underlying_name: str = "DAX",
                                        leverage_ranges: Optional[list] = None,
                                        rows_per_leverage_view: int = 20,
                                        include_default_view: bool = True,
-                                       timeout_ms: int = 30000) -> pd.DataFrame:
+                                       timeout_ms: int = 30000,
+                                       deadline: Optional[float] = None) -> pd.DataFrame:
     """
     Bulk primary source (SCRAPER_MIGRATION_AGENDA.md §1.2.4, §3.2): scrapes onvista's KO-certificate
     finder table for the given underlying.
@@ -269,6 +277,11 @@ def fetch_ko_certificates_from_onvista(underlying_name: str = "DAX",
         Defaults to 20.
     include_default_view : bool, optional
         Whether to also scrape the unfiltered default view per direction. Defaults to True.
+    deadline : float, optional
+        Wall-clock epoch seconds (`time.time()`). Checked before every view and between navigation retries;
+        once passed, raises `ScrapeDeadlineExceeded` (a RuntimeError, so callers' existing total-failure
+        handling applies; a partial frame would fail the direction self-checks below anyway). A navigation
+        already in flight is not interrupted. None = no limit.
     timeout_ms : int, optional
         Timeout in milliseconds for each page navigation (retried, see ``_goto_with_retry``) and for
         the table to render. Defaults to 30000.
@@ -322,8 +335,12 @@ def fetch_ko_certificates_from_onvista(underlying_name: str = "DAX",
                 direction_isins = set()
                 for view_name, query, max_rows in _view_specs(direction):
                     url = f"{base_url}?{query}"
+                    if deadline is not None and time.time() > deadline:
+                        raise ScrapeDeadlineExceeded(f"deadline passed before view {view_name!r}")
                     try:
-                        _goto_with_retry(page, url, timeout_ms=timeout_ms)
+                        _goto_with_retry(page, url, timeout_ms=timeout_ms, deadline=deadline)
+                    except ScrapeDeadlineExceeded:
+                        raise
                     except RuntimeError as e:
                         raise RuntimeError(f"onvista finder table ({view_name}): {e}")
                     if not consent_handled:   # the consent cookie then persists in this context
@@ -415,35 +432,66 @@ class WikifolioProductNotFound(ValueError):
 
 class RejectedIsinStore:
     """
-    Persisted set of ISINs that wikifolio rejected (`WikifolioProductNotFound`), so that
+    Persisted record of ISINs that wikifolio rejected (`WikifolioProductNotFound`), so that
     `find_isin_for_leverage_gap` stops proposing them (FINDINGS_LEDGER.md #75).
 
-    A JSON file ``{isin: {"first_rejected": "YYYY-MM-DD", "reason": str}}``, written atomically
-    (tmp + os.replace). Entries never expire. To retry an ISIN, delete its entry by hand.
+    A single "Kein Ergebnis" can be a transient typeahead failure, so an ISIN is only EXCLUDED once it
+    has been rejected on at least `min_hits` distinct days within the last `expiry_days` days (reviewer
+    R2, 2026-11-22: 2 hits, 30 days). The exclusion lapses by itself when the latest hit is older than that,
+    so a product wikifolio later adds gets another chance. Within one run `fill_leverage_gaps` already
+    never retries a rejected ISIN, so a first hit costs nothing but one extra search the next day.
+
+    A JSON file ``{isin: {"hits": ["YYYY-MM-DD", ...], "reason": str}}``, written atomically
+    (tmp + os.replace). I/O errors on read mean "no history" (fail open: the worst case is one more
+    wikifolio search), and on write are swallowed after being printed.
     """
 
-    def __init__(self, path: Union[Path, str]):
+    def __init__(self, path: Union[Path, str], min_hits: int = 2, expiry_days: int = 30):
         self.path = Path(path)
+        self.min_hits = min_hits
+        self.expiry_days = expiry_days
         self._entries = {}
-        if self.path.exists():
-            with open(self.path, encoding="utf-8") as f:
-                self._entries = json.load(f)
+        try:
+            if self.path.exists():
+                with open(self.path, encoding="utf-8") as f:
+                    loaded = json.load(f)
+                if isinstance(loaded, dict):
+                    self._entries = loaded
+        except (OSError, ValueError) as e:
+            print(f"RejectedIsinStore: could not read {self.path.name} ({e!r}); starting empty")
+
+    def _active_hits(self, isin: str, now: datetime) -> list:
+        cutoff = (now - pd.Timedelta(days=self.expiry_days)).strftime("%Y-%m-%d")
+        return sorted({h for h in self._entries.get(isin, {}).get("hits", []) if h > cutoff})
+
+    def is_excluded(self, isin: str, now: datetime = None) -> bool:
+        return len(self._active_hits(isin, now or datetime.now())) >= self.min_hits
 
     def __contains__(self, isin: str) -> bool:
-        return isin in self._entries
+        return self.is_excluded(isin)
 
-    def isins(self) -> set:
-        return set(self._entries)
+    def isins(self, now: datetime = None) -> set:
+        """ ISINs currently excluded (>= min_hits distinct hit days within expiry_days). """
+        now = now or datetime.now()
+        return {i for i in self._entries if self.is_excluded(i, now)}
 
-    def add(self, isin: str, reason: str = "") -> None:
-        if isin in self._entries:
+    def add(self, isin: str, reason: str = "", now: datetime = None) -> None:
+        """ Record one rejection (at most one hit per calendar day). """
+        now = now or datetime.now()
+        today = now.strftime("%Y-%m-%d")
+        entry = self._entries.setdefault(isin, {"hits": [], "reason": ""})
+        if today in entry["hits"]:
             return
-        self._entries[isin] = {"first_rejected": datetime.now().strftime("%Y-%m-%d"), "reason": reason[:300]}
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(self.path.suffix + ".tmp")
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(self._entries, f, indent=1, sort_keys=True)
-        os.replace(tmp, self.path)
+        entry["hits"] = sorted(self._active_hits(isin, now) + [today])
+        entry["reason"] = reason[:300]
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(self._entries, f, indent=1, sort_keys=True)
+            os.replace(tmp, self.path)
+        except OSError as e:
+            print(f"RejectedIsinStore: could not write {self.path.name} ({e!r}); kept in memory")
 
 
 def find_isin_for_leverage_gap(onvista_df: pd.DataFrame, direction: Literal['long', 'short'],
