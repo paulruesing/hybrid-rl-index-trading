@@ -70,6 +70,7 @@ Ledger rows (#NN) and doc sections this rests on.
 | [0013](0013-approve-data-strategy-phase-0-1.md) | Approve DATA_STRATEGY Phase 0 remainder + Phase 1 (vol-targeted long base) | Accepted (amended: leverage 0 allowed, momentum in scope) | not implemented |
 | [0014](0014-exposure-cap-in-production.md) | Per-direction exposure cap 2.0 in production | Accepted (cap 2.0) | in code (opt-in, off) |
 | [0015](0015-move-repo-out-of-icloud.md) | Move the repo out of iCloud Drive | **Proposed** | not implemented |
+| [0016](0016-production-sizing-after-phase1.md) | Production sizing after Phase 1 (D4_cap dominated by 1× B&H) | **Proposed** | not implemented |
 
 ## CLAUDE.md pointer (applied by trading-chief 2026-11-22)
 
