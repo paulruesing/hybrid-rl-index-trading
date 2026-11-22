@@ -6,7 +6,7 @@ before 2026-11-22 none succeeded; and nothing recorded what Paul really trades v
 (`trade_log.csv`'s `completed` flag is never set, FINDINGS_LEDGER #70). This module appends one row per snapshot to
 `data/portfolios/wikifolio_snapshots.csv`, independent of the prediction chain. It reuses the existing scraper
 (`web_interaction.login_to_wikifolio` + `scrape_portfolio_holdings_from_wikifolio`); it adds no login flow, never
-clicks anything that trades, and never raises into the caller's driver cleanup.
+clicks anything that trades, and closes the browser it opened even when the scrape fails.
 
 Not recorded: wikifolio's own order/trade history. The existing scraper only reads the holdings table; scraping
 the history needs selectors only a live session can establish. Executed trades are instead DERIVED from consecutive
@@ -76,3 +76,48 @@ def take_snapshot(path, login: Callable[[], object], scrape: Callable[[object], 
         except Exception:
             pass
     return append_snapshot(path, cash, value, shares, prices, now=now)
+
+
+class FailureGuard:
+    """
+    Stops the daily snapshot after `max_failures` CONSECUTIVE failures (reviewer R6, 2026-11-22): every snapshot is a
+    real wikifolio login, and repeated failing logins must not go on daily (account lockout would also take down the
+    16:59 `predict_and_trade` login). State is a small JSON file; delete it to re-enable. Reading a missing or
+    unreadable file means "no failures yet" (fail open: at worst one more login per day); a failed write is ignored.
+    """
+
+    def __init__(self, path, max_failures: int = 3):
+        self.path = Path(path)
+        self.max_failures = max_failures
+        self.failures = 0
+        try:
+            if self.path.exists():
+                self.failures = int(json.loads(self.path.read_text()).get("consecutive_failures", 0))
+        except (OSError, ValueError, TypeError, AttributeError):
+            self.failures = 0
+
+    @property
+    def disabled(self) -> bool:
+        return self.failures >= self.max_failures
+
+    def _save(self) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+            tmp.write_text(json.dumps({"consecutive_failures": self.failures,
+                                       "updated": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}))
+            os.replace(tmp, self.path)
+        except OSError:
+            pass
+
+    def record_success(self) -> None:
+        if self.failures:
+            self.failures = 0
+            self._save()
+
+    def record_failure(self) -> bool:
+        """ Count a failure; True exactly once: on the failure that reaches `max_failures` (the moment to alert). """
+        was_disabled = self.disabled
+        self.failures += 1
+        self._save()
+        return self.disabled and not was_disabled

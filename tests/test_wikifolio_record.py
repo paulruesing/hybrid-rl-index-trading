@@ -10,12 +10,14 @@ import sys
 import tempfile
 from datetime import datetime
 from pathlib import Path
+from unittest import mock
 
 import pandas as pd
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 from src.pipeline import wikifolio_record as wr
+from src.pipeline import web_interaction as wi
 from src.dashboard import wikifolio_compare as wc
 
 MON = datetime(2026, 11, 23)
@@ -25,8 +27,8 @@ MON = datetime(2026, 11, 23)
 def test_append_writes_header_once_and_drops_zero_positions():
     with tempfile.TemporaryDirectory() as t:
         p = Path(t) / "sub" / "wikifolio_snapshots.csv"
-        wr.append_snapshot(p, 100.0, 1000.0, {"A": 5, "Z": 0}, {"A": 9.5, "Z": None}, now=MON.replace(hour=21, minute=30))
-        wr.append_snapshot(p, 90.0, 990.0, {"A": 5}, {"A": 9.0}, now=MON.replace(day=24, hour=21, minute=30))
+        wr.append_snapshot(p, 100.0, 1000.0, {"A": 5, "Z": 0}, {"A": 9.5, "Z": None}, now=MON.replace(hour=17, minute=35))
+        wr.append_snapshot(p, 90.0, 990.0, {"A": 5}, {"A": 9.0}, now=MON.replace(day=24, hour=17, minute=35))
         df = pd.read_csv(p)
         assert list(df.columns) == wr.SNAPSHOT_COLUMNS and len(df) == 2
         assert json.loads(df.loc[0, "holdings_json"]) == {"A": 5.0}          # zero positions dropped
@@ -52,7 +54,7 @@ def test_take_snapshot_closes_browser_and_writes_row():
     with tempfile.TemporaryDirectory() as t:
         p = Path(t) / "s.csv"
         row = wr.take_snapshot(p, login=lambda: drv, scrape=lambda d: (10.0, 100.0, {"A": 2.0}, {"A": 5.0}),
-                               now=MON.replace(hour=21, minute=30))
+                               now=MON.replace(hour=17, minute=35))
         assert drv.quit_called and row["cash"] == 10.0 and len(pd.read_csv(p)) == 1
 
 
@@ -63,7 +65,7 @@ def test_scrape_failure_closes_browser_writes_nothing_and_propagates():
     with tempfile.TemporaryDirectory() as t:
         p = Path(t) / "s.csv"
         try:
-            wr.take_snapshot(p, login=lambda: drv, scrape=boom, now=MON.replace(hour=21, minute=30))
+            wr.take_snapshot(p, login=lambda: drv, scrape=boom, now=MON.replace(hour=17, minute=35))
             raise AssertionError("expected RuntimeError")
         except RuntimeError:
             pass
@@ -84,28 +86,89 @@ def _workflow_tree():
     return ast.parse((REPO / "src" / "workflow.py").read_text())
 
 
-def test_workflow_schedules_snapshot_outside_the_trade_chain_and_never_trades():
+def test_workflow_schedules_snapshot_after_the_chain_and_never_trades():
     src = (REPO / "src" / "workflow.py").read_text()
     m = re.search(r"snapshot_wikifolio: \[None, \[0, 1, 2, 3, 4\], (\d+), (\d+)\]", src)
-    assert m and (int(m.group(1)), int(m.group(2))) == (21, 30)
-    assert wr.snapshot_allowed(datetime(2026, 11, 23, 21, 30))
-    w = re.search(r"snapshot_wikifolio: pd\.Timedelta\(hours=(\d+)\)", src)
-    assert w and 21.5 + int(w.group(1)) <= 24 + 6.5, "catch-up must end before 06:30, long before 16:00"
+    assert m and (int(m.group(1)), int(m.group(2))) == (17, 35)
+    assert wr.snapshot_allowed(datetime(2026, 11, 23, 17, 35)) and not wr.snapshot_allowed(datetime(2026, 11, 23, 17, 29))
+    w = re.search(r"snapshot_wikifolio: pd\.Timedelta\(hours=(\d+), minutes=(\d+)\)", src)
+    end_min = 17 * 60 + 35 + int(w.group(1)) * 60 + int(w.group(2))
+    assert w and end_min <= 23 * 60 + 59, "catch-up must end the same day (no midnight crossing)"
+    assert "until 06:30" not in src and "21:30" not in src[src.index("def snapshot_wikifolio"):src.index("def log_trade_recommendations")]
     fn = next(n for n in _workflow_tree().body if isinstance(n, ast.FunctionDef) and n.name == "snapshot_wikifolio")
     body = ast.unparse(fn)
     assert "login_to_wikifolio" in body and "scrape_portfolio_holdings_from_wikifolio" in body
+    assert "page_load_timeout_s=45" in body, "explicit 45 s page-load timeout"
     for forbidden in ("add_products_to_wikifolio", "safe_click", ".click(", "send_keys", "trade_implementor"):
         assert forbidden not in body, f"snapshot must be read-only, found {forbidden}"
-    # defined before function_schedule (module-level dict references the function object)
     order = {n.name: n.lineno for n in _workflow_tree().body if isinstance(n, ast.FunctionDef)}
     sched = next(n.lineno for n in _workflow_tree().body if isinstance(n, ast.Assign)
                  and getattr(n.targets[0], "id", "") == "function_schedule")
     assert order["snapshot_wikifolio"] < sched
 
 
+# ---------------------------------------------------------------- failure guard (no daily retries of a failing login)
+def test_guard_stops_after_three_consecutive_failures_and_alerts_once():
+    with tempfile.TemporaryDirectory() as t:
+        p = Path(t) / "state.json"
+        g = wr.FailureGuard(p)
+        assert not g.disabled
+        assert [g.record_failure() for _ in range(3)] == [False, False, True]     # alert exactly on the 3rd
+        assert wr.FailureGuard(p).disabled                                         # persisted across processes
+        assert g.record_failure() is False                                         # no second alert
+        p.unlink()
+        assert not wr.FailureGuard(p).disabled                                     # delete the file to re-enable
+
+
+def test_guard_success_resets_and_bad_state_file_fails_open():
+    with tempfile.TemporaryDirectory() as t:
+        p = Path(t) / "state.json"
+        g = wr.FailureGuard(p)
+        g.record_failure(); g.record_failure(); g.record_success()
+        assert wr.FailureGuard(p).failures == 0
+        p.write_text("garbage")
+        assert wr.FailureGuard(p).failures == 0
+
+
+def test_workflow_uses_guard_before_login_and_resets_on_success():
+    body = ast.unparse(next(n for n in _workflow_tree().body if isinstance(n, ast.FunctionDef) and n.name == "snapshot_wikifolio"))
+    assert body.index("guard.disabled") < body.index("take_snapshot")
+    assert "guard.record_failure()" in body and "guard.record_success()" in body and "raise" in body
+
+
+# ---------------------------------------------------------------- login: driver closed on failure, explicit timeout
+def test_login_quits_the_driver_when_it_fails_and_sets_the_timeout_first():
+    drv = mock.MagicMock()
+    drv.get.side_effect = RuntimeError("net down")
+    with mock.patch.object(wi.webdriver, "Chrome", return_value=drv), mock.patch.object(wi, "Service"), \
+         mock.patch.object(wi, "get_driver_options"):
+        try:
+            wi.login_to_wikifolio("u", "p", page_load_timeout_s=45)
+            raise AssertionError("expected RuntimeError")
+        except RuntimeError:
+            pass
+    drv.set_page_load_timeout.assert_called_once_with(45)
+    drv.quit.assert_called_once()
+    names = [c[0] for c in drv.method_calls]
+    assert names.index("set_page_load_timeout") < names.index("get")
+
+
+def test_login_default_sets_no_timeout():
+    drv = mock.MagicMock()
+    drv.get.side_effect = RuntimeError("x")
+    with mock.patch.object(wi.webdriver, "Chrome", return_value=drv), mock.patch.object(wi, "Service"), \
+         mock.patch.object(wi, "get_driver_options"):
+        try:
+            wi.login_to_wikifolio("u", "p")
+        except RuntimeError:
+            pass
+    drv.set_page_load_timeout.assert_not_called()
+    drv.quit.assert_called_once()
+
+
 # ---------------------------------------------------------------- comparison
 def _snaps(rows):   # rows: [(date str, {isin: shares})]
-    return pd.DataFrame([{"snapshot_timestamp": f"{d} 21:30:00", "cash": 0.0, "value": 0.0,
+    return pd.DataFrame([{"snapshot_timestamp": f"{d} 17:35:00", "cash": 0.0, "value": 0.0,
                           "holdings_json": json.dumps(h)} for d, h in rows])
 
 
@@ -137,12 +200,69 @@ def test_compare_statuses():
     assert _status(cmp, "2026-11-24", "C") == wc.STATUS_UNRECOMMENDED           # held something nobody recommended
     assert _status(cmp, "2026-11-26", "E") == wc.STATUS_UNRECOMMENDED
     s = wc.adherence_summary(cmp)
-    assert s["n_judged"] == 4 and s["n_followed"] == 3 and s["n_no_snapshot"] == 1 and s["n_unrecommended"] >= 2
+    assert (s["n_full"], s["n_partial"], s["n_later"], s["n_not"]) == (1, 1, 1, 1)         # four separate counts
+    assert "n_followed" not in s, "no single 'followed' figure"
+    assert s["n_no_snapshot"] == 1 and s["n_unrecommended"] >= 2
+
+
+def test_next_day_change_is_not_counted_twice():
+    # Day1 rec buy 100 not done; Day2 rec buy 100 and the 100 shares arrive on day 2: same-day claim wins, day-1 rec stays "nicht"
+    snaps = _snaps([("2026-11-23", {}), ("2026-11-24", {}), ("2026-11-25", {"A": 100.0})])
+    cmp = wc.compare(_recs([("2026-11-24", "A", 100, "buy"), ("2026-11-25", "A", 100, "buy")]), snaps)
+    assert _status(cmp, "2026-11-24", "A") == wc.STATUS_NO
+    assert _status(cmp, "2026-11-25", "A") == wc.STATUS_FULL
+    # and a "later" claim removes the change from "ohne Empfehlung": no leftover row for it
+    cmp2 = wc.compare(_recs([("2026-11-24", "A", 100, "buy")]), snaps)
+    assert _status(cmp2, "2026-11-24", "A") == wc.STATUS_LATER
+    assert not (cmp2["Status"] == wc.STATUS_UNRECOMMENDED).any(), cmp2
+    # one change cannot satisfy two earlier recommendations
+    snaps3 = _snaps([("2026-11-23", {}), ("2026-11-24", {}), ("2026-11-25", {}), ("2026-11-26", {"A": 100.0})])
+    cmp3 = wc.compare(_recs([("2026-11-24", "A", 100, "buy"), ("2026-11-25", "A", 100, "buy")]), snaps3)
+    assert _status(cmp3, "2026-11-24", "A") == wc.STATUS_NO and _status(cmp3, "2026-11-25", "A") == wc.STATUS_LATER, cmp3
+
+
+def test_previous_snapshot_must_be_the_prior_trading_day():
+    # Monday and Wednesday snapshots, Tuesday missing: the Wednesday change spans two days -> cannot be judged
+    snaps = _snaps([("2026-11-23", {}), ("2026-11-25", {"A": 100.0})])
+    cmp = wc.compare(_recs([("2026-11-25", "A", 100, "buy")]), snaps)
+    assert _status(cmp, "2026-11-25", "A") == wc.STATUS_NO_SNAPSHOT
+    assert not (cmp["Status"] == wc.STATUS_UNRECOMMENDED).any()
+    # Friday -> Monday is consecutive trading days and is judged
+    snaps2 = _snaps([("2026-11-27", {}), ("2026-11-30", {"A": 100.0})])
+    assert _status(wc.compare(_recs([("2026-11-30", "A", 100, "buy")]), snaps2), "2026-11-30", "A") == wc.STATUS_FULL
+
+
+def test_same_day_duplicate_recommendations_take_the_last_not_the_sum():
+    snaps = _snaps([("2026-11-23", {}), ("2026-11-24", {"A": 100.0})])
+    recs = pd.DataFrame([{"timestamp": pd.Timestamp(f"2026-11-24 {h}"), "isin": "A", "amount": 100.0, "action": "buy"}
+                         for h in ("16:59:00", "17:20:00")])
+    cmp = wc.compare(recs, snaps)
+    assert len(cmp[cmp["ISIN"] == "A"]) == 1 and cmp.iloc[0]["Empfohlen"].endswith(" 100")   # not 200
+    assert cmp.iloc[0]["Status"] == wc.STATUS_FULL
+    last_wins = pd.DataFrame([{"timestamp": pd.Timestamp("2026-11-24 16:59:00"), "isin": "A", "amount": 100.0, "action": "buy"},
+                              {"timestamp": pd.Timestamp("2026-11-24 17:20:00"), "isin": "A", "amount": 400.0, "action": "buy"}])
+    assert wc.compare(last_wins, snaps).iloc[0]["Status"] == wc.STATUS_PARTIAL           # judged against the LAST (400)
+
+
+def test_caption_states_the_limits_and_page_has_no_single_followed_number():
+    page = (REPO / "src" / "dashboard" / "pages" / "performance.py").read_text()
+    # implicit string concatenation splits sentences across source lines: compare against the real string constants
+    text = " ".join(n.value for n in ast.walk(ast.parse(page)) if isinstance(n, ast.Constant) and isinstance(n.value, str))
+    assert "Knock-out" in text and "kein Verkauf" in text                                          # (e) KO/expiry is not a sale
+    assert "Gleiche Richtung in anderer ISIN zählt nicht als gefolgt" in text                       # (f)
+    assert "beurteilbaren Empfehlungen wurden" not in text and "n_followed" not in page
+    card = page[page.index("3b. recommended vs actually held"):page.index("# ------------------------------------------------------------------ 4.")]
+    for k in ("n_full", "n_partial", "n_later", "n_not"):
+        assert k in card
 
 
 def test_compare_wrong_direction_is_not_followed_and_no_snapshots_at_all():
     snaps = _snaps([("2026-11-23", {"A": 100.0}), ("2026-11-24", {"A": 150.0})])
-    assert _status(wc.compare(_recs([("2026-11-24", "A", 50, "sell")]), snaps), "2026-11-24", "A") == wc.STATUS_NO   # bought instead
+    cmp = wc.compare(_recs([("2026-11-24", "A", 50, "sell")]), snaps)                       # he BOUGHT 50 instead
+    rec_row = cmp[cmp["Empfohlen"] != "–"].iloc[0]
+    assert rec_row["Status"] == wc.STATUS_NO and rec_row["Veränderung"] == 0.0
+    extra = cmp[cmp["Status"] == wc.STATUS_UNRECOMMENDED].iloc[0]                           # and the purchase is reported
+    assert extra["ISIN"] == "A" and extra["Veränderung"] == 50.0
     none = wc.compare(_recs([("2026-11-24", "A", 50, "buy")]), None)
     assert list(none["Status"]) == [wc.STATUS_NO_SNAPSHOT]
 

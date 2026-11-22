@@ -7,10 +7,20 @@ snapshots (`wikifolio_snapshots.csv`: snapshot_timestamp, cash, value, holdings_
 DERIVED from the change in shares per ISIN between consecutive snapshot days; wikifolio's own order history is
 not scraped. Resolution is therefore one day: several trades in a day net out, and a trade made after that day's
 snapshot shows up in the next day's change (reported as "später umgesetzt").
+
+Rules (reviewer R6, 2026-11-22):
+  - Two snapshot days are only compared if they are consecutive WEEKDAYS (exchange holidays are not modelled, so a
+    holiday gap also yields "kein Snapshot"): a change spread over a missing day cannot be pinned to a recommendation.
+  - A change is attributed to at most one recommendation. Same-day claims come first; a next-day change can only
+    satisfy an earlier recommendation ("später umgesetzt") with what no same-day recommendation used, and what is
+    attributed is then removed from "ohne Empfehlung".
+  - Several recommendations for the same ISIN on one day: the LAST one counts (the log repeats the same buy daily; they
+    are not additive).
 """
 import json
 from typing import Optional
 
+import numpy as np
 import pandas as pd
 
 FULL, PARTIAL = 0.9, 0.1          # share of the recommended amount that was actually traded
@@ -37,69 +47,98 @@ def daily_holdings(snaps: pd.DataFrame) -> pd.DataFrame:
 
 
 def daily_changes(daily: pd.DataFrame) -> pd.DataFrame:
-    """ Share changes per ISIN between consecutive snapshot days: columns day (the LATER day), isin, delta. """
+    """
+    Share changes per ISIN between a snapshot day and the PREVIOUS WEEKDAY's snapshot: columns day (the later day),
+    isin, delta. Pairs that are not consecutive weekdays produce no rows (see module docstring).
+    """
     rows = []
-    prev = None
+    prev_day, prev = None, None
     for _, r in daily.iterrows():
-        if prev is not None:
+        if prev is not None and int(np.busday_count(prev_day.date(), r["day"].date())) == 1:
             for isin in set(prev) | set(r["holdings"]):
                 delta = r["holdings"].get(isin, 0.0) - prev.get(isin, 0.0)
                 if abs(delta) > 1e-9:
                     rows.append({"day": r["day"], "isin": isin, "delta": delta})
-        prev = r["holdings"]
+        prev_day, prev = r["day"], r["holdings"]
     return pd.DataFrame(rows, columns=["day", "isin", "delta"])
 
 
-def _ratio(action: str, amount: float, delta: float) -> float:
-    traded = delta if action == "buy" else -delta if action == "sell" else 0.0
-    return traded / amount if amount else 0.0
+def comparable_days(daily: pd.DataFrame) -> set:
+    """ Days whose snapshot has a snapshot on the previous weekday to compare with (a change, or none, is then real). """
+    days = list(daily["day"])
+    return {d for prev, d in zip(days, days[1:]) if int(np.busday_count(prev.date(), d.date())) == 1}
+
+
+def _traded(action: str, delta: float) -> float:
+    """ Signed change expressed in the recommended direction (positive = went the recommended way). """
+    return delta if action == "buy" else -delta if action == "sell" else 0.0
 
 
 def compare(trade_log: pd.DataFrame, snaps: Optional[pd.DataFrame]) -> pd.DataFrame:
     """
-    One row per (recommendation day, ISIN), plus one per day/ISIN that changed without a recommendation.
+    One row per (recommendation day, ISIN), plus one per remaining unexplained change ("ohne Empfehlung").
 
-    Columns: Tag, ISIN, Empfohlen (text), Veränderung (shares), Status. `Veränderung` is the change between the
-    snapshot of that day and the previous snapshot day. If there is no snapshot for the day, or no previous one
-    to compare with, the status is "kein Snapshot".
+    Columns: Tag, ISIN, Empfohlen (text), Veränderung (shares attributed or left over), Status.
     """
     cols = ["Tag", "ISIN", "Empfohlen", "Veränderung", "Status"]
     rec = trade_log.copy()
     rec["day"] = pd.to_datetime(rec["timestamp"]).dt.normalize()
-    rec = rec.groupby(["day", "isin", "action"], as_index=False)["amount"].sum()   # a day's duplicates net up
+    rec = (rec.sort_values("timestamp").groupby(["day", "isin"], as_index=False).last())     # last one of a day, not the sum
     daily = daily_holdings(snaps) if snaps is not None and len(snaps) else pd.DataFrame(columns=["day", "holdings"])
     days = list(daily["day"])
+    ok_days = comparable_days(daily) if len(daily) else set()
     changes = daily_changes(daily) if len(daily) else pd.DataFrame(columns=["day", "isin", "delta"])
-    delta_of = {(r.day, r.isin): r.delta for r in changes.itertuples()}
-    out, recommended_keys = [], set()
+    remaining = {(r.day, r.isin): float(r.delta) for r in changes.itertuples()}
+    attributed = {}                                   # (rec day, isin) -> (delta taken, status)
+
+    def take(day, isin, action, amount):
+        """ Claim up to `amount` of the change on (day, isin) in the recommended direction; returns the claimed share count. """
+        have = _traded(action, remaining.get((day, isin), 0.0))
+        got = max(0.0, min(have, amount))
+        if got:
+            remaining[(day, isin)] -= got if action == "buy" else -got
+        return got
+
+    # pass 1: same-day claims (priority); pass 2: next-day claims on what is left over
+    first = {}
     for r in rec.itertuples():
-        recommended_keys.add((r.day, r.isin))
-        text = f"{'Kaufen' if r.action == 'buy' else 'Verkaufen' if r.action == 'sell' else r.action} {r.amount:,.0f}"
-        if r.day not in days or days.index(r.day) == 0:
-            out.append((r.day, r.isin, text, None, STATUS_NO_SNAPSHOT))
+        if r.day not in ok_days:
+            attributed[(r.day, r.isin)] = (None, STATUS_NO_SNAPSHOT)
             continue
-        d0 = delta_of.get((r.day, r.isin), 0.0)
-        ratio = _ratio(r.action, r.amount, d0)
+        got = take(r.day, r.isin, r.action, r.amount)
+        ratio = got / r.amount if r.amount else 0.0
         status = STATUS_FULL if ratio >= FULL else STATUS_PARTIAL if ratio >= PARTIAL else STATUS_NO
+        first[(r.day, r.isin)] = (got, status)
+    for r in rec.itertuples():
+        if (r.day, r.isin) not in first:
+            continue
+        got, status = first[(r.day, r.isin)]
         if status == STATUS_NO:
             i = days.index(r.day)
-            if i + 1 < len(days):
-                nxt = delta_of.get((days[i + 1], r.isin), 0.0)
-                if _ratio(r.action, r.amount, nxt) >= 0.5:
-                    status, d0 = STATUS_LATER, nxt
-        out.append((r.day, r.isin, text, d0, status))
-    for (day, isin), delta in delta_of.items():
-        if (day, isin) not in recommended_keys:
-            out.append((day, isin, "–", delta, STATUS_UNRECOMMENDED))
-    res = pd.DataFrame(out, columns=cols).sort_values(["Tag", "ISIN"], ascending=[False, True]).reset_index(drop=True)
-    return res
+            if i + 1 < len(days) and days[i + 1] in ok_days:
+                later = take(days[i + 1], r.isin, r.action, r.amount)
+                if r.amount and later / r.amount >= 0.5:
+                    got, status = later, STATUS_LATER
+        attributed[(r.day, r.isin)] = (got if status != STATUS_NO else 0.0, status)
+
+    out = []
+    for r in rec.itertuples():
+        text = f"{'Kaufen' if r.action == 'buy' else 'Verkaufen' if r.action == 'sell' else r.action} {r.amount:,.0f}"
+        got, status = attributed[(r.day, r.isin)]
+        signed = None if got is None else (0.0 if not got else got if r.action == "buy" else -got)
+        out.append((r.day, r.isin, text, signed, status))
+    for (day, isin), left in remaining.items():
+        if abs(left) > 1e-9:
+            out.append((day, isin, "–", left, STATUS_UNRECOMMENDED))
+    return pd.DataFrame(out, columns=cols).sort_values(["Tag", "ISIN"], ascending=[False, True]).reset_index(drop=True)
 
 
 def adherence_summary(cmp: pd.DataFrame) -> dict:
-    """ Counts over rows that could be judged (status not "kein Snapshot" / "ohne Empfehlung"). """
-    judged = cmp[~cmp["Status"].isin([STATUS_NO_SNAPSHOT, STATUS_UNRECOMMENDED])]
-    n = len(judged)
-    followed = int(judged["Status"].isin([STATUS_FULL, STATUS_PARTIAL, STATUS_LATER]).sum())
-    return {"n_judged": n, "n_followed": followed, "n_not": n - followed,
-            "n_unrecommended": int((cmp["Status"] == STATUS_UNRECOMMENDED).sum()),
-            "n_no_snapshot": int((cmp["Status"] == STATUS_NO_SNAPSHOT).sum())}
+    """
+    Four separate counts, deliberately NO single "followed" figure (reviewer R6): fully / partially / later / not
+    implemented, plus changes without a recommendation and recommendations that could not be judged.
+    """
+    c = cmp["Status"].value_counts()
+    full, part, later, no = (int(c.get(x, 0)) for x in (STATUS_FULL, STATUS_PARTIAL, STATUS_LATER, STATUS_NO))
+    return {"n_full": full, "n_partial": part, "n_later": later, "n_not": no, "n_judged": full + part + later + no,
+            "n_unrecommended": int(c.get(STATUS_UNRECOMMENDED, 0)), "n_no_snapshot": int(c.get(STATUS_NO_SNAPSHOT, 0))}

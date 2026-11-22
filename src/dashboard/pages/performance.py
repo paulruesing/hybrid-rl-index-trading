@@ -229,12 +229,18 @@ try:
         summ = wc.adherence_summary(cmp)
         n_days = wc.daily_holdings(snaps_w.data).shape[0]
         if summ["n_judged"]:
-            st.markdown(f"**{summ['n_followed']} von {summ['n_judged']}** beurteilbaren Empfehlungen wurden (ganz, teilweise "
-                        f"oder später) umgesetzt. {summ['n_unrecommended']} Veränderungen ohne Empfehlung.")
-        st.caption(f"Grundlage: {n_days} tägliche Wikifolio-Snapshots (Stand letzter Snapshot: "
+            st.markdown(f"Von {summ['n_judged']} beurteilbaren Empfehlungen: **{summ['n_full']} umgesetzt**, "
+                        f"**{summ['n_partial']} teilweise**, **{summ['n_later']} später (Folgetag)**, "
+                        f"**{summ['n_not']} nicht umgesetzt**. Dazu {summ['n_unrecommended']} Veränderungen ohne Empfehlung "
+                        f"und {summ['n_no_snapshot']} Empfehlungen ohne vergleichbaren Snapshot.")
+        st.caption(f"Grundlage: {n_days} tägliche Wikifolio-Snapshots (letzter: "
                    f"{fmt_date(snaps_w.data['snapshot_timestamp'].max(), True, True)}). Ausgeführte Trades werden aus der "
-                   "Änderung der Stückzahl je ISIN zwischen zwei Snapshot-Tagen abgeleitet (Auflösung: ein Tag; die "
-                   "Wikifolio-Orderhistorie selbst wird nicht ausgelesen).")
+                   "Änderung der Stückzahl je ISIN zwischen zwei aufeinanderfolgenden Börsentagen abgeleitet (Auflösung: ein "
+                   "Tag; mehrere Trades eines Tages saldieren sich; die Wikifolio-Orderhistorie selbst wird nicht ausgelesen; "
+                   "Feiertage werden nicht berücksichtigt). **Grenzen:** Ein Rückgang der Stückzahl kann ein Knock-out oder "
+                   "Ablauf des Zertifikats sein und ist dann kein Verkauf. „Umgesetzt“ heißt nur: gleiche ISIN, gleiche "
+                   "Richtung, passende Menge. Es belegt nicht, dass die Empfehlung der Grund war. Gleiche Richtung in "
+                   "anderer ISIN zählt nicht als gefolgt.")
         shown = cmp.copy()
         shown["Tag"] = shown["Tag"].apply(lambda x: fmt_date(x))
         shown["Veränderung"] = shown["Veränderung"].apply(lambda x: "–" if pd.isna(x) else f"{x:+,.0f}")
