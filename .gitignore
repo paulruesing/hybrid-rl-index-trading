@@ -6,7 +6,8 @@ data/minutely_price_downloads/
 data/intraday_price_downloads_dax/
 data/intraday_tracking/
 output/prediction_plots/
-.claude/
+.claude/*
+!.claude/agents/
 .idea/
 
 # suffixes to ignore:

@@ -52,7 +52,8 @@ Judges coverage, cost, KO distance, currency/quanto, staleness.
 **Still to build in code:** KO-distance and cost-outlier checks as first-class functions.
 **Gate points:** after `update_portfolio`; before `predict_and_trade`.
 
-### 3. `experiment-validity-auditor` — **highest value, not yet built**
+### 3. `experiment-validity-auditor` — BUILT (definition, 2026-08-12; **highest value**)
+*Status 2026-11-22: the agent definition exists in `.claude/agents/experiment-validity-auditor.md` (versioned in git since 2026-11-22). The deterministic core below is partly in `holdout_protocol.py`; the other checks are not yet first-class functions.*
 This is the one that would have saved the most time. `FINDINGS_LEDGER.md` #50/#54 established that
 **#25's headline Sharpe 0.244 sits BELOW the 0.2546 expected from 72 pure-noise configs**, and that
 every decision-layer result measured to date lies inside a ±0.088 noise floor. Four separate levers
@@ -67,7 +68,8 @@ Core checks (`holdout_protocol.py` already has `deflated_sharpe_hurdle` and the 
 
 **Gate point: before any result is written to the ledger as a finding.**
 
-### 4. `production-health-watchdog` — not yet built
+### 4. `production-health-watchdog` — BUILT (definition, 2026-08-12); core not built
+*Status 2026-11-22: the agent definition exists in `.claude/agents/production-health-watchdog.md`. There is still no out-of-process liveness check (FINDINGS_LEDGER #62b, #75): `src/dashboard/health.py` is a read-only dashboard page (it shows file freshness and checkpoint age), not an out-of-process alert.*
 This project's characteristic failure is **silent**, not loud: a 4-month scraper outage with zero
 successes, `plt.show()` hanging the scheduler forever, `minute=59` locking a trigger out permanently,
 Telegram 400s discarding messages, prediction logs frozen at 2015.
@@ -84,6 +86,8 @@ behaviour manually; an agent would enforce it.
 ---
 
 ## Priority
+
+*Status 2026-11-22: items 1 and 2 have their agent definitions (above); `rl-training-auditor` also exists as a placeholder definition (RL is gated, ADR-0001), as do `data-quality-auditor` and `product-selection-auditor`. All five definitions live in `.claude/agents/` and are versioned.*
 
 1. **`experiment-validity-auditor`** — everything else produces results; this decides whether they mean
    anything. Given #50/#54, it is the difference between building on evidence and building on noise.

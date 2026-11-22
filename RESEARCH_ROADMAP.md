@@ -1583,3 +1583,24 @@ leverage tier about 90% of the time.
 3. Fix the zero volume after 2026-08-06 for d.
 4. Revisit the thresholds: (.0025,.0075,.015) is non-binding in 90-day units with these magnitudes. Any
    retune must go through `holdout_protocol.py`.
+
+---
+
+## Status update 2026-11-22: what happened since #63 (pointers only, the detail is in the ledger)
+
+This roadmap was last written at #63 (2026-10-11). Its "Next steps" above are done or overtaken. Read
+`FINDINGS_LEDGER.md` #64-#77 and `docs/adr/README.md` (decisions live there, ADR-0001..0015) instead of acting on them.
+
+- **Next steps 1-2 (fix the stride, re-run the benchmark): done.** Stride fixed (#64). Benchmark re-run on 30 years with the
+  checkpoint-selection leak removed (#72, nested selection, ADR-0005): the production agent as configured ruins 4/4 runs
+  through env sizing (#73); an exposure cap of 2 removes ruin but not -94/-96% drawdowns, and agent timing is negative vs a
+  capped constant long in S (#74, ADR-0014).
+- **Next step 3 (d volume after 2026-08-06):** still open; the ablation was inconclusive and d collapses in 58-67% of folds (#71).
+- **Closed "Decision Issues" (they are listed as open further up):** D1 is resolved by the XETRA-hours switch (9,18) (#61); D3 was decided, the a-presets are dropped (ADR-0009); D4 is overtaken by the Transformer rejection (#23).
+  D2 and D5 were not revisited here.
+- **New fronts:** as-of daily-close c/d from 1987 (#65, ADR-0004); Dukascopy as primary hourly feed (#66, ADR-0003); local
+  Postgres price store (ADR-0007); data strategy Phase 0/1 (ADR-0013): cash rate and Parkinson RV (#76), HAR-RV gate 0.4 passed (#77).
+- **Production:** certificate scraping repaired (#69, #70), live-log resolution fixed (#67), short KOs absorbing (#68). No
+  `predict_and_trade` has succeeded since 2026-08-26 (#62, #75: sleep plus an exact-minute scheduler, iCloud eviction,
+  unbounded `update_portfolio`); the fix branch is under review and a restart needs a fine-tune plan (`DEPLOY_RUNBOOK.md` on
+  that branch). Tagging live recommendations as DEVELOPMENT (ADR-0012) is on the fix branch, not deployed.

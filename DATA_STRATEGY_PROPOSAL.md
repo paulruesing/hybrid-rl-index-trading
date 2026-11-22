@@ -5,7 +5,7 @@ Indizes? Lohnen sich mehr große Unternehmen aus dem DAX selbst? Was ist der Sta
 Aktien- und Indexrenditeprognosen? Grundlage sind `FINDINGS_LEDGER.md` #1–#63, `DATA_SOURCE_MAP.md`,
 `MULTI_INDEX_POOLING_AGENDA.md`, `MULTI_FEATURE_VOLUME_AGENDA.md`, `ARCHITECTURE_IMPROVEMENT_PROPOSAL.md` §7,
 `RESEARCH_ROADMAP.md` und der Benchmark-Writeup von #63. Dazu kommen Literaturrecherche und zwei kurze
-Nachrechnungen auf dem vorhandenen Dukascopy-Stundenarchiv (§2.2). **Nichts hiervon ist implementiert.**
+Nachrechnungen auf dem vorhandenen Dukascopy-Stundenarchiv (§2.2). **Stand 2026-10-24: nichts hiervon war implementiert. Stand 2026-11-22: Phase 0 ist teilweise umgesetzt, siehe die Statusspalte in §6.1 (der Rest des Textes ist unverändert und beschreibt den Stand vom 2026-10-24).**
 Dieses Dokument ändert keinen Code und keine Konfiguration.
 
 > **Vorab, weil es alles andere blockiert (am 2026-10-24 beobachtet, nicht Teil der Datenstrategie):**
@@ -309,14 +309,14 @@ Diese Variante wird empfohlen.
 
 ### 6.1 Phase 0: Quick Wins (diese Woche, ≈2–3 Personentage)
 
-| # | Maßnahme | Daten | Aufwand | Erfolgskriterium |
-|---|---|---|---|---|
-| 0.1 | Produktions-Crash-Schleife beheben (vermutlich wieder iCloud-Eviction oder leere Predictor-Liste, #62) und den **Stride-Bug aus #63 fixen** inkl. Regressionstest (Env-Fenster == native Kategorie-Fenster) | — | 0,5–1 Tag | Live-Prediction-Log schreibt wieder täglich; Stride-Test grün |
-| 0.2 | **Dukascopy als Live-Primärquelle**, yfinance als Sekundärquelle mit Abgleich (offen seit #62) | Dukascopy | 0,5 Tag | 2 Quellen, tägliche Divergenzwarnung > 0,5 % |
-| 0.3 | Benchmark-Protokoll um D3/D4/D5, annualisierte Kennzahlen, KO-Zählung und Block-Bootstrap erweitern; **#63 damit neu auswerten** (keine neuen Modelle nötig, Replays existieren) | vorhanden | 0,5–1 Tag | Wir wissen, ob A mehr ist als „D4 mit Flips“ |
-| 0.4 | **HAR-RV-Modul** (`src/pipeline/vol_forecast.py`): RV aus Stundenrenditen, HAR d/w/m, expandierende Schätzung, Forecast für 1/5/22 Tage; Vergleich gegen EWMA und GARCH(1,1) | Dukascopy (vorhanden) | 1 Tag | OOS-R² (log-RV, Woche) ≥ 0,4 und schlägt EWMA (QLIKE) |
-| 0.5 | **Einmal-Backfill mit Validierung**: ^GDAXI daily 1987+, ^GSPC, ^NDX, ^N225, ^STOXX50E (Price und, wo möglich, Total Return), VIX (FRED), EURUSD (EZB), Bund 10J/2J (Bundesbank). Alles in Postgres, je mit `source`, `fetched_at`, Coverage-Report. **Validierungsgate wie #57 Phase A:** ^GDAXI vs. Dukascopy-Tagesschluss auf dem Overlap (Korrelation der Renditen ≥ 0,999, median \|rel. diff\| < 0,05 %) | frei | 1 Tag | Gate bestanden; Lücken- und Feiertagsreport pro Serie |
-| 0.6 | d-Volume nach 2026-08-06 = 0 beheben **oder** d ohne Volume zurückrollen (offen seit #63). Dukascopy-Tick-Volume ist eine andere Größe als ETF-Volumen (#61) | vorhanden | 0,5 Tag | `check_consistency` grün, kein Null-Volumen im Live-Fenster |
+| # | Maßnahme | Daten | Aufwand | Erfolgskriterium | Status (2026-11-22) |
+|---|---|---|---|---|---|
+| 0.1 | Produktions-Crash-Schleife beheben (vermutlich wieder iCloud-Eviction oder leere Predictor-Liste, #62) und den **Stride-Bug aus #63 fixen** inkl. Regressionstest (Env-Fenster == native Kategorie-Fenster) | — | 0,5–1 Tag | Live-Prediction-Log schreibt wieder täglich; Stride-Test grün | **Stride erledigt** (#64). Crash-Schleife **wieder aufgetreten** (#75); Scheduler-Fixes in Review, nicht in Produktion (Stand 2026-11-22) |
+| 0.2 | **Dukascopy als Live-Primärquelle**, yfinance als Sekundärquelle mit Abgleich (offen seit #62) | Dukascopy | 0,5 Tag | 2 Quellen, tägliche Divergenzwarnung > 0,5 % | **In Code erledigt** (#66, ADR-0003). Im Betrieb seit 2026-10-24 nicht bestätigt: Archiv und Postgres enden 2026-10-23 (#75) |
+| 0.3 | Benchmark-Protokoll um D3/D4/D5, annualisierte Kennzahlen, KO-Zählung und Block-Bootstrap erweitern; **#63 damit neu auswerten** (keine neuen Modelle nötig, Replays existieren) | vorhanden | 0,5–1 Tag | Wir wissen, ob A mehr ist als „D4 mit Flips“ | **Erledigt** (#73/#74), aber nur als Per-Run-Skripte, noch nicht in `src/pipeline/` |
+| 0.4 | **HAR-RV-Modul** (`src/pipeline/vol_forecast.py`): RV aus Stundenrenditen, HAR d/w/m, expandierende Schätzung, Forecast für 1/5/22 Tage; Vergleich gegen EWMA und GARCH(1,1) | Dukascopy (vorhanden) | 1 Tag | OOS-R² (log-RV, Woche) ≥ 0,4 und schlägt EWMA (QLIKE) | **Erledigt als Forschungscode** (`src/pipeline/vol_forecast.py`, #76), Gate 0.4 bestanden (#77). Nicht in `workflow.py` eingebunden |
+| 0.5 | **Einmal-Backfill mit Validierung**: ^GDAXI daily 1987+, ^GSPC, ^NDX, ^N225, ^STOXX50E (Price und, wo möglich, Total Return), VIX (FRED), EURUSD (EZB), Bund 10J/2J (Bundesbank). Alles in Postgres, je mit `source`, `fetched_at`, Coverage-Report. **Validierungsgate wie #57 Phase A:** ^GDAXI vs. Dukascopy-Tagesschluss auf dem Overlap (Korrelation der Renditen ≥ 0,999, median \|rel. diff\| < 0,05 %) | frei | 1 Tag | Gate bestanden; Lücken- und Feiertagsreport pro Serie | **Teilweise**: ^GDAXI täglich 1987+ (#65), Leitzins und H/L (#76). VIX, EURUSD, Bund und Fremdindizes: im Repo nicht belegt |
+| 0.6 | d-Volume nach 2026-08-06 = 0 beheben **oder** d ohne Volume zurückrollen (offen seit #63). Dukascopy-Tick-Volume ist eine andere Größe als ETF-Volumen (#61) | vorhanden | 0,5 Tag | `check_consistency` grün, kein Null-Volumen im Live-Fenster | **Offen**; Ablation ohne Ergebnis (#71) |
 
 **Risiken Phase 0:** yfinance blockiert den Backfill (→ EODHD 1 Monat, ~20 $). Der Stride-Fix ändert das
 Live-Signal massiv (Korrelation 0,23–0,65 laut #63), deshalb vor Live-Nutzung einmal das #63-Benchmark
