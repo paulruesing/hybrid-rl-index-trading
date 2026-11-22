@@ -1,125 +1,150 @@
-# Phase-1 arm results (PHASE1_PLAN A1-A4; config.json; reviewer review pending, NOTHING CONCLUDED)
+# Phase-1 arm results, A6 rerun (PHASE1_PLAN A1-A6; signal_lag_days=1, as-of fills; reviewer review pending, NOTHING CONCLUDED)
 
 L bounds ('1995-12-29', '2026-09-30', '1996-01', '2026-09'), S bounds ('2020-10-30', '2026-09-30', '2020-11', '2026-09'); noise hurdle (ann. Sharpe, N=7): L 0.356, S 0.811
 
 ## Gates, run = primary
-D5: G1 False (maxDD -0.595 vs D1 -0.727; CVaR-D1 +0.0075 [-0.0150, +0.0385]) | G2 True (CAGR-D1 -0.0071 [-0.0472, +0.0360]) | G4 True (S Sharpe-D1 -0.0816 [-0.3248, +0.1282]) => pass False
-T: G1 True (maxDD -0.430 vs D1 -0.727; CVaR-D1 +0.0531 [+0.0235, +0.0855]) | G2 True (CAGR-D1 +0.0031 [-0.0526, +0.0604]) | G4 True (S Sharpe-D1 -0.1621 [-0.5655, +0.1814]) => pass True
-V: G1 False (maxDD -0.553 vs D1 -0.727; CVaR-D1 +0.0193 [-0.0037, +0.0469]) | G2 False (CAGR-D1 -0.0169 [-0.0558, +0.0248]) | G4 False (S Sharpe-D1 -0.3157 [-0.6704, -0.0227]) => pass False
-VT: G1 True (maxDD -0.498 vs D1 -0.727; CVaR-D1 +0.0614 [+0.0309, +0.0933]) | G2 False (CAGR-D1 -0.0420 [-0.1101, +0.0282]) | G4 False (S Sharpe-D1 -0.5227 [-1.0859, -0.0090]) | G3 False (CVaR VT-V +0.0421 [+0.0236, +0.0600], VT-T +0.0083 [-0.0084, +0.0278]) => pass False
+D5: G1 False (maxDD -0.569 vs D1 -0.727; CVaR-D1 +0.0070 [-0.0129, +0.0288]) | G2 False (CAGR-D1 -0.0171 [-0.0592, +0.0262]) | G4 True (S Sharpe-D1 -0.0922 [-0.3204, +0.0970]) => pass False
+T: G1 False (maxDD -0.517 vs D1 -0.727; CVaR-D1 +0.0396 [+0.0123, +0.0675]) | G2 True (CAGR-D1 -0.0090 [-0.0678, +0.0527]) | G4 True (S Sharpe-D1 -0.1689 [-0.5193, +0.1384]) => pass False
+V: G1 False (maxDD -0.565 vs D1 -0.727; CVaR-D1 +0.0050 [-0.0167, +0.0275]) | G2 False (CAGR-D1 -0.0214 [-0.0601, +0.0194]) | G4 False (S Sharpe-D1 -0.2871 [-0.5796, -0.0640]) => pass False
+VT: G1 True (maxDD -0.482 vs D1 -0.727; CVaR-D1 +0.0517 [+0.0258, +0.0775]) | G2 False (CAGR-D1 -0.0447 [-0.1086, +0.0215]) | G4 False (S Sharpe-D1 -0.6129 [-1.0971, -0.2221]) | G3 False (CVaR VT-V +0.0467 [+0.0255, +0.0690], VT-T +0.0121 [-0.0028, +0.0298]) => pass False
 
 ## Gates, run = c2c_estimator
-D5: G1 False (maxDD -0.606 vs D1 -0.727; CVaR-D1 -0.0038 [-0.0273, +0.0258]) | G2 False (CAGR-D1 -0.0176 [-0.0586, +0.0235]) | G4 True (S Sharpe-D1 -0.2025 [-0.5006, +0.0532]) => pass False
-T: G1 True (maxDD -0.430 vs D1 -0.727; CVaR-D1 +0.0531 [+0.0235, +0.0855]) | G2 True (CAGR-D1 +0.0031 [-0.0526, +0.0604]) | G4 True (S Sharpe-D1 -0.1621 [-0.5655, +0.1814]) => pass True
-V: G1 False (maxDD -0.709 vs D1 -0.727; CVaR-D1 +0.0066 [-0.0168, +0.0356]) | G2 False (CAGR-D1 -0.0236 [-0.0463, -0.0020]) | G4 True (S Sharpe-D1 -0.1222 [-0.2897, +0.0000]) => pass False
-VT: G1 True (maxDD -0.419 vs D1 -0.727; CVaR-D1 +0.0620 [+0.0314, +0.0943]) | G2 False (CAGR-D1 -0.0219 [-0.0863, +0.0440]) | G4 True (S Sharpe-D1 -0.2744 [-0.8466, +0.3170]) | G3 False (CVaR VT-V +0.0554 [+0.0277, +0.0854], VT-T +0.0089 [-0.0047, +0.0236]) => pass False
+D5: G1 False (maxDD -0.638 vs D1 -0.727; CVaR-D1 -0.0074 [-0.0308, +0.0179]) | G2 False (CAGR-D1 -0.0189 [-0.0660, +0.0271]) | G4 True (S Sharpe-D1 -0.0919 [-0.3649, +0.1503]) => pass False
+T: G1 False (maxDD -0.517 vs D1 -0.727; CVaR-D1 +0.0396 [+0.0123, +0.0675]) | G2 True (CAGR-D1 -0.0090 [-0.0678, +0.0527]) | G4 True (S Sharpe-D1 -0.1689 [-0.5193, +0.1384]) => pass False
+V: G1 False (maxDD -0.743 vs D1 -0.727; CVaR-D1 +0.0021 [-0.0095, +0.0157]) | G2 False (CAGR-D1 -0.0225 [-0.0463, -0.0034]) | G4 False (S Sharpe-D1 -0.1254 [-0.3045, -0.0000]) => pass False
+VT: G1 True (maxDD -0.333 vs D1 -0.727; CVaR-D1 +0.0635 [+0.0358, +0.0911]) | G2 False (CAGR-D1 -0.0163 [-0.0777, +0.0467]) | G4 True (S Sharpe-D1 -0.2604 [-0.8678, +0.3805]) | G3 True (CVaR VT-V +0.0614 [+0.0352, +0.0874], VT-T +0.0239 [+0.0051, +0.0504]) => pass False
 
 provisional: {'D5': False, 'T': False, 'V': False, 'VT': False}
-choice rule outcome (pending review): T
+choice rule outcome (pending review): D4_cap (status quo, ADR-0014)
 
 ## Summaries
-L|primary|V: n_months 369, CAGR 0.0647, Sharpe_ann 0.3392, maxDD -0.5526, CVaR5_m -0.1186, ulcer 0.2499, KO_events 0, ruin False, trades 192, time_in_market 0.9168, mean_abs_leverage 1.0285, realised_vol_ann 0.1933, ako_binds 0, ruin_date None
-L|primary|T: n_months 369, CAGR 0.0847, Sharpe_ann 0.5271, maxDD -0.4297, CVaR5_m -0.0848, ulcer 0.1888, KO_events 0, ruin False, trades 133, time_in_market 0.7553, mean_abs_leverage 0.7553, realised_vol_ann 0.1527, ako_binds 0, ruin_date None
-L|primary|VT: n_months 369, CAGR 0.0395, Sharpe_ann 0.2297, maxDD -0.4984, CVaR5_m -0.0765, ulcer 0.2100, KO_events 0, ruin False, trades 323, time_in_market 0.6160, mean_abs_leverage 0.7083, realised_vol_ann 0.1364, ako_binds 0, ruin_date None
-L|primary|TLS: n_months 369, CAGR 0.0321, Sharpe_ann 0.1774, maxDD -0.6496, CVaR5_m -0.0704, ulcer 0.3196, KO_events 0, ruin False, trades 410, time_in_market 0.5674, mean_abs_leverage 0.6556, realised_vol_ann 0.1354, ako_binds 0, ruin_date None
-L|primary|VT_sec: n_months 369, CAGR 0.0555, Sharpe_ann 0.2917, maxDD -0.6821, CVaR5_m -0.1060, ulcer 0.3329, KO_events 0, ruin False, trades 415, time_in_market 0.7250, mean_abs_leverage 1.0774, realised_vol_ann 0.1978, ako_binds 0, ruin_date None
-L|primary|D1: n_months 369, CAGR 0.0816, Sharpe_ann 0.4083, maxDD -0.7268, CVaR5_m -0.1379, ulcer 0.2401, KO_events 0, ruin False, trades 1, time_in_market 1.0000, mean_abs_leverage 1.0000, realised_vol_ann 0.2241, ako_binds 0, ruin_date None
-L|primary|D4_cap: n_months 369, CAGR 0.0530, Sharpe_ann 0.2937, maxDD -0.9558, CVaR5_m -0.2775, ulcer 0.6698, KO_events 0, ruin False, trades 23, time_in_market 1.0000, mean_abs_leverage 1.8048, realised_vol_ann 0.4300, ako_binds 0, ruin_date None
-L|primary|D5: n_months 369, CAGR 0.0745, Sharpe_ann 0.3877, maxDD -0.5949, CVaR5_m -0.1304, ulcer 0.2487, KO_events 0, ruin False, trades 62, time_in_market 0.9019, mean_abs_leverage 0.9860, realised_vol_ann 0.1900, ako_binds 0, ruin_date None
-L|c2c_estimator|V: n_months 369, CAGR 0.0580, Sharpe_ann 0.3043, maxDD -0.7092, CVaR5_m -0.1313, ulcer 0.2982, KO_events 0, ruin False, trades 39, time_in_market 0.9574, mean_abs_leverage 0.9581, realised_vol_ann 0.1994, ako_binds 0, ruin_date None
-L|c2c_estimator|VT: n_months 369, CAGR 0.0597, Sharpe_ann 0.3860, maxDD -0.4190, CVaR5_m -0.0759, ulcer 0.1744, KO_events 0, ruin False, trades 185, time_in_market 0.6423, mean_abs_leverage 0.6429, realised_vol_ann 0.1305, ako_binds 0, ruin_date None
-L|c2c_estimator|TLS: n_months 369, CAGR 0.0620, Sharpe_ann 0.3843, maxDD -0.5222, CVaR5_m -0.0732, ulcer 0.2336, KO_events 0, ruin False, trades 308, time_in_market 0.5961, mean_abs_leverage 0.5913, realised_vol_ann 0.1353, ako_binds 0, ruin_date None
-L|c2c_estimator|D5: n_months 369, CAGR 0.0640, Sharpe_ann 0.3264, maxDD -0.6064, CVaR5_m -0.1417, ulcer 0.3027, KO_events 0, ruin False, trades 78, time_in_market 0.9225, mean_abs_leverage 1.0715, realised_vol_ann 0.2038, ako_binds 0, ruin_date None
-L|c2c_estimator|D1: n_months 369, CAGR 0.0816, Sharpe_ann 0.4083, maxDD -0.7268, CVaR5_m -0.1379, ulcer 0.2401, KO_events 0, ruin False, trades 1, time_in_market 1.0000, mean_abs_leverage 1.0000, realised_vol_ann 0.2241, ako_binds 0, ruin_date None
-L|c2c_estimator|T: n_months 369, CAGR 0.0847, Sharpe_ann 0.5271, maxDD -0.4297, CVaR5_m -0.0848, ulcer 0.1888, KO_events 0, ruin False, trades 133, time_in_market 0.7553, mean_abs_leverage 0.7553, realised_vol_ann 0.1527, ako_binds 0, ruin_date None
-L|barrier_close|V: n_months 369, CAGR 0.0647, Sharpe_ann 0.3392, maxDD -0.5526, CVaR5_m -0.1186, ulcer 0.2499, KO_events 0, ruin False, trades 192, time_in_market 0.9168, mean_abs_leverage 1.0285, realised_vol_ann 0.1933, ako_binds 0, ruin_date None
-L|barrier_close|T: n_months 369, CAGR 0.0847, Sharpe_ann 0.5271, maxDD -0.4297, CVaR5_m -0.0848, ulcer 0.1888, KO_events 0, ruin False, trades 133, time_in_market 0.7553, mean_abs_leverage 0.7553, realised_vol_ann 0.1527, ako_binds 0, ruin_date None
-L|barrier_close|VT: n_months 369, CAGR 0.0395, Sharpe_ann 0.2297, maxDD -0.4984, CVaR5_m -0.0765, ulcer 0.2100, KO_events 0, ruin False, trades 323, time_in_market 0.6160, mean_abs_leverage 0.7083, realised_vol_ann 0.1364, ako_binds 0, ruin_date None
-L|barrier_close|TLS: n_months 369, CAGR 0.0321, Sharpe_ann 0.1774, maxDD -0.6496, CVaR5_m -0.0704, ulcer 0.3196, KO_events 0, ruin False, trades 410, time_in_market 0.5674, mean_abs_leverage 0.6556, realised_vol_ann 0.1354, ako_binds 0, ruin_date None
-L|barrier_close|VT_sec: n_months 369, CAGR 0.0555, Sharpe_ann 0.2917, maxDD -0.6821, CVaR5_m -0.1060, ulcer 0.3329, KO_events 0, ruin False, trades 415, time_in_market 0.7250, mean_abs_leverage 1.0774, realised_vol_ann 0.1978, ako_binds 0, ruin_date None
-L|barrier_close|D1: n_months 369, CAGR 0.0816, Sharpe_ann 0.4083, maxDD -0.7268, CVaR5_m -0.1379, ulcer 0.2401, KO_events 0, ruin False, trades 1, time_in_market 1.0000, mean_abs_leverage 1.0000, realised_vol_ann 0.2241, ako_binds 0, ruin_date None
-L|barrier_close|D4_cap: n_months 369, CAGR 0.0530, Sharpe_ann 0.2937, maxDD -0.9558, CVaR5_m -0.2775, ulcer 0.6698, KO_events 0, ruin False, trades 23, time_in_market 1.0000, mean_abs_leverage 1.8048, realised_vol_ann 0.4300, ako_binds 0, ruin_date None
-L|barrier_close|D5: n_months 369, CAGR 0.0745, Sharpe_ann 0.3877, maxDD -0.5949, CVaR5_m -0.1304, ulcer 0.2487, KO_events 0, ruin False, trades 62, time_in_market 0.9019, mean_abs_leverage 0.9860, realised_vol_ann 0.1900, ako_binds 0, ruin_date None
-L|spread_0.02|V: n_months 369, CAGR 0.0653, Sharpe_ann 0.3422, maxDD -0.5526, CVaR5_m -0.1186, ulcer 0.2495, KO_events 0, ruin False, trades 192, time_in_market 0.9168, mean_abs_leverage 1.0284, realised_vol_ann 0.1933, ako_binds 0, ruin_date None
-L|spread_0.02|T: n_months 369, CAGR 0.0847, Sharpe_ann 0.5271, maxDD -0.4297, CVaR5_m -0.0848, ulcer 0.1888, KO_events 0, ruin False, trades 133, time_in_market 0.7553, mean_abs_leverage 0.7553, realised_vol_ann 0.1527, ako_binds 0, ruin_date None
-L|spread_0.02|VT: n_months 369, CAGR 0.0400, Sharpe_ann 0.2332, maxDD -0.4978, CVaR5_m -0.0765, ulcer 0.2092, KO_events 0, ruin False, trades 323, time_in_market 0.6160, mean_abs_leverage 0.7083, realised_vol_ann 0.1364, ako_binds 0, ruin_date None
-L|spread_0.02|TLS: n_months 369, CAGR 0.0335, Sharpe_ann 0.1875, maxDD -0.6424, CVaR5_m -0.0703, ulcer 0.3158, KO_events 0, ruin False, trades 410, time_in_market 0.5674, mean_abs_leverage 0.6555, realised_vol_ann 0.1354, ako_binds 0, ruin_date None
-L|spread_0.02|VT_sec: n_months 369, CAGR 0.0574, Sharpe_ann 0.3011, maxDD -0.6767, CVaR5_m -0.1058, ulcer 0.3292, KO_events 0, ruin False, trades 415, time_in_market 0.7250, mean_abs_leverage 1.0772, realised_vol_ann 0.1978, ako_binds 0, ruin_date None
-L|spread_0.02|D1: n_months 369, CAGR 0.0816, Sharpe_ann 0.4083, maxDD -0.7268, CVaR5_m -0.1379, ulcer 0.2401, KO_events 0, ruin False, trades 1, time_in_market 1.0000, mean_abs_leverage 1.0000, realised_vol_ann 0.2241, ako_binds 0, ruin_date None
-L|spread_0.02|D4_cap: n_months 369, CAGR 0.0533, Sharpe_ann 0.2952, maxDD -0.9547, CVaR5_m -0.2780, ulcer 0.6637, KO_events 0, ruin False, trades 25, time_in_market 1.0000, mean_abs_leverage 1.8177, realised_vol_ann 0.4292, ako_binds 0, ruin_date None
-L|spread_0.02|D5: n_months 369, CAGR 0.0749, Sharpe_ann 0.3899, maxDD -0.5949, CVaR5_m -0.1304, ulcer 0.2484, KO_events 0, ruin False, trades 62, time_in_market 0.9019, mean_abs_leverage 0.9859, realised_vol_ann 0.1900, ako_binds 0, ruin_date None
-L|spread_0.04|V: n_months 369, CAGR 0.0629, Sharpe_ann 0.3302, maxDD -0.5526, CVaR5_m -0.1187, ulcer 0.2512, KO_events 0, ruin False, trades 192, time_in_market 0.9168, mean_abs_leverage 1.0286, realised_vol_ann 0.1933, ako_binds 0, ruin_date None
-L|spread_0.04|T: n_months 369, CAGR 0.0847, Sharpe_ann 0.5271, maxDD -0.4297, CVaR5_m -0.0848, ulcer 0.1888, KO_events 0, ruin False, trades 133, time_in_market 0.7553, mean_abs_leverage 0.7553, realised_vol_ann 0.1527, ako_binds 0, ruin_date None
-L|spread_0.04|VT: n_months 369, CAGR 0.0381, Sharpe_ann 0.2193, maxDD -0.5001, CVaR5_m -0.0766, ulcer 0.2123, KO_events 0, ruin False, trades 323, time_in_market 0.6160, mean_abs_leverage 0.7084, realised_vol_ann 0.1364, ako_binds 0, ruin_date None
-L|spread_0.04|TLS: n_months 369, CAGR 0.0280, Sharpe_ann 0.1470, maxDD -0.6705, CVaR5_m -0.0708, ulcer 0.3305, KO_events 0, ruin False, trades 410, time_in_market 0.5674, mean_abs_leverage 0.6558, realised_vol_ann 0.1355, ako_binds 0, ruin_date None
-L|spread_0.04|VT_sec: n_months 369, CAGR 0.0499, Sharpe_ann 0.2632, maxDD -0.6975, CVaR5_m -0.1063, ulcer 0.3435, KO_events 0, ruin False, trades 415, time_in_market 0.7250, mean_abs_leverage 1.0779, realised_vol_ann 0.1979, ako_binds 0, ruin_date None
-L|spread_0.04|D1: n_months 369, CAGR 0.0816, Sharpe_ann 0.4083, maxDD -0.7268, CVaR5_m -0.1379, ulcer 0.2401, KO_events 0, ruin False, trades 1, time_in_market 1.0000, mean_abs_leverage 1.0000, realised_vol_ann 0.2241, ako_binds 0, ruin_date None
-L|spread_0.04|D4_cap: n_months 369, CAGR 0.0291, Sharpe_ann 0.2390, maxDD -0.9589, CVaR5_m -0.2876, ulcer 0.7440, KO_events 0, ruin False, trades 24, time_in_market 1.0000, mean_abs_leverage 1.8264, realised_vol_ann 0.4355, ako_binds 0, ruin_date None
-L|spread_0.04|D5: n_months 369, CAGR 0.0731, Sharpe_ann 0.3811, maxDD -0.5949, CVaR5_m -0.1304, ulcer 0.2495, KO_events 0, ruin False, trades 62, time_in_market 0.9019, mean_abs_leverage 0.9863, realised_vol_ann 0.1900, ako_binds 0, ruin_date None
-S|primary|V: n_months 71, CAGR 0.0948, Sharpe_ann 0.5021, maxDD -0.3515, CVaR5_m -0.1028, ulcer 0.1251, KO_events 0, ruin False, trades 45, time_in_market 0.9940, mean_abs_leverage 1.1560, realised_vol_ann 0.1828, ako_binds 0, ruin_date None
-S|primary|T: n_months 71, CAGR 0.0854, Sharpe_ann 0.6557, maxDD -0.1763, CVaR5_m -0.0673, ulcer 0.0704, KO_events 0, ruin False, trades 23, time_in_market 0.8003, mean_abs_leverage 0.8003, realised_vol_ann 0.1320, ako_binds 0, ruin_date None
-S|primary|VT: n_months 71, CAGR 0.0479, Sharpe_ann 0.2951, maxDD -0.1943, CVaR5_m -0.0696, ulcer 0.0950, KO_events 0, ruin False, trades 68, time_in_market 0.7684, mean_abs_leverage 0.9119, realised_vol_ann 0.1424, ako_binds 0, ruin_date None
-S|primary|TLS: n_months 71, CAGR -0.0195, Sharpe_ann -0.2276, maxDD -0.2541, CVaR5_m -0.0639, ulcer 0.1579, KO_events 0, ruin False, trades 104, time_in_market 0.7565, mean_abs_leverage 0.8965, realised_vol_ann 0.1499, ako_binds 0, ruin_date None
-S|primary|VT_sec: n_months 71, CAGR -0.0101, Sharpe_ann -0.0582, maxDD -0.3437, CVaR5_m -0.1150, ulcer 0.1989, KO_events 0, ruin False, trades 103, time_in_market 0.8042, mean_abs_leverage 1.3303, realised_vol_ann 0.2144, ako_binds 0, ruin_date None
-S|primary|D1: n_months 71, CAGR 0.1408, Sharpe_ann 0.8178, maxDD -0.2640, CVaR5_m -0.0933, ulcer 0.0731, KO_events 0, ruin False, trades 1, time_in_market 1.0000, mean_abs_leverage 1.0000, realised_vol_ann 0.1674, ako_binds 0, ruin_date None
-S|primary|D4_cap: n_months 71, CAGR 0.2187, Sharpe_ann 0.7863, maxDD -0.4237, CVaR5_m -0.1615, ulcer 0.1217, KO_events 0, ruin False, trades 2, time_in_market 1.0000, mean_abs_leverage 1.7097, realised_vol_ann 0.2965, ako_binds 0, ruin_date None
-S|primary|D5: n_months 71, CAGR 0.1372, Sharpe_ann 0.7361, maxDD -0.3169, CVaR5_m -0.1055, ulcer 0.1057, KO_events 0, ruin False, trades 17, time_in_market 1.0000, mean_abs_leverage 1.1143, realised_vol_ann 0.1822, ako_binds 0, ruin_date None
-S|c2c_estimator|V: n_months 71, CAGR 0.1215, Sharpe_ann 0.6956, maxDD -0.3060, CVaR5_m -0.0933, ulcer 0.0948, KO_events 0, ruin False, trades 5, time_in_market 0.9940, mean_abs_leverage 0.9940, realised_vol_ann 0.1659, ako_binds 0, ruin_date None
-S|c2c_estimator|VT: n_months 71, CAGR 0.0695, Sharpe_ann 0.5434, maxDD -0.1579, CVaR5_m -0.0584, ulcer 0.0671, KO_events 0, ruin False, trades 29, time_in_market 0.7472, mean_abs_leverage 0.7472, realised_vol_ann 0.1204, ako_binds 0, ruin_date None
-S|c2c_estimator|TLS: n_months 71, CAGR -0.0054, Sharpe_ann -0.1536, maxDD -0.2604, CVaR5_m -0.0514, ulcer 0.1402, KO_events 0, ruin False, trades 68, time_in_market 0.7379, mean_abs_leverage 0.7345, realised_vol_ann 0.1308, ako_binds 0, ruin_date None
-S|c2c_estimator|D5: n_months 71, CAGR 0.1254, Sharpe_ann 0.6152, maxDD -0.3151, CVaR5_m -0.1254, ulcer 0.1133, KO_events 0, ruin False, trades 23, time_in_market 1.0000, mean_abs_leverage 1.1962, realised_vol_ann 0.1969, ako_binds 0, ruin_date None
-S|c2c_estimator|D1: n_months 71, CAGR 0.1408, Sharpe_ann 0.8178, maxDD -0.2640, CVaR5_m -0.0933, ulcer 0.0731, KO_events 0, ruin False, trades 1, time_in_market 1.0000, mean_abs_leverage 1.0000, realised_vol_ann 0.1674, ako_binds 0, ruin_date None
-S|c2c_estimator|T: n_months 71, CAGR 0.0854, Sharpe_ann 0.6557, maxDD -0.1763, CVaR5_m -0.0673, ulcer 0.0704, KO_events 0, ruin False, trades 23, time_in_market 0.8003, mean_abs_leverage 0.8003, realised_vol_ann 0.1320, ako_binds 0, ruin_date None
-S|barrier_close|V: n_months 71, CAGR 0.0948, Sharpe_ann 0.5021, maxDD -0.3515, CVaR5_m -0.1028, ulcer 0.1251, KO_events 0, ruin False, trades 45, time_in_market 0.9940, mean_abs_leverage 1.1560, realised_vol_ann 0.1828, ako_binds 0, ruin_date None
-S|barrier_close|T: n_months 71, CAGR 0.0854, Sharpe_ann 0.6557, maxDD -0.1763, CVaR5_m -0.0673, ulcer 0.0704, KO_events 0, ruin False, trades 23, time_in_market 0.8003, mean_abs_leverage 0.8003, realised_vol_ann 0.1320, ako_binds 0, ruin_date None
-S|barrier_close|VT: n_months 71, CAGR 0.0479, Sharpe_ann 0.2951, maxDD -0.1943, CVaR5_m -0.0696, ulcer 0.0950, KO_events 0, ruin False, trades 68, time_in_market 0.7684, mean_abs_leverage 0.9119, realised_vol_ann 0.1424, ako_binds 0, ruin_date None
-S|barrier_close|TLS: n_months 71, CAGR -0.0195, Sharpe_ann -0.2276, maxDD -0.2541, CVaR5_m -0.0639, ulcer 0.1579, KO_events 0, ruin False, trades 104, time_in_market 0.7565, mean_abs_leverage 0.8965, realised_vol_ann 0.1499, ako_binds 0, ruin_date None
-S|barrier_close|VT_sec: n_months 71, CAGR -0.0101, Sharpe_ann -0.0582, maxDD -0.3437, CVaR5_m -0.1150, ulcer 0.1989, KO_events 0, ruin False, trades 103, time_in_market 0.8042, mean_abs_leverage 1.3303, realised_vol_ann 0.2144, ako_binds 0, ruin_date None
-S|barrier_close|D1: n_months 71, CAGR 0.1408, Sharpe_ann 0.8178, maxDD -0.2640, CVaR5_m -0.0933, ulcer 0.0731, KO_events 0, ruin False, trades 1, time_in_market 1.0000, mean_abs_leverage 1.0000, realised_vol_ann 0.1674, ako_binds 0, ruin_date None
-S|barrier_close|D4_cap: n_months 71, CAGR 0.2187, Sharpe_ann 0.7863, maxDD -0.4237, CVaR5_m -0.1615, ulcer 0.1217, KO_events 0, ruin False, trades 2, time_in_market 1.0000, mean_abs_leverage 1.7097, realised_vol_ann 0.2965, ako_binds 0, ruin_date None
-S|barrier_close|D5: n_months 71, CAGR 0.1372, Sharpe_ann 0.7361, maxDD -0.3169, CVaR5_m -0.1055, ulcer 0.1057, KO_events 0, ruin False, trades 17, time_in_market 1.0000, mean_abs_leverage 1.1143, realised_vol_ann 0.1822, ako_binds 0, ruin_date None
-S|spread_0.02|V: n_months 71, CAGR 0.0957, Sharpe_ann 0.5067, maxDD -0.3514, CVaR5_m -0.1027, ulcer 0.1250, KO_events 0, ruin False, trades 45, time_in_market 0.9940, mean_abs_leverage 1.1559, realised_vol_ann 0.1828, ako_binds 0, ruin_date None
-S|spread_0.02|T: n_months 71, CAGR 0.0854, Sharpe_ann 0.6557, maxDD -0.1763, CVaR5_m -0.0673, ulcer 0.0704, KO_events 0, ruin False, trades 23, time_in_market 0.8003, mean_abs_leverage 0.8003, realised_vol_ann 0.1320, ako_binds 0, ruin_date None
-S|spread_0.02|VT: n_months 71, CAGR 0.0486, Sharpe_ann 0.3006, maxDD -0.1942, CVaR5_m -0.0695, ulcer 0.0948, KO_events 0, ruin False, trades 68, time_in_market 0.7684, mean_abs_leverage 0.9118, realised_vol_ann 0.1424, ako_binds 0, ruin_date None
-S|spread_0.02|TLS: n_months 71, CAGR -0.0175, Sharpe_ann -0.2119, maxDD -0.2492, CVaR5_m -0.0636, ulcer 0.1533, KO_events 0, ruin False, trades 104, time_in_market 0.7565, mean_abs_leverage 0.8964, realised_vol_ann 0.1499, ako_binds 0, ruin_date None
-S|spread_0.02|VT_sec: n_months 71, CAGR -0.0074, Sharpe_ann -0.0434, maxDD -0.3412, CVaR5_m -0.1148, ulcer 0.1973, KO_events 0, ruin False, trades 103, time_in_market 0.8042, mean_abs_leverage 1.3300, realised_vol_ann 0.2143, ako_binds 0, ruin_date None
-S|spread_0.02|D1: n_months 71, CAGR 0.1408, Sharpe_ann 0.8178, maxDD -0.2640, CVaR5_m -0.0933, ulcer 0.0731, KO_events 0, ruin False, trades 1, time_in_market 1.0000, mean_abs_leverage 1.0000, realised_vol_ann 0.1674, ako_binds 0, ruin_date None
-S|spread_0.02|D4_cap: n_months 71, CAGR 0.2236, Sharpe_ann 0.7991, maxDD -0.4201, CVaR5_m -0.1593, ulcer 0.1199, KO_events 0, ruin False, trades 2, time_in_market 1.0000, mean_abs_leverage 1.7002, realised_vol_ann 0.2939, ako_binds 0, ruin_date None
-S|spread_0.02|D5: n_months 71, CAGR 0.1378, Sharpe_ann 0.7394, maxDD -0.3167, CVaR5_m -0.1054, ulcer 0.1055, KO_events 0, ruin False, trades 17, time_in_market 1.0000, mean_abs_leverage 1.1143, realised_vol_ann 0.1821, ako_binds 0, ruin_date None
-S|spread_0.04|V: n_months 71, CAGR 0.0921, Sharpe_ann 0.4884, maxDD -0.3518, CVaR5_m -0.1031, ulcer 0.1256, KO_events 0, ruin False, trades 45, time_in_market 0.9940, mean_abs_leverage 1.1562, realised_vol_ann 0.1829, ako_binds 0, ruin_date None
-S|spread_0.04|T: n_months 71, CAGR 0.0854, Sharpe_ann 0.6557, maxDD -0.1763, CVaR5_m -0.0673, ulcer 0.0704, KO_events 0, ruin False, trades 23, time_in_market 0.8003, mean_abs_leverage 0.8003, realised_vol_ann 0.1320, ako_binds 0, ruin_date None
-S|spread_0.04|VT: n_months 71, CAGR 0.0456, Sharpe_ann 0.2784, maxDD -0.1947, CVaR5_m -0.0699, ulcer 0.0955, KO_events 0, ruin False, trades 68, time_in_market 0.7684, mean_abs_leverage 0.9120, realised_vol_ann 0.1424, ako_binds 0, ruin_date None
-S|spread_0.04|TLS: n_months 71, CAGR -0.0253, Sharpe_ann -0.2749, maxDD -0.2689, CVaR5_m -0.0647, ulcer 0.1720, KO_events 0, ruin False, trades 104, time_in_market 0.7565, mean_abs_leverage 0.8968, realised_vol_ann 0.1500, ako_binds 0, ruin_date None
-S|spread_0.04|VT_sec: n_months 71, CAGR -0.0180, Sharpe_ann -0.1028, maxDD -0.3512, CVaR5_m -0.1158, ulcer 0.2038, KO_events 0, ruin False, trades 103, time_in_market 0.8042, mean_abs_leverage 1.3311, realised_vol_ann 0.2145, ako_binds 0, ruin_date None
-S|spread_0.04|D1: n_months 71, CAGR 0.1408, Sharpe_ann 0.8178, maxDD -0.2640, CVaR5_m -0.0933, ulcer 0.0731, KO_events 0, ruin False, trades 1, time_in_market 1.0000, mean_abs_leverage 1.0000, realised_vol_ann 0.1674, ako_binds 0, ruin_date None
-S|spread_0.04|D4_cap: n_months 71, CAGR 0.2020, Sharpe_ann 0.7266, maxDD -0.4354, CVaR5_m -0.1693, ulcer 0.1281, KO_events 0, ruin False, trades 2, time_in_market 1.0000, mean_abs_leverage 1.7673, realised_vol_ann 0.3079, ako_binds 0, ruin_date None
-S|spread_0.04|D5: n_months 71, CAGR 0.1352, Sharpe_ann 0.7262, maxDD -0.3175, CVaR5_m -0.1059, ulcer 0.1061, KO_events 0, ruin False, trades 17, time_in_market 1.0000, mean_abs_leverage 1.1146, realised_vol_ann 0.1822, ako_binds 0, ruin_date None
+L|primary|V: n_months 369, CAGR 0.0603, Sharpe_ann 0.3133, maxDD -0.5647, CVaR5_m -0.1340, ulcer 0.2721, KO_events 0, ruin False, trades 198, time_in_market 0.9182, mean_abs_leverage 1.0257, realised_vol_ann 0.1959, ako_binds 0, ruin_date None
+L|primary|T: n_months 369, CAGR 0.0726, Sharpe_ann 0.4349, maxDD -0.5171, CVaR5_m -0.0994, ulcer 0.2335, KO_events 0, ruin False, trades 139, time_in_market 0.7516, mean_abs_leverage 0.7516, realised_vol_ann 0.1560, ako_binds 0, ruin_date None
+L|primary|VT: n_months 369, CAGR 0.0370, Sharpe_ann 0.2106, maxDD -0.4818, CVaR5_m -0.0873, ulcer 0.2192, KO_events 0, ruin False, trades 332, time_in_market 0.6169, mean_abs_leverage 0.7088, realised_vol_ann 0.1427, ako_binds 0, ruin_date None
+L|primary|TLS: n_months 369, CAGR 0.0234, Sharpe_ann 0.1144, maxDD -0.7095, CVaR5_m -0.0805, ulcer 0.3332, KO_events 0, ruin False, trades 448, time_in_market 0.5774, mean_abs_leverage 0.6652, realised_vol_ann 0.1410, ako_binds 0, ruin_date None
+L|primary|VT_sec: n_months 369, CAGR 0.0568, Sharpe_ann 0.2956, maxDD -0.5750, CVaR5_m -0.1143, ulcer 0.2907, KO_events 0, ruin False, trades 437, time_in_market 0.7166, mean_abs_leverage 1.0813, realised_vol_ann 0.2032, ako_binds 0, ruin_date None
+L|primary|D1: n_months 369, CAGR 0.0816, Sharpe_ann 0.4087, maxDD -0.7268, CVaR5_m -0.1390, ulcer 0.2401, KO_events 0, ruin False, trades 1, time_in_market 1.0000, mean_abs_leverage 1.0000, realised_vol_ann 0.2241, ako_binds 0, ruin_date None
+L|primary|D4_cap: n_months 369, CAGR 0.0537, Sharpe_ann 0.2926, maxDD -0.9588, CVaR5_m -0.2735, ulcer 0.6707, KO_events 0, ruin False, trades 23, time_in_market 1.0000, mean_abs_leverage 1.8084, realised_vol_ann 0.4350, ako_binds 0, ruin_date None
+L|primary|D5: n_months 369, CAGR 0.0646, Sharpe_ann 0.3385, maxDD -0.5692, CVaR5_m -0.1320, ulcer 0.2584, KO_events 0, ruin False, trades 59, time_in_market 0.9012, mean_abs_leverage 0.9868, realised_vol_ann 0.1907, ako_binds 0, ruin_date None
+L|c2c_estimator|V: n_months 369, CAGR 0.0592, Sharpe_ann 0.3063, maxDD -0.7432, CVaR5_m -0.1369, ulcer 0.3291, KO_events 0, ruin False, trades 43, time_in_market 0.9561, mean_abs_leverage 0.9561, realised_vol_ann 0.1993, ako_binds 0, ruin_date None
+L|c2c_estimator|VT: n_months 369, CAGR 0.0654, Sharpe_ann 0.4337, maxDD -0.3327, CVaR5_m -0.0755, ulcer 0.1474, KO_events 0, ruin False, trades 189, time_in_market 0.6417, mean_abs_leverage 0.6417, realised_vol_ann 0.1328, ako_binds 0, ruin_date None
+L|c2c_estimator|TLS: n_months 369, CAGR 0.0515, Sharpe_ann 0.3035, maxDD -0.5754, CVaR5_m -0.0803, ulcer 0.2643, KO_events 0, ruin False, trades 348, time_in_market 0.5983, mean_abs_leverage 0.5930, realised_vol_ann 0.1380, ako_binds 0, ruin_date None
+L|c2c_estimator|D5: n_months 369, CAGR 0.0628, Sharpe_ann 0.3207, maxDD -0.6378, CVaR5_m -0.1464, ulcer 0.3060, KO_events 0, ruin False, trades 86, time_in_market 0.9213, mean_abs_leverage 1.0746, realised_vol_ann 0.2050, ako_binds 0, ruin_date None
+L|c2c_estimator|D1: n_months 369, CAGR 0.0816, Sharpe_ann 0.4087, maxDD -0.7268, CVaR5_m -0.1390, ulcer 0.2401, KO_events 0, ruin False, trades 1, time_in_market 1.0000, mean_abs_leverage 1.0000, realised_vol_ann 0.2241, ako_binds 0, ruin_date None
+L|c2c_estimator|T: n_months 369, CAGR 0.0726, Sharpe_ann 0.4349, maxDD -0.5171, CVaR5_m -0.0994, ulcer 0.2335, KO_events 0, ruin False, trades 139, time_in_market 0.7516, mean_abs_leverage 0.7516, realised_vol_ann 0.1560, ako_binds 0, ruin_date None
+L|barrier_close|V: n_months 369, CAGR 0.0603, Sharpe_ann 0.3133, maxDD -0.5647, CVaR5_m -0.1340, ulcer 0.2721, KO_events 0, ruin False, trades 198, time_in_market 0.9182, mean_abs_leverage 1.0257, realised_vol_ann 0.1959, ako_binds 0, ruin_date None
+L|barrier_close|T: n_months 369, CAGR 0.0726, Sharpe_ann 0.4349, maxDD -0.5171, CVaR5_m -0.0994, ulcer 0.2335, KO_events 0, ruin False, trades 139, time_in_market 0.7516, mean_abs_leverage 0.7516, realised_vol_ann 0.1560, ako_binds 0, ruin_date None
+L|barrier_close|VT: n_months 369, CAGR 0.0370, Sharpe_ann 0.2106, maxDD -0.4818, CVaR5_m -0.0873, ulcer 0.2192, KO_events 0, ruin False, trades 332, time_in_market 0.6169, mean_abs_leverage 0.7088, realised_vol_ann 0.1427, ako_binds 0, ruin_date None
+L|barrier_close|TLS: n_months 369, CAGR 0.0234, Sharpe_ann 0.1144, maxDD -0.7095, CVaR5_m -0.0805, ulcer 0.3332, KO_events 0, ruin False, trades 448, time_in_market 0.5774, mean_abs_leverage 0.6652, realised_vol_ann 0.1410, ako_binds 0, ruin_date None
+L|barrier_close|VT_sec: n_months 369, CAGR 0.0568, Sharpe_ann 0.2956, maxDD -0.5750, CVaR5_m -0.1143, ulcer 0.2907, KO_events 0, ruin False, trades 437, time_in_market 0.7166, mean_abs_leverage 1.0813, realised_vol_ann 0.2032, ako_binds 0, ruin_date None
+L|barrier_close|D1: n_months 369, CAGR 0.0816, Sharpe_ann 0.4087, maxDD -0.7268, CVaR5_m -0.1390, ulcer 0.2401, KO_events 0, ruin False, trades 1, time_in_market 1.0000, mean_abs_leverage 1.0000, realised_vol_ann 0.2241, ako_binds 0, ruin_date None
+L|barrier_close|D4_cap: n_months 369, CAGR 0.0537, Sharpe_ann 0.2926, maxDD -0.9588, CVaR5_m -0.2735, ulcer 0.6707, KO_events 0, ruin False, trades 23, time_in_market 1.0000, mean_abs_leverage 1.8084, realised_vol_ann 0.4350, ako_binds 0, ruin_date None
+L|barrier_close|D5: n_months 369, CAGR 0.0646, Sharpe_ann 0.3385, maxDD -0.5692, CVaR5_m -0.1320, ulcer 0.2584, KO_events 0, ruin False, trades 59, time_in_market 0.9012, mean_abs_leverage 0.9868, realised_vol_ann 0.1907, ako_binds 0, ruin_date None
+L|spread_0.02|V: n_months 369, CAGR 0.0609, Sharpe_ann 0.3161, maxDD -0.5647, CVaR5_m -0.1340, ulcer 0.2715, KO_events 0, ruin False, trades 198, time_in_market 0.9182, mean_abs_leverage 1.0257, realised_vol_ann 0.1958, ako_binds 0, ruin_date None
+L|spread_0.02|T: n_months 369, CAGR 0.0726, Sharpe_ann 0.4349, maxDD -0.5171, CVaR5_m -0.0994, ulcer 0.2335, KO_events 0, ruin False, trades 139, time_in_market 0.7516, mean_abs_leverage 0.7516, realised_vol_ann 0.1560, ako_binds 0, ruin_date None
+L|spread_0.02|VT: n_months 369, CAGR 0.0375, Sharpe_ann 0.2140, maxDD -0.4795, CVaR5_m -0.0873, ulcer 0.2179, KO_events 0, ruin False, trades 332, time_in_market 0.6169, mean_abs_leverage 0.7087, realised_vol_ann 0.1427, ako_binds 0, ruin_date None
+L|spread_0.02|TLS: n_months 369, CAGR 0.0248, Sharpe_ann 0.1242, maxDD -0.7020, CVaR5_m -0.0803, ulcer 0.3294, KO_events 0, ruin False, trades 448, time_in_market 0.5774, mean_abs_leverage 0.6652, realised_vol_ann 0.1410, ako_binds 0, ruin_date None
+L|spread_0.02|VT_sec: n_months 369, CAGR 0.0588, Sharpe_ann 0.3052, maxDD -0.5664, CVaR5_m -0.1141, ulcer 0.2860, KO_events 0, ruin False, trades 437, time_in_market 0.7166, mean_abs_leverage 1.0811, realised_vol_ann 0.2031, ako_binds 0, ruin_date None
+L|spread_0.02|D1: n_months 369, CAGR 0.0816, Sharpe_ann 0.4087, maxDD -0.7268, CVaR5_m -0.1390, ulcer 0.2401, KO_events 0, ruin False, trades 1, time_in_market 1.0000, mean_abs_leverage 1.0000, realised_vol_ann 0.2241, ako_binds 0, ruin_date None
+L|spread_0.02|D4_cap: n_months 369, CAGR 0.0522, Sharpe_ann 0.2919, maxDD -0.9577, CVaR5_m -0.2765, ulcer 0.6666, KO_events 0, ruin False, trades 24, time_in_market 1.0000, mean_abs_leverage 1.8206, realised_vol_ann 0.4336, ako_binds 0, ruin_date None
+L|spread_0.02|D5: n_months 369, CAGR 0.0650, Sharpe_ann 0.3407, maxDD -0.5692, CVaR5_m -0.1320, ulcer 0.2582, KO_events 0, ruin False, trades 59, time_in_market 0.9012, mean_abs_leverage 0.9867, realised_vol_ann 0.1907, ako_binds 0, ruin_date None
+L|spread_0.04|V: n_months 369, CAGR 0.0586, Sharpe_ann 0.3049, maxDD -0.5647, CVaR5_m -0.1341, ulcer 0.2739, KO_events 0, ruin False, trades 198, time_in_market 0.9182, mean_abs_leverage 1.0258, realised_vol_ann 0.1959, ako_binds 0, ruin_date None
+L|spread_0.04|T: n_months 369, CAGR 0.0726, Sharpe_ann 0.4349, maxDD -0.5171, CVaR5_m -0.0994, ulcer 0.2335, KO_events 0, ruin False, trades 139, time_in_market 0.7516, mean_abs_leverage 0.7516, realised_vol_ann 0.1560, ako_binds 0, ruin_date None
+L|spread_0.04|VT: n_months 369, CAGR 0.0355, Sharpe_ann 0.2005, maxDD -0.4887, CVaR5_m -0.0874, ulcer 0.2233, KO_events 0, ruin False, trades 332, time_in_market 0.6169, mean_abs_leverage 0.7089, realised_vol_ann 0.1427, ako_binds 0, ruin_date None
+L|spread_0.04|TLS: n_months 369, CAGR 0.0191, Sharpe_ann 0.0849, maxDD -0.7311, CVaR5_m -0.0810, ulcer 0.3441, KO_events 0, ruin False, trades 448, time_in_market 0.5774, mean_abs_leverage 0.6655, realised_vol_ann 0.1411, ako_binds 0, ruin_date None
+L|spread_0.04|VT_sec: n_months 369, CAGR 0.0510, Sharpe_ann 0.2669, maxDD -0.5999, CVaR5_m -0.1148, ulcer 0.3045, KO_events 0, ruin False, trades 437, time_in_market 0.7166, mean_abs_leverage 1.0817, realised_vol_ann 0.2033, ako_binds 0, ruin_date None
+L|spread_0.04|D1: n_months 369, CAGR 0.0816, Sharpe_ann 0.4087, maxDD -0.7268, CVaR5_m -0.1390, ulcer 0.2401, KO_events 0, ruin False, trades 1, time_in_market 1.0000, mean_abs_leverage 1.0000, realised_vol_ann 0.2241, ako_binds 0, ruin_date None
+L|spread_0.04|D4_cap: n_months 369, CAGR 0.0407, Sharpe_ann 0.2650, maxDD -0.9620, CVaR5_m -0.2810, ulcer 0.7304, KO_events 0, ruin False, trades 21, time_in_market 1.0000, mean_abs_leverage 1.8581, realised_vol_ann 0.4429, ako_binds 0, ruin_date None
+L|spread_0.04|D5: n_months 369, CAGR 0.0632, Sharpe_ann 0.3317, maxDD -0.5692, CVaR5_m -0.1321, ulcer 0.2593, KO_events 0, ruin False, trades 59, time_in_market 0.9012, mean_abs_leverage 0.9871, realised_vol_ann 0.1908, ako_binds 0, ruin_date None
+S|primary|V: n_months 71, CAGR 0.1011, Sharpe_ann 0.5434, maxDD -0.3236, CVaR5_m -0.1025, ulcer 0.1098, KO_events 0, ruin False, trades 55, time_in_market 0.9907, mean_abs_leverage 1.1490, realised_vol_ann 0.1817, ako_binds 0, ruin_date None
+S|primary|T: n_months 71, CAGR 0.0854, Sharpe_ann 0.6616, maxDD -0.2063, CVaR5_m -0.0713, ulcer 0.0823, KO_events 0, ruin False, trades 21, time_in_market 0.7976, mean_abs_leverage 0.7976, realised_vol_ann 0.1333, ako_binds 0, ruin_date None
+S|primary|VT: n_months 71, CAGR 0.0372, Sharpe_ann 0.2175, maxDD -0.2169, CVaR5_m -0.0744, ulcer 0.1090, KO_events 0, ruin False, trades 80, time_in_market 0.7697, mean_abs_leverage 0.9154, realised_vol_ann 0.1481, ako_binds 0, ruin_date None
+S|primary|TLS: n_months 71, CAGR -0.0411, Sharpe_ann -0.3686, maxDD -0.3465, CVaR5_m -0.0798, ulcer 0.1658, KO_events 0, ruin False, trades 117, time_in_market 0.7757, mean_abs_leverage 0.9181, realised_vol_ann 0.1582, ako_binds 0, ruin_date None
+S|primary|VT_sec: n_months 71, CAGR 0.0179, Sharpe_ann 0.0956, maxDD -0.3193, CVaR5_m -0.1094, ulcer 0.1935, KO_events 0, ruin False, trades 110, time_in_market 0.8049, mean_abs_leverage 1.3531, realised_vol_ann 0.2224, ako_binds 0, ruin_date None
+S|primary|D1: n_months 71, CAGR 0.1417, Sharpe_ann 0.8304, maxDD -0.2640, CVaR5_m -0.0972, ulcer 0.0731, KO_events 0, ruin False, trades 1, time_in_market 1.0000, mean_abs_leverage 1.0000, realised_vol_ann 0.1673, ako_binds 0, ruin_date None
+S|primary|D4_cap: n_months 71, CAGR 0.2213, Sharpe_ann 0.7971, maxDD -0.4247, CVaR5_m -0.1734, ulcer 0.1218, KO_events 0, ruin False, trades 2, time_in_market 1.0000, mean_abs_leverage 1.7080, realised_vol_ann 0.2960, ako_binds 0, ruin_date None
+S|primary|D5: n_months 71, CAGR 0.1337, Sharpe_ann 0.7382, maxDD -0.3120, CVaR5_m -0.0979, ulcer 0.1039, KO_events 0, ruin False, trades 15, time_in_market 1.0000, mean_abs_leverage 1.1172, realised_vol_ann 0.1846, ako_binds 0, ruin_date None
+S|c2c_estimator|V: n_months 71, CAGR 0.1224, Sharpe_ann 0.7051, maxDD -0.3089, CVaR5_m -0.0972, ulcer 0.0964, KO_events 0, ruin False, trades 5, time_in_market 0.9907, mean_abs_leverage 0.9907, realised_vol_ann 0.1656, ako_binds 0, ruin_date None
+S|c2c_estimator|VT: n_months 71, CAGR 0.0718, Sharpe_ann 0.5700, maxDD -0.1855, CVaR5_m -0.0653, ulcer 0.0750, KO_events 0, ruin False, trades 33, time_in_market 0.7512, mean_abs_leverage 0.7512, realised_vol_ann 0.1263, ako_binds 0, ruin_date None
+S|c2c_estimator|TLS: n_months 71, CAGR -0.0326, Sharpe_ann -0.3576, maxDD -0.3330, CVaR5_m -0.0830, ulcer 0.1763, KO_events 0, ruin False, trades 79, time_in_market 0.7538, mean_abs_leverage 0.7527, realised_vol_ann 0.1415, ako_binds 0, ruin_date None
+S|c2c_estimator|D5: n_months 71, CAGR 0.1494, Sharpe_ann 0.7385, maxDD -0.3123, CVaR5_m -0.1180, ulcer 0.1079, KO_events 0, ruin False, trades 23, time_in_market 1.0000, mean_abs_leverage 1.2173, realised_vol_ann 0.1991, ako_binds 0, ruin_date None
+S|c2c_estimator|D1: n_months 71, CAGR 0.1417, Sharpe_ann 0.8304, maxDD -0.2640, CVaR5_m -0.0972, ulcer 0.0731, KO_events 0, ruin False, trades 1, time_in_market 1.0000, mean_abs_leverage 1.0000, realised_vol_ann 0.1673, ako_binds 0, ruin_date None
+S|c2c_estimator|T: n_months 71, CAGR 0.0854, Sharpe_ann 0.6616, maxDD -0.2063, CVaR5_m -0.0713, ulcer 0.0823, KO_events 0, ruin False, trades 21, time_in_market 0.7976, mean_abs_leverage 0.7976, realised_vol_ann 0.1333, ako_binds 0, ruin_date None
+S|barrier_close|V: n_months 71, CAGR 0.1011, Sharpe_ann 0.5434, maxDD -0.3236, CVaR5_m -0.1025, ulcer 0.1098, KO_events 0, ruin False, trades 55, time_in_market 0.9907, mean_abs_leverage 1.1490, realised_vol_ann 0.1817, ako_binds 0, ruin_date None
+S|barrier_close|T: n_months 71, CAGR 0.0854, Sharpe_ann 0.6616, maxDD -0.2063, CVaR5_m -0.0713, ulcer 0.0823, KO_events 0, ruin False, trades 21, time_in_market 0.7976, mean_abs_leverage 0.7976, realised_vol_ann 0.1333, ako_binds 0, ruin_date None
+S|barrier_close|VT: n_months 71, CAGR 0.0372, Sharpe_ann 0.2175, maxDD -0.2169, CVaR5_m -0.0744, ulcer 0.1090, KO_events 0, ruin False, trades 80, time_in_market 0.7697, mean_abs_leverage 0.9154, realised_vol_ann 0.1481, ako_binds 0, ruin_date None
+S|barrier_close|TLS: n_months 71, CAGR -0.0411, Sharpe_ann -0.3686, maxDD -0.3465, CVaR5_m -0.0798, ulcer 0.1658, KO_events 0, ruin False, trades 117, time_in_market 0.7757, mean_abs_leverage 0.9181, realised_vol_ann 0.1582, ako_binds 0, ruin_date None
+S|barrier_close|VT_sec: n_months 71, CAGR 0.0179, Sharpe_ann 0.0956, maxDD -0.3193, CVaR5_m -0.1094, ulcer 0.1935, KO_events 0, ruin False, trades 110, time_in_market 0.8049, mean_abs_leverage 1.3531, realised_vol_ann 0.2224, ako_binds 0, ruin_date None
+S|barrier_close|D1: n_months 71, CAGR 0.1417, Sharpe_ann 0.8304, maxDD -0.2640, CVaR5_m -0.0972, ulcer 0.0731, KO_events 0, ruin False, trades 1, time_in_market 1.0000, mean_abs_leverage 1.0000, realised_vol_ann 0.1673, ako_binds 0, ruin_date None
+S|barrier_close|D4_cap: n_months 71, CAGR 0.2213, Sharpe_ann 0.7971, maxDD -0.4247, CVaR5_m -0.1734, ulcer 0.1218, KO_events 0, ruin False, trades 2, time_in_market 1.0000, mean_abs_leverage 1.7080, realised_vol_ann 0.2960, ako_binds 0, ruin_date None
+S|barrier_close|D5: n_months 71, CAGR 0.1337, Sharpe_ann 0.7382, maxDD -0.3120, CVaR5_m -0.0979, ulcer 0.1039, KO_events 0, ruin False, trades 15, time_in_market 1.0000, mean_abs_leverage 1.1172, realised_vol_ann 0.1846, ako_binds 0, ruin_date None
+S|spread_0.02|V: n_months 71, CAGR 0.1020, Sharpe_ann 0.5479, maxDD -0.3236, CVaR5_m -0.1024, ulcer 0.1096, KO_events 0, ruin False, trades 55, time_in_market 0.9907, mean_abs_leverage 1.1489, realised_vol_ann 0.1816, ako_binds 0, ruin_date None
+S|spread_0.02|T: n_months 71, CAGR 0.0854, Sharpe_ann 0.6616, maxDD -0.2063, CVaR5_m -0.0713, ulcer 0.0823, KO_events 0, ruin False, trades 21, time_in_market 0.7976, mean_abs_leverage 0.7976, realised_vol_ann 0.1333, ako_binds 0, ruin_date None
+S|spread_0.02|VT: n_months 71, CAGR 0.0379, Sharpe_ann 0.2233, maxDD -0.2168, CVaR5_m -0.0744, ulcer 0.1088, KO_events 0, ruin False, trades 80, time_in_market 0.7697, mean_abs_leverage 0.9153, realised_vol_ann 0.1481, ako_binds 0, ruin_date None
+S|spread_0.02|TLS: n_months 71, CAGR -0.0390, Sharpe_ann -0.3529, maxDD -0.3451, CVaR5_m -0.0797, ulcer 0.1632, KO_events 0, ruin False, trades 117, time_in_market 0.7757, mean_abs_leverage 0.9180, realised_vol_ann 0.1582, ako_binds 0, ruin_date None
+S|spread_0.02|VT_sec: n_months 71, CAGR 0.0207, Sharpe_ann 0.1103, maxDD -0.3172, CVaR5_m -0.1092, ulcer 0.1918, KO_events 0, ruin False, trades 110, time_in_market 0.8049, mean_abs_leverage 1.3529, realised_vol_ann 0.2223, ako_binds 0, ruin_date None
+S|spread_0.02|D1: n_months 71, CAGR 0.1417, Sharpe_ann 0.8304, maxDD -0.2640, CVaR5_m -0.0972, ulcer 0.0731, KO_events 0, ruin False, trades 1, time_in_market 1.0000, mean_abs_leverage 1.0000, realised_vol_ann 0.1673, ako_binds 0, ruin_date None
+S|spread_0.02|D4_cap: n_months 71, CAGR 0.2254, Sharpe_ann 0.8093, maxDD -0.4210, CVaR5_m -0.1716, ulcer 0.1201, KO_events 0, ruin False, trades 2, time_in_market 1.0000, mean_abs_leverage 1.7030, realised_vol_ann 0.2942, ako_binds 0, ruin_date None
+S|spread_0.02|D5: n_months 71, CAGR 0.1344, Sharpe_ann 0.7418, maxDD -0.3118, CVaR5_m -0.0978, ulcer 0.1037, KO_events 0, ruin False, trades 15, time_in_market 1.0000, mean_abs_leverage 1.1171, realised_vol_ann 0.1845, ako_binds 0, ruin_date None
+S|spread_0.04|V: n_months 71, CAGR 0.0985, Sharpe_ann 0.5297, maxDD -0.3239, CVaR5_m -0.1027, ulcer 0.1102, KO_events 0, ruin False, trades 55, time_in_market 0.9907, mean_abs_leverage 1.1491, realised_vol_ann 0.1817, ako_binds 0, ruin_date None
+S|spread_0.04|T: n_months 71, CAGR 0.0854, Sharpe_ann 0.6616, maxDD -0.2063, CVaR5_m -0.0713, ulcer 0.0823, KO_events 0, ruin False, trades 21, time_in_market 0.7976, mean_abs_leverage 0.7976, realised_vol_ann 0.1333, ako_binds 0, ruin_date None
+S|spread_0.04|VT: n_months 71, CAGR 0.0349, Sharpe_ann 0.2001, maxDD -0.2172, CVaR5_m -0.0744, ulcer 0.1097, KO_events 0, ruin False, trades 80, time_in_market 0.7697, mean_abs_leverage 0.9155, realised_vol_ann 0.1482, ako_binds 0, ruin_date None
+S|spread_0.04|TLS: n_months 71, CAGR -0.0471, Sharpe_ann -0.4155, maxDD -0.3648, CVaR5_m -0.0802, ulcer 0.1791, KO_events 0, ruin False, trades 117, time_in_market 0.7757, mean_abs_leverage 0.9184, realised_vol_ann 0.1583, ako_binds 0, ruin_date None
+S|spread_0.04|VT_sec: n_months 71, CAGR 0.0095, Sharpe_ann 0.0512, maxDD -0.3256, CVaR5_m -0.1099, ulcer 0.1988, KO_events 0, ruin False, trades 110, time_in_market 0.8049, mean_abs_leverage 1.3538, realised_vol_ann 0.2225, ako_binds 0, ruin_date None
+S|spread_0.04|D1: n_months 71, CAGR 0.1417, Sharpe_ann 0.8304, maxDD -0.2640, CVaR5_m -0.0972, ulcer 0.0731, KO_events 0, ruin False, trades 1, time_in_market 1.0000, mean_abs_leverage 1.0000, realised_vol_ann 0.1673, ako_binds 0, ruin_date None
+S|spread_0.04|D4_cap: n_months 71, CAGR 0.2037, Sharpe_ann 0.7326, maxDD -0.4364, CVaR5_m -0.1825, ulcer 0.1285, KO_events 0, ruin False, trades 2, time_in_market 1.0000, mean_abs_leverage 1.7733, realised_vol_ann 0.3089, ako_binds 0, ruin_date None
+S|spread_0.04|D5: n_months 71, CAGR 0.1317, Sharpe_ann 0.7274, maxDD -0.3126, CVaR5_m -0.0982, ulcer 0.1044, KO_events 0, ruin False, trades 15, time_in_market 1.0000, mean_abs_leverage 1.1176, realised_vol_ann 0.1846, ako_binds 0, ruin_date None
+
+## REPORT-ONLY EXTRA: 0% cash interest (T, D1)
+T: G1 False (maxDD -0.515 vs D1 -0.727; CVaR-D1 +0.0392 [+0.0121, +0.0671]) | G2 False (CAGR-D1 -0.0144 [-0.0719, +0.0456]) | G4 True (S Sharpe-D1 -0.1371 [-0.4873, +0.1676]) => pass False
+
+## REPORT-ONLY EXTRA: decision weekday shift (0=Mon .. 4=Fri primary), lag 1
+wd0 D5: pass False (G1 False maxDD -0.595, CVaR-D1 +0.0061 [-0.0126, +0.0281]; G2 False CAGR-D1 -0.0169 [-0.0620, +0.0294]; G4 True)
+wd0 T: pass False (G1 False maxDD -0.553, CVaR-D1 +0.0401 [+0.0136, +0.0675]; G2 True CAGR-D1 -0.0028 [-0.0609, +0.0578]; G4 True)
+wd0 V: pass False (G1 False maxDD -0.568, CVaR-D1 +0.0051 [-0.0232, +0.0328]; G2 False CAGR-D1 -0.0253 [-0.0670, +0.0174]; G4 False)
+wd0 VT: pass False (G1 False maxDD -0.581, CVaR-D1 +0.0600 [+0.0317, +0.0879]; G2 False CAGR-D1 -0.0458 [-0.1157, +0.0257]; G4 False)
+wd1 D5: pass False (G1 False maxDD -0.571, CVaR-D1 +0.0112 [-0.0078, +0.0326]; G2 True CAGR-D1 -0.0030 [-0.0467, +0.0417]; G4 True)
+wd1 T: pass False (G1 False maxDD -0.509, CVaR-D1 +0.0489 [+0.0196, +0.0794]; G2 True CAGR-D1 +0.0015 [-0.0558, +0.0615]; G4 True)
+wd1 V: pass False (G1 False maxDD -0.552, CVaR-D1 +0.0096 [-0.0141, +0.0336]; G2 False CAGR-D1 -0.0205 [-0.0595, +0.0193]; G4 True)
+wd1 VT: pass False (G1 True maxDD -0.494, CVaR-D1 +0.0549 [+0.0259, +0.0830]; G2 False CAGR-D1 -0.0441 [-0.1108, +0.0251]; G4 False)
+wd2 D5: pass False (G1 False maxDD -0.575, CVaR-D1 +0.0116 [-0.0069, +0.0330]; G2 True CAGR-D1 -0.0075 [-0.0519, +0.0376]; G4 True)
+wd2 T: pass False (G1 False maxDD -0.513, CVaR-D1 +0.0503 [+0.0213, +0.0791]; G2 True CAGR-D1 -0.0005 [-0.0575, +0.0594]; G4 True)
+wd2 V: pass False (G1 False maxDD -0.564, CVaR-D1 +0.0062 [-0.0152, +0.0296]; G2 False CAGR-D1 -0.0248 [-0.0688, +0.0204]; G4 False)
+wd2 VT: pass False (G1 False maxDD -0.568, CVaR-D1 +0.0561 [+0.0253, +0.0860]; G2 False CAGR-D1 -0.0521 [-0.1186, +0.0170]; G4 False)
+wd3 D5: pass False (G1 False maxDD -0.580, CVaR-D1 +0.0084 [-0.0124, +0.0305]; G2 False CAGR-D1 -0.0114 [-0.0540, +0.0307]; G4 True)
+wd3 T: pass True (G1 True maxDD -0.468, CVaR-D1 +0.0462 [+0.0194, +0.0735]; G2 True CAGR-D1 -0.0019 [-0.0575, +0.0568]; G4 True)
+wd3 V: pass False (G1 False maxDD -0.569, CVaR-D1 +0.0068 [-0.0094, +0.0277]; G2 False CAGR-D1 -0.0225 [-0.0588, +0.0176]; G4 False)
+wd3 VT: pass False (G1 True maxDD -0.453, CVaR-D1 +0.0530 [+0.0253, +0.0803]; G2 False CAGR-D1 -0.0492 [-0.1128, +0.0168]; G4 False)
+wd4 D5: pass False (G1 False maxDD -0.569, CVaR-D1 +0.0070 [-0.0129, +0.0288]; G2 False CAGR-D1 -0.0171 [-0.0592, +0.0262]; G4 True)
+wd4 T: pass False (G1 False maxDD -0.517, CVaR-D1 +0.0396 [+0.0123, +0.0675]; G2 True CAGR-D1 -0.0090 [-0.0678, +0.0527]; G4 True)
+wd4 V: pass False (G1 False maxDD -0.565, CVaR-D1 +0.0050 [-0.0167, +0.0275]; G2 False CAGR-D1 -0.0214 [-0.0601, +0.0194]; G4 False)
+wd4 VT: pass False (G1 True maxDD -0.482, CVaR-D1 +0.0517 [+0.0258, +0.0775]; G2 False CAGR-D1 -0.0447 [-0.1086, +0.0215]; G4 False)
 
 ## Diagnostics (reported only)
-L|volmatched_D1_for_V: {'scale': 0.9297801561542839, 'CAGR': 0.07712210710098999, 'maxDD_monthly': -0.652885246053739}
-L|excl_1999_2004|V: {'CAGR': 0.07911768057284241, 'Sharpe_ann': 0.4376681399294702, 'CVaR5_m': -0.11894854254970118, 'n_months': 308}
-L|volmatched_D1_for_T: {'scale': 0.7044551035056821, 'CAGR': 0.06144998311735961, 'maxDD_monthly': -0.5408626753020429}
-L|excl_1999_2004|T: {'CAGR': 0.08937644803942257, 'Sharpe_ann': 0.5971170466810557, 'CVaR5_m': -0.086941887682508, 'n_months': 308}
-L|volmatched_D1_for_VT: {'scale': 0.6683870940215804, 'CAGR': 0.058748805482972344, 'maxDD_monthly': -0.5205465188054744}
-L|excl_1999_2004|VT: {'CAGR': 0.03793322199706406, 'Sharpe_ann': 0.2428521413916129, 'CVaR5_m': -0.07695428175120042, 'n_months': 308}
-L|volmatched_D1_for_TLS: {'scale': 0.6522651706157147, 'CAGR': 0.05752473777071154, 'maxDD_monthly': -0.5112394842843733}
-L|excl_1999_2004|TLS: {'CAGR': 0.015329128877715537, 'Sharpe_ann': 0.07473463721703451, 'CVaR5_m': -0.06977233686292991, 'n_months': 308}
-L|volmatched_D1_for_VT_sec: {'scale': 0.9283069315758704, 'CAGR': 0.07702656149342957, 'maxDD_monthly': -0.6522314572071382}
-L|excl_1999_2004|VT_sec: {'CAGR': 0.05928513094836707, 'Sharpe_ann': 0.3247562451042065, 'CVaR5_m': -0.10994994560852711, 'n_months': 308}
-L|volmatched_D1_for_D1: {'scale': 1.0, 'CAGR': 0.08156721553053803, 'maxDD_monthly': -0.6829283372970862}
-L|excl_1999_2004|D1: {'CAGR': 0.10751527329453925, 'Sharpe_ann': 0.5876997253334947, 'CVaR5_m': -0.12259832374173944, 'n_months': 308}
-L|volmatched_D1_for_D4_cap: {'scale': 1.882254886336485, 'CAGR': 0.11729980876090229, 'maxDD_monthly': -0.9133194875807006}
-L|excl_1999_2004|D4_cap: {'CAGR': 0.11900543165905164, 'Sharpe_ann': 0.47308890712200113, 'CVaR5_m': -0.24093432499068876, 'n_months': 308}
-L|volmatched_D1_for_D5: {'scale': 0.9376543090658817, 'CAGR': 0.0776312002876205, 'maxDD_monthly': -0.6563630350709357}
-L|excl_1999_2004|D5: {'CAGR': 0.09419193405424964, 'Sharpe_ann': 0.5122853655344434, 'CVaR5_m': -0.12838072839572373, 'n_months': 308}
-S|volmatched_D1_for_V: {'scale': 1.1456206961473876, 'CAGR': 0.16054099925731324, 'maxDD_monthly': -0.26868797571336145}
-S|volmatched_D1_for_T: {'scale': 0.6986705378294855, 'CAGR': 0.09929609292515806, 'maxDD_monthly': -0.16994557149255496}
-S|volmatched_D1_for_VT: {'scale': 0.8287074203278051, 'CAGR': 0.11733657870999181, 'maxDD_monthly': -0.1994714962233134}
-S|volmatched_D1_for_TLS: {'scale': 0.811256943042014, 'CAGR': 0.11492541948126389, 'maxDD_monthly': -0.19554737737439443}
-S|volmatched_D1_for_VT_sec: {'scale': 1.1730065136706338, 'CAGR': 0.16421848948415674, 'maxDD_monthly': -0.27448776164921507}
-S|volmatched_D1_for_D1: {'scale': 1.0, 'CAGR': 0.14083168455587547, 'maxDD_monthly': -0.23736437819103107}
-S|volmatched_D1_for_D4_cap: {'scale': 1.79523479099697, 'CAGR': 0.24489742011352078, 'maxDD_monthly': -0.39858963680622805}
-S|volmatched_D1_for_D5: {'scale': 1.1079414304320518, 'CAGR': 0.15546588590760435, 'maxDD_monthly': -0.26066120810293714}
+L|volmatched_D1_for_V: {'scale': 0.9683614310965576, 'CAGR': 0.07966267927150272, 'maxDD_monthly': -0.6581940433425455}
+L|excl_1999_2004|V: {'CAGR': 0.07218834251409434, 'Sharpe_ann': 0.38932007344428193, 'CVaR5_m': -0.13637126330881164, 'n_months': 308}
+L|volmatched_D1_for_T: {'scale': 0.7403302171947383, 'CAGR': 0.06414483938040938, 'maxDD_monthly': -0.5508762152721755}
+L|excl_1999_2004|T: {'CAGR': 0.07778696141539188, 'Sharpe_ann': 0.49142090290781504, 'CVaR5_m': -0.10437969188167501, 'n_months': 308}
+L|volmatched_D1_for_VT: {'scale': 0.6824457704194816, 'CAGR': 0.05986401019766685, 'maxDD_monthly': -0.5196525985435795}
+L|excl_1999_2004|VT: {'CAGR': 0.03290494741190808, 'Sharpe_ann': 0.20389803044441066, 'CVaR5_m': -0.09266836116547662, 'n_months': 308}
+L|volmatched_D1_for_TLS: {'scale': 0.7078053811117213, 'CAGR': 0.06175603738139501, 'maxDD_monthly': -0.5335428091102468}
+L|excl_1999_2004|TLS: {'CAGR': 0.008995765057581151, 'Sharpe_ann': 0.03722673570557445, 'CVaR5_m': -0.08084222971636394, 'n_months': 308}
+L|volmatched_D1_for_VT_sec: {'scale': 0.9488527412884324, 'CAGR': 0.07842145140345336, 'maxDD_monthly': -0.6499298568113712}
+L|excl_1999_2004|VT_sec: {'CAGR': 0.05939220809726109, 'Sharpe_ann': 0.32007392429386605, 'CVaR5_m': -0.11917363039900777, 'n_months': 308}
+L|volmatched_D1_for_D1: {'scale': 1.0, 'CAGR': 0.08164037602410446, 'maxDD_monthly': -0.6712549263942963}
+L|excl_1999_2004|D1: {'CAGR': 0.10763792196948163, 'Sharpe_ann': 0.5698181141688105, 'CVaR5_m': -0.12798662014405326, 'n_months': 308}
+L|volmatched_D1_for_D4_cap: {'scale': 1.859244734303737, 'CAGR': 0.11702959453320427, 'maxDD_monthly': -0.8980723486192678}
+L|excl_1999_2004|D4_cap: {'CAGR': 0.12179540614210915, 'Sharpe_ann': 0.4756759740978595, 'CVaR5_m': -0.2433218098925189, 'n_months': 308}
+L|volmatched_D1_for_D5: {'scale': 0.943893973901554, 'CAGR': 0.0781033225428227, 'maxDD_monthly': -0.6478032583288025}
+L|excl_1999_2004|D5: {'CAGR': 0.08279712669579586, 'Sharpe_ann': 0.44718069435691654, 'CVaR5_m': -0.1342289812784895, 'n_months': 308}
+S|volmatched_D1_for_V: {'scale': 1.1320994867789838, 'CAGR': 0.15971840699821271, 'maxDD_monthly': -0.27559679713212004}
+S|volmatched_D1_for_T: {'scale': 0.7007657407969532, 'CAGR': 0.10009542386954351, 'maxDD_monthly': -0.1769655697327338}
+S|volmatched_D1_for_VT: {'scale': 0.8218872863154948, 'CAGR': 0.11702543474043692, 'maxDD_monthly': -0.20545102297684226}
+S|volmatched_D1_for_TLS: {'scale': 0.876207900299171, 'CAGR': 0.12457348406837498, 'maxDD_monthly': -0.21802563674944964}
+S|volmatched_D1_for_VT_sec: {'scale': 1.2136748732182079, 'CAGR': 0.17076655203040603, 'maxDD_monthly': -0.29337462298696637}
+S|volmatched_D1_for_D1: {'scale': 1.0, 'CAGR': 0.14166378063275675, 'maxDD_monthly': -0.2462191441737014}
+S|volmatched_D1_for_D4_cap: {'scale': 1.806003924871787, 'CAGR': 0.2482763935158918, 'maxDD_monthly': -0.41422021906446393}
+S|volmatched_D1_for_D5: {'scale': 1.0815264326921663, 'CAGR': 0.1528296299934273, 'maxDD_monthly': -0.26443600338648443}
 
 ## A_cap contrast (#74, different cost model)
 L|monthly_L_seed0_lowhigh_f0.025.csv: {'n': 368, 'CAGR': 0.01149019088002734}

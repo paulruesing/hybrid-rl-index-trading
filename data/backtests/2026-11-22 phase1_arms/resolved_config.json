@@ -25,6 +25,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -54,6 +57,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -83,6 +89,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -112,6 +121,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -141,6 +153,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -170,6 +185,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -199,6 +217,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -228,6 +249,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -257,6 +281,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -286,6 +313,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -315,6 +345,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -344,6 +377,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -373,6 +409,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -402,6 +441,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -431,6 +473,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -460,6 +505,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -489,6 +537,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -518,6 +569,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -547,6 +601,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -576,6 +633,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -605,6 +665,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -634,6 +697,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -663,6 +729,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -692,6 +761,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -721,6 +793,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -750,6 +825,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -779,6 +857,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -808,6 +889,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -837,6 +921,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -866,6 +953,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -895,6 +985,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -924,6 +1017,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -953,6 +1049,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -982,6 +1081,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -1011,6 +1113,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -1040,6 +1145,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -1069,6 +1177,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -1098,6 +1209,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "1995-12-29",
   "sim_end": "2026-09-30"
  },
@@ -1127,6 +1241,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1156,6 +1273,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1185,6 +1305,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1214,6 +1337,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1243,6 +1369,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1272,6 +1401,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1301,6 +1433,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1330,6 +1465,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1359,6 +1497,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1388,6 +1529,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1417,6 +1561,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1446,6 +1593,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1475,6 +1625,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1504,6 +1657,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1533,6 +1689,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1562,6 +1721,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1591,6 +1753,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1620,6 +1785,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1649,6 +1817,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1678,6 +1849,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1707,6 +1881,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1736,6 +1913,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1765,6 +1945,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1794,6 +1977,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1823,6 +2009,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1852,6 +2041,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1881,6 +2073,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1910,6 +2105,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1939,6 +2137,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1968,6 +2169,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -1997,6 +2201,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -2026,6 +2233,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -2055,6 +2265,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -2084,6 +2297,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -2113,6 +2329,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -2142,6 +2361,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -2171,6 +2393,9 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  },
@@ -2200,6 +2425,1737 @@
    252
   ],
   "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_cash0",
+  "arm": "T",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_cash0",
+  "arm": "D1",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_cash0",
+  "arm": "T",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_cash0",
+  "arm": "D1",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_weekday0",
+  "arm": "V",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 0,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_weekday0",
+  "arm": "T",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 0,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_weekday0",
+  "arm": "VT",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 0,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_weekday0",
+  "arm": "D1",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 0,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_weekday0",
+  "arm": "D5",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 0,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_weekday0",
+  "arm": "V",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 0,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_weekday0",
+  "arm": "T",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 0,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_weekday0",
+  "arm": "VT",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 0,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_weekday0",
+  "arm": "D1",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 0,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_weekday0",
+  "arm": "D5",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 0,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_weekday1",
+  "arm": "V",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 1,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_weekday1",
+  "arm": "T",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 1,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_weekday1",
+  "arm": "VT",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 1,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_weekday1",
+  "arm": "D1",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 1,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_weekday1",
+  "arm": "D5",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 1,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_weekday1",
+  "arm": "V",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 1,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_weekday1",
+  "arm": "T",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 1,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_weekday1",
+  "arm": "VT",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 1,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_weekday1",
+  "arm": "D1",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 1,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_weekday1",
+  "arm": "D5",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 1,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_weekday2",
+  "arm": "V",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 2,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_weekday2",
+  "arm": "T",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 2,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_weekday2",
+  "arm": "VT",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 2,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_weekday2",
+  "arm": "D1",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 2,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_weekday2",
+  "arm": "D5",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 2,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_weekday2",
+  "arm": "V",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 2,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_weekday2",
+  "arm": "T",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 2,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_weekday2",
+  "arm": "VT",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 2,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_weekday2",
+  "arm": "D1",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 2,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_weekday2",
+  "arm": "D5",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 2,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_weekday3",
+  "arm": "V",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 3,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_weekday3",
+  "arm": "T",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 3,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_weekday3",
+  "arm": "VT",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 3,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_weekday3",
+  "arm": "D1",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 3,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_weekday3",
+  "arm": "D5",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 3,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_weekday3",
+  "arm": "V",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 3,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_weekday3",
+  "arm": "T",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 3,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_weekday3",
+  "arm": "VT",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 3,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_weekday3",
+  "arm": "D1",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 3,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_weekday3",
+  "arm": "D5",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 3,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_weekday4",
+  "arm": "V",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_weekday4",
+  "arm": "T",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_weekday4",
+  "arm": "VT",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_weekday4",
+  "arm": "D1",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "extra_weekday4",
+  "arm": "D5",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_weekday4",
+  "arm": "V",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_weekday4",
+  "arm": "T",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_weekday4",
+  "arm": "VT",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_weekday4",
+  "arm": "D1",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "extra_weekday4",
+  "arm": "D5",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "decision_weekday": 4,
+  "signal_lag_days": 1,
+  "fill_price_definition": "asof_daily_close: preprocessing.build_asof_daily_series on settled daily O/H/L/C; row t holds session t-1",
   "sim_start": "2020-10-30",
   "sim_end": "2026-09-30"
  }
