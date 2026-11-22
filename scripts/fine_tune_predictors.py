@@ -30,6 +30,7 @@ Usage (cwd = repo root, PYTHONPATH = repo root):
 """
 import argparse
 import ast
+import os
 import sys
 from pathlib import Path
 
@@ -37,7 +38,11 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 WORKFLOW = REPO / "src" / "workflow.py"
-DATA = REPO / "data"
+# Code always comes from this checkout; the DATA tree and input/ come from HYBRIDRL_ROOT if set (default: this
+# checkout). That lets a reviewed branch worktree fine-tune against the live data without merging first.
+# `src/pipeline/price_db.py` looks for input/postgres.env next to the CODE, so also export DATABASE_URL then.
+ROOT = Path(os.environ.get("HYBRIDRL_ROOT", REPO))
+DATA = ROOT / "data"
 SAVED_MODELS = DATA / "saved_models"
 WORKING_DIR_PREDICTORS = SAVED_MODELS / "working_dir_pred_manager"
 DEFAULT_PRESETS = ("b1", "b2", "c1", "c2", "d1", "d2", "d3")
@@ -59,7 +64,7 @@ def data_manager_kwargs_ast() -> dict:
 def build_data_manager(av_key: str = None):
     from src.pipeline.preprocessing import StockPriceDataManager
     namespace = {
-        "AV_API_KEY": av_key if av_key is not None else (REPO / "input" / "Alpha Vantage API Key.txt").read_text(),
+        "AV_API_KEY": av_key if av_key is not None else (ROOT / "input" / "Alpha Vantage API Key.txt").read_text(),
         "DOWNLOADED_PRICES": DATA / "minutely_price_downloads",
         "INTERPOLATED_PRICES": DATA / "interpolated_prices_dax",
         "SCRAPED_RAW_DOWNLOADS": DATA / "scraped_raw_downloads_archive",
