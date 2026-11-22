@@ -153,3 +153,20 @@ for the vol-sizing question.**
    2026-10-23.csv`). **σ\* = 18.4%** replaces 20%. The secondary contrast is 1.5 × σ\* = 27.6% (replaces 30%).
 10. **Overlay rule for later work:** any later direction or edge work (LSTM, Phase 2 features, RL) is
     evaluated as an **overlay on the Phase 1 winner** (or on D4_cap if none passes), not against D1 alone.
+
+**Amendment 2 (pre-data, 2026-11-22).** Source: block E2 build and the `data-quality-auditor` review that
+Amendment 1 item 6 required (`data/data_quality/2026-11-22_gdaxi_hl_audit_1993_2000.md`, numbers re-checked
+by agent-02). Still no arm, backtest or HAR OOS evaluation run.
+
+1. **Erratum to A1.6:** with `min_train = 250` HAR rows, the first refit with enough data is ~1995-01,
+   not ~1994-01. That is still a year before L's 1996-01 start.
+2. **^GDAXI H/L verdict:** PASS 1993-12-14 → 1998-12-31; **WARN 1999-01-01 → 2003-12-31**. In that window
+   the annual Parkinson / close-to-close variance ratio is 0.81–0.92, against 0.56–0.68 in 1994–98 and
+   0.60–0.70 from 2004. The overnight-gap share collapses, which suggests an Open/gap convention change in
+   the source; this is not confirmed. The single flat row 1997-05-29 is already masked by the range floor.
+3. **Pre-registered sensitivity (no imputation, no scaling, per A1.6):** every L result is also reported
+   with the scoring months **1999-01 → 2004-01 excluded for all arms and baselines alike**. 2004-01 lets
+   the 22-day HAR regressor re-warm on clean data. An L gate pass whose point estimates fall on the other
+   side of the threshold in this sensitivity is reported as **"provisional"**, not as a pass, and the choice
+   rule (A1.2) uses only non-provisional passes. This adds 0 configs; N is unchanged.
+
