@@ -24,11 +24,13 @@ It does NOT trade, schedule, or serve the chatbot while holding, since that all 
 
 1. `ls -t data/saved_models/**/*.pt | head -3`: newest checkpoint must be < 30 days old. If not, fine-tune first
    (step 2), **do not restart**.
-2. Fine-tune in a SEPARATE process, not through the workflow process: `fine_tune_predictors()` in
-   `src/workflow.py` is only reachable by importing that module, which holds in the guard when checkpoints are
-   stale. **Open gap: there is no standalone entry point yet** (needs the `data_manager` / `PredictorManager`
-   setup from workflow.py lines ~100-155 factored into a small script). Until then fine-tune from a notebook that
-   builds the same `StockPriceDataManager` and calls `PredictorManager.fine_tune_predictors(architectures_to_finetune=['LSTM'], types_to_finetune=<presets>, ...)`.
+2. Fine-tune in a SEPARATE process, not through the workflow process (importing `src/workflow.py` holds in the
+   startup guard when checkpoints are stale). Use the standalone entry point, from the repo root with
+   `PYTHONPATH=$(pwd)`:
+   - `python scripts/fine_tune_predictors.py --dry-run`: lists, per preset, the checkpoint it would start from (exit 1 if
+     any preset has none within 60 days). Reads file names only.
+   - `python scripts/fine_tune_predictors.py`: the real fine-tune, the same call as the scheduled one (long; approval needed).
+   Its `StockPriceDataManager` kwargs are read from workflow.py by `ast`, so they cannot drift.
 3. Re-run step 1's `ls`. Dataless check: `find . -flags +dataless | wc -l` must be 0.
 
 ## 2. Restart
