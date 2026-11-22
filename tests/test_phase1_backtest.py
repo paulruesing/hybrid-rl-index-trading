@@ -81,7 +81,7 @@ def test_roll_costs_both_sides():
     idx = pd.bdate_range("2020-01-06", periods=10)
     m = _market(pd.Series(100.0, idx))
     tgt = pd.Series(2.0, idx); tgt.iloc[5:] = 3.0          # roll 2x -> 3x at the second Friday
-    r = pb.simulate_arm("c", m, tgt, idx[0], ako=False, commission=0.001, trade_cost=lambda b: 0.002)
+    r = pb.simulate_arm("c", m, tgt, idx[0], ako=False, commission=0.001, trade_cost=lambda b: 0.002, spread_pa=0.0)
     assert r.trades == 2
     assert np.isclose(r.equity.iloc[-1], (1 - 0.003) * (1 - 0.001) * (1 - 0.003))
 
