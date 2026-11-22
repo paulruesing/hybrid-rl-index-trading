@@ -1,0 +1,20 @@
+RV estimator diagnostic (block E2b; PHASE1_PLAN Amendment 1 item 6). Reported, NOT a gate; nothing calibrated on it.
+daily file: data/daily_price_downloads_dax/2026-10-24 18_10_02 ^GDAXI daily price data 1987-12-30 to 2026-10-23.csv
+hourly file: data/intraday_price_downloads_dax/2026-10-24 18_16_39 ^GDAXI intraday price data 2012-06-14 to 2026-10-23.csv
+
+Parkinson start (first H!=L): 1993-12-14; rows 8328; invalid by range floor 1
+invalid days per year (1993-2001 shown, then total 2002+):
+  1993: 0/12
+  1994: 0/252
+  1995: 0/251
+  1996: 0/250
+  1997: 1/250
+  1998: 0/251
+  1999: 0/253
+  2000: 0/254
+  2001: 0/253
+  2002+: 0/6302
+annualised mean vol (Parkinson) by period: 1994-1999: 0.172, 2000-2009: 0.235, 2010-2019: 0.155, 2020-2026: 0.147
+
+overlap Parkinson vs hourly RV: {"n": 3633, "start": "2012-06-14", "end": "2026-10-23", "corr_log_rv": 0.8363, "median_ratio_park_over_hourly": 1.2359, "ann_vol_parkinson": 0.1414, "ann_vol_hourly": 0.1275}
+note: hourly RV sums 9 within-session hourly returns (09:00-17:00 bars) and excludes the first bar's open gap; Parkinson uses the full daily H/L. A ratio != 1 is expected and is not corrected for (Amendment 1 item 6).

@@ -1,0 +1,13 @@
+Cash-rate coverage report (block E2a), fetched_at 2026-11-22T12:29:45.368675+00:00
+
+de_callmoney_m   OECD MEI via FRED [IRSTCI01DEM156N]: 1960-01-01 -> 2026-10-01, n=802, min -0.585 / max 15.780 %; missing months 0
+eonia_d          ECB Data Portal [EON.D.EONIA_TO.RATE]: 1999-01-04 -> 2021-12-31, n=5890, min -0.505 / max 5.750 %; business days without obs 110 (1.8%, TARGET holidays included); max gap 5.0 d
+estr_d           ECB Data Portal [EST.B.EU000A2X2A25.WT]: 2019-10-01 -> 2026-11-19, n=1829, min -0.593 / max 3.913 %; business days without obs 34 (1.8%, TARGET holidays included); max gap 5.0 d
+
+Overlap OECD-DE call money vs EONIA monthly mean, 1999-2007 (n=108): median |diff| 0.000 pp, max |diff| 0.000 pp
+Overlap EONIA - €STR, 2019-10-02 -> 2021-12-31 (n=578): median 0.0850 pp (expected 0.085)
+
+Point-in-time series on business days 1987-12-30 -> 2026-11-20: n=10148, NaN 0, first non-NaN 1987-12-30
+  used de_callmoney_m  : 1987-12-30 -> 1999-01-04 (2874 days), staleness median 10 bd, max 22 bd
+  used eonia_d         : 1999-01-05 -> 2019-10-01 (5411 days), staleness median 0 bd, max 2 bd
+  used estr_d          : 2019-10-02 -> 2026-11-20 (1863 days), staleness median 0 bd, max 2 bd
