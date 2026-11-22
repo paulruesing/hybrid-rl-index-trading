@@ -203,6 +203,7 @@ def har_forecast(rv: pd.Series, horizon: int = 5, log: bool = True, min_train: i
     -------
     pd.DataFrame
         Indexed by decision day t: `var_fcst` (daily variance), `vol_ann` (annualised σ̂),
+        `log_fcst` (fitted mean of the log target before the exp(σ²/2) correction; NaN if `log=False`),
         `refit_date` (coefficients used), `n_train`, `info_date` (last rv date used = t-1).
         Rows before the first valid refit, or whose t-1 features are NaN, are NaN.
     """
@@ -214,7 +215,7 @@ def har_forecast(rv: pd.Series, horizon: int = 5, log: bool = True, min_train: i
         raise ValueError(f"unsupported refit calendar {refit!r}")
     refit_positions = np.flatnonzero(np.r_[True, month_key[1:] != month_key[:-1]])
 
-    out = pd.DataFrame(index=idx, columns=["var_fcst", "vol_ann", "refit_date", "n_train", "info_date"],
+    out = pd.DataFrame(index=idx, columns=["var_fcst", "vol_ann", "log_fcst", "refit_date", "n_train", "info_date"],
                        dtype=object)
     feat = design[["rv_d", "rv_w", "rv_m"]].values
     model = None
@@ -234,9 +235,11 @@ def har_forecast(rv: pd.Series, horizon: int = 5, log: bool = True, min_train: i
             continue
         z = np.r_[1.0, _transform(x, log)] @ model["beta"]
         var = float(np.exp(z + 0.5 * model["resid_var"])) if log else float(max(z, 0.0))
-        out.iloc[t] = [var, float(np.sqrt(TRADING_DAYS * var)), model_date, model["n"], idx[t - 1]]
+        out.iloc[t] = [var, float(np.sqrt(TRADING_DAYS * var)), float(z) if log else np.nan,
+                       model_date, model["n"], idx[t - 1]]
     out["var_fcst"] = out["var_fcst"].astype(float)
     out["vol_ann"] = out["vol_ann"].astype(float)
+    out["log_fcst"] = out["log_fcst"].astype(float)
     return out
 
 
