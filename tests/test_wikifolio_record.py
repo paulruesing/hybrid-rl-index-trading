@@ -221,6 +221,22 @@ def test_next_day_change_is_not_counted_twice():
     assert _status(cmp3, "2026-11-24", "A") == wc.STATUS_NO and _status(cmp3, "2026-11-25", "A") == wc.STATUS_LATER, cmp3
 
 
+def test_small_next_day_change_is_not_lost():
+    # buy 100 recommended on the 24th; only +30 arrives on the 25th (< 50%): stays "nicht umgesetzt" and the +30 is reported
+    snaps = _snaps([("2026-11-23", {}), ("2026-11-24", {}), ("2026-11-25", {"A": 30.0})])
+    cmp = wc.compare(_recs([("2026-11-24", "A", 100, "buy")]), snaps)
+    assert _status(cmp, "2026-11-24", "A") == wc.STATUS_NO
+    left = cmp[cmp["Status"] == wc.STATUS_UNRECOMMENDED]
+    assert len(left) == 1 and left.iloc[0]["ISIN"] == "A" and left.iloc[0]["Veränderung"] == 30.0 and left.iloc[0]["Tag"] == pd.Timestamp("2026-11-25"), cmp
+    # at exactly 50% it IS "später" and nothing is left over; a sell recommendation behaves the same way
+    snaps2 = _snaps([("2026-11-23", {"A": 100.0}), ("2026-11-24", {"A": 100.0}), ("2026-11-25", {"A": 50.0})])
+    cmp2 = wc.compare(_recs([("2026-11-24", "A", 100, "sell")]), snaps2)
+    assert _status(cmp2, "2026-11-24", "A") == wc.STATUS_LATER and not (cmp2["Status"] == wc.STATUS_UNRECOMMENDED).any(), cmp2
+    snaps3 = _snaps([("2026-11-23", {"A": 100.0}), ("2026-11-24", {"A": 100.0}), ("2026-11-25", {"A": 80.0})])
+    cmp3 = wc.compare(_recs([("2026-11-24", "A", 100, "sell")]), snaps3)
+    assert _status(cmp3, "2026-11-24", "A") == wc.STATUS_NO and cmp3[cmp3["Status"] == wc.STATUS_UNRECOMMENDED].iloc[0]["Veränderung"] == -20.0
+
+
 def test_previous_snapshot_must_be_the_prior_trading_day():
     # Monday and Wednesday snapshots, Tuesday missing: the Wednesday change spans two days -> cannot be judged
     snaps = _snaps([("2026-11-23", {}), ("2026-11-25", {"A": 100.0})])

@@ -116,9 +116,12 @@ def compare(trade_log: pd.DataFrame, snaps: Optional[pd.DataFrame]) -> pd.DataFr
         if status == STATUS_NO:
             i = days.index(r.day)
             if i + 1 < len(days) and days[i + 1] in ok_days:
-                later = take(days[i + 1], r.isin, r.action, r.amount)
-                if r.amount and later / r.amount >= 0.5:
-                    got, status = later, STATUS_LATER
+                nxt = days[i + 1]
+                # peek first: only consume the next-day change if it clears the threshold, otherwise it stays
+                # available (and shows up as "ohne Empfehlung") instead of vanishing
+                available = max(0.0, min(_traded(r.action, remaining.get((nxt, r.isin), 0.0)), r.amount))
+                if r.amount and available / r.amount >= 0.5:
+                    got, status = take(nxt, r.isin, r.action, r.amount), STATUS_LATER
         attributed[(r.day, r.isin)] = (got if status != STATUS_NO else 0.0, status)
 
     out = []
