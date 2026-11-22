@@ -28,7 +28,8 @@ def _scheduled_fn():
 def test_constants_match_scheduled_call():
     fn = _scheduled_fn()
     src = ast.unparse(fn)
-    assert f"not_older_than_n_days={ft.FINE_TUNE_WINDOW_DAYS}" in src.split("temp_pred_manager")[1]
+    # the 60-day window, now via the per-preset selection (reviewer R2b), same helper the script uses
+    assert f"load_live_predictor_manager(data_manager, SAVED_MODELS, {ft.FINE_TUNE_WINDOW_DAYS})" in src
     assert f"train_epochs={ft.TRAIN_EPOCHS}" in src and f"early_stopping_patience=patience" in src
     defaults = {a.arg: d for a, d in zip(fn.args.args, fn.args.defaults)}
     assert ast.literal_eval(defaults["patience_tuple"]) == (ft.PATIENCE,)

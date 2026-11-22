@@ -3,7 +3,7 @@
 Written 2026-11-22, revised after reviewer R2 (FINDINGS_LEDGER #75). Nothing here restarts anything by itself;
 every step that touches the live process needs Paul's approval relayed by trading-chief.
 
-## 0. Checkpoint age: what a restart does now
+## Background: checkpoint age and what a restart does now
 
 `workflow.py` prefers LSTM checkpoints younger than **30 days**. The weekly `fine_tune_predictors` (Mon 18:30)
 looks at the last **60 days**, then reloads with 10. The checkpoint date is the first 10 characters of the file name.
@@ -20,7 +20,17 @@ Behaviour after the R2 change (ADR-0012, "no pause"):
   when the 60-day window is empty, so they keep working after 2026-12-10.
 - Stale is not fixed by restarting: only a fine-tune refreshes models. Predictions are still made, flagged.
 
-## 1. Before a restart: refresh the models
+## 1. FIRST (Paul): rotate the Telegram bot token
+
+The bot token sits in `~/Library/Logs/hybrid_rl_trading/workflow.log` in plaintext: 12 lines, `NameResolutionError`
+retries between 2026-11-12 and 11-17 (new log output is redacted since commit 0451037; old lines are not). The
+old token must be revoked before anything else, because the log (and any copy of it) is where it can leak from.
+1. In Telegram, @BotFather: `/revoke`, choose the bot, copy the new token.
+2. Put it into `input/chatbot.env` as `TELEGRAM_BOT_TOKEN=<new token>`. Nothing reads it until the process restarts
+   (step 3), so notifications keep failing or succeeding on the old token until then; that is expected.
+3. Only then continue; do not scrub the log first (a scrubbed log with a live token proves nothing).
+
+## 2. Refresh the models (before the restart in step 3)
 
 A restart still works with stale models (flagged), but fine-tune first whenever you can: stale predictions are the
 thing the tag is warning about.
@@ -43,26 +53,29 @@ Order: **dry-run exit 0 -> real run -> `ls` new checkpoints for c1, c2, d1, d2, 
    c1, c2, d1, d2, d3 (the live presets: `predictors_to_include` in `input/env_configuration.txt`).
 5. `find . -flags +dataless | wc -l` must be 0.
 
-## 2. Restart
+## 3. Stop, scrub the log, start (the restart)
 
-1. `launchctl list | grep hybridrl`: exactly one workflow job; never also start `workflow.py` by hand.
-2. Approved restart only: `launchctl kickstart -k gui/$(id -u)/com.paulrusing.hybridrl.workflow`.
-3. The first Telegram message is "Workflow started. Cap 2 active, trims possible ..." (sizing changed with ADR-0014).
-   A "STARTUP BLOCKED" alert instead means a preset has no checkpoint at all: go to step 1.
-4. Watch `~/Library/Logs/hybrid_rl_trading/workflow.err.log`. `data/scheduler/slot_ledger.json` appears on first
-   start (seeded: the deploy itself triggers no catch-up). A "Scheduler warning: slot ledger ..." message means the
-   ledger could not be read or written; the scheduler keeps working from memory.
+Needs Paul's approval relayed by trading-chief, the token rotated (step 1), and the model refresh done or consciously
+skipped (step 2; a restart with stale models is allowed but tagged `STALE MODELS`).
 
-## 3. Rotate the Telegram bot token, then scrub the log (Paul)
-
-The bot token sits in `~/Library/Logs/hybrid_rl_trading/workflow.log` in plaintext: 12 lines, `NameResolutionError`
-retries between 2026-11-12 and 11-17 (new log output is redacted since 0451037, old lines are not). Order matters:
-1. Paul rotates the token in BotFather (`/revoke` for the bot) and puts the new one in `input/chatbot.env`
-   (`TELEGRAM_BOT_TOKEN`). Restart is needed for the process to pick it up.
-2. Only after that, scrub the old lines in place (the old token is dead by then, so this is hygiene):
+1. `launchctl list | grep hybridrl`: exactly one workflow job. Never also start `workflow.py` by hand.
+2. Stop it (this also closes the log so nothing writes to it while scrubbing):
+   `launchctl bootout gui/$(id -u)/com.paulrusing.hybridrl.workflow`
+   then confirm `launchctl list | grep hybridrl.workflow` prints nothing (the dashboard job stays loaded).
+3. Scrub the 12 old lines in place (the old token is revoked, so this is hygiene):
    `python3 -c "import re,sys; p=sys.argv[1]; t=open(p,errors='replace').read(); open(p,'w').write(re.sub(r'(?<!\d)(\d{8,10}):[A-Za-z0-9_-]{30,}', r'\1:<REDACTED>', t))" ~/Library/Logs/hybrid_rl_trading/workflow.log`
-   Do not scrub while the workflow process is writing to that file; do it during the restart, with the job stopped.
-3. Verify: `grep -cE 'bot[0-9]{8,10}:[A-Za-z0-9_-]{30,}' ~/Library/Logs/hybrid_rl_trading/workflow.log` prints 0.
+   Verify: `grep -cE 'bot[0-9]{8,10}:[A-Za-z0-9_-]{30,}' ~/Library/Logs/hybrid_rl_trading/workflow.log` prints 0.
+4. `find . -flags +dataless | wc -l` must be 0 (iCloud eviction is what crash-looped the job in #62).
+5. Start it (loads the new token and the new code):
+   `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.paulrusing.hybridrl.workflow.plist`
+   If it reports "already loaded" or an I/O error, `launchctl print gui/$(id -u)/com.paulrusing.hybridrl.workflow` shows
+   why; do not retry in a loop.
+6. The first Telegram message is "Workflow started. Cap 2 active, trims possible ..." (sizing changed with ADR-0014);
+   with stale models every message also carries `[STALE MODELS (age Nd)]`. A "STARTUP BLOCKED" alert instead means a
+   preset has no checkpoint at all: go to step 2.
+7. Watch `~/Library/Logs/hybrid_rl_trading/workflow.err.log`. `data/scheduler/slot_ledger.json` appears on first start
+   (seeded: the deploy itself triggers no catch-up). A "Scheduler warning: slot ledger ..." message means the ledger
+   could not be read or written; the scheduler keeps working from memory.
 
 ## 4. Keep it from recurring
 

@@ -567,20 +567,45 @@ def checkpoint_date(path) -> datetime:
     return datetime.strptime(Path(path).name[:10], "%Y-%m-%d")
 
 
-def stale_fallback_cutoff(models_dir, window_days: int = 3):
+def select_live_checkpoints(models_dir, max_age_days: int, now: datetime = None, window_days: int = 3) -> list:
     """
-    Cutoff for loading "the newest checkpoints regardless of age" (ADR-0012, no pause): newest checkpoint date
-    minus `window_days`, so a fine-tune run's sibling checkpoints (written minutes apart) all qualify while
-    older generations don't outrank them on validation hit rate. None if there is no checkpoint at all.
-    Pass as `PredictorManager(..., exclude_files_before=cutoff)`: files dated <= cutoff are skipped.
+    Checkpoint files to load for live inference: per (architecture, preset), every checkpoint that is at most
+    `max_age_days` old, PLUS - if the group has none that young - its newest generation (checkpoints within
+    `window_days` of the group's newest). So the stale fallback applies PER PRESET (reviewer R2b, 2026-11-22):
+    after a partial fine-tune (c1/c2 new, d* only from the previous generation) every preset still loads and
+    nothing holds, while an old checkpoint with a better hit rate can never outrank the newest generation.
+
+    The preset/architecture of a file is inferred from its name by `PredictorManager.add_predictor` on a fresh
+    single-file manager, so two files can never overwrite each other (`PredictorManager.predictors` is keyed by
+    name, which is only the preset plus the hit rate rounded to 4 decimals). No model is loaded.
     """
-    dates = []
+    from src.pipeline.predictors import PredictorManager   # local: keeps this module importable without torch
+    now = now or datetime.now()
+    groups = {}
     for f in Path(models_dir).glob("**/*.pt"):
         try:
-            dates.append(checkpoint_date(f))
-        except ValueError:
+            date = checkpoint_date(f)
+            probe = PredictorManager(data_manager=None)
+            probe.add_predictor(file_path=str(f))
+        except (ValueError, OSError):
             continue
-    return (max(dates) - timedelta(days=window_days)) if dates else None
+        for info in probe.predictors.values():
+            groups.setdefault((info["architecture"], info["preset_type"]), []).append((date, f))
+    selected = []
+    for files in groups.values():
+        newest = max(d for d, _ in files)
+        young = [f for d, f in files if (now - d).days <= max_age_days]
+        selected += young if young else [f for d, f in files if d > newest - timedelta(days=window_days)]
+    return sorted(selected)
+
+
+def load_live_predictor_manager(data_manager, models_dir, max_age_days: int, now: datetime = None):
+    """ `PredictorManager` holding exactly `select_live_checkpoints(...)`. """
+    from src.pipeline.predictors import PredictorManager
+    pm = PredictorManager(data_manager=data_manager)
+    for f in select_live_checkpoints(models_dir, max_age_days, now=now):
+        pm.add_predictor(file_path=str(f))
+    return pm
 
 
 def preset_checkpoint_ages(pred_manager, presets, now: datetime = None, architecture: str = "LSTM") -> dict:

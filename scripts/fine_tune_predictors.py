@@ -73,20 +73,15 @@ def build_data_manager(av_key: str = None):
 
 def source_manager(presets, data_manager=None):
     """
-    PredictorManager over the 60-day window; if any requested preset has no checkpoint there, the newest
-    checkpoints regardless of age (same fallback as the scheduled call in workflow.py), so this still works
-    after 2026-12-10. Returns (manager, used_stale_fallback).
+    PredictorManager over the checkpoints fine-tuning starts from: per preset those within the 60-day window, or
+    its newest generation if none is that young (same selection as the live process,
+    `processing_tools.select_live_checkpoints`), so this still works after 2026-12-10.
+    Returns (manager, used_stale_fallback).
     """
-    from src.pipeline.predictors import PredictorManager
-    from src.pipeline.processing_tools import missing_predictor_presets, stale_fallback_cutoff
-    pm = PredictorManager(data_manager=data_manager, initialisation_dir=SAVED_MODELS, recursive=True,
-                          not_older_than_n_days=FINE_TUNE_WINDOW_DAYS)
-    if missing_predictor_presets(pm, list(presets)):
-        cutoff = stale_fallback_cutoff(SAVED_MODELS)
-        if cutoff is not None:
-            return PredictorManager(data_manager=data_manager, initialisation_dir=SAVED_MODELS, recursive=True,
-                                    exclude_files_before=__import__("pandas").Timestamp(cutoff)), True
-    return pm, False
+    from src.pipeline.processing_tools import load_live_predictor_manager, preset_checkpoint_ages
+    pm = load_live_predictor_manager(data_manager, SAVED_MODELS, FINE_TUNE_WINDOW_DAYS)
+    ages = preset_checkpoint_ages(pm, list(presets))
+    return pm, any(a is not None and a > FINE_TUNE_WINDOW_DAYS for a in ages.values())
 
 
 def checkpoints(models_dir=None) -> set:

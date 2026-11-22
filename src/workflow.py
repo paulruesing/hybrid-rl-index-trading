@@ -13,7 +13,7 @@ from src.utils.function_decorators import retry_decorator, timed_callback_decora
 import src.pipeline.web_interaction as webinteraction
 import src.utils.file_management as filemgmt
 from src.utils.chatbot_app import create_app
-from src.pipeline.processing_tools import RobustEventManager, FortifiedSharedMemory, check_schedule, verify_schedule, check_request_mapping, check_schedule_diary, SlotRunLedger, check_schedule_with_catchup, missing_predictor_presets, hold_until_predictors_available, stale_fallback_cutoff, preset_checkpoint_ages, staleness_tag, pretrade_deadline, is_late_run
+from src.pipeline.processing_tools import RobustEventManager, FortifiedSharedMemory, check_schedule, verify_schedule, check_request_mapping, check_schedule_diary, SlotRunLedger, check_schedule_with_catchup, missing_predictor_presets, hold_until_predictors_available, load_live_predictor_manager, preset_checkpoint_ages, staleness_tag, pretrade_deadline, is_late_run
 
 from datetime import datetime
 import time
@@ -158,20 +158,13 @@ def _live_presets() -> list:
 
 def _load_pred_manager(newest_age_limit_days: int = MODEL_MAX_AGE_DAYS) -> PredictorManager:
     """
-    Predictors for live inference. Normally only checkpoints younger than `newest_age_limit_days`. If any live
-    preset has none, fall back to the NEWEST checkpoints regardless of age (ADR-0012 / Paul: "no pause"; reviewer
-    R2, 2026-11-22), so a missed fine-tune degrades to stale-but-flagged predictions instead of a dead process.
-    Before this, zero loaded predictors raised IndexError in the env construction below (a launchd crash loop;
-    agent-02 C1: 0/28 checkpoints younger than 30 days on 2026-11-22).
+    Predictors for live inference: per preset the checkpoints younger than `newest_age_limit_days`, or - if a
+    preset has none - its newest generation regardless of age (ADR-0012 / Paul: "no pause"; reviewer R2/R2b,
+    2026-11-22), so a missed or partial fine-tune degrades to stale-but-flagged predictions instead of a dead
+    process. Before this, zero loaded predictors raised IndexError in the env construction below (a launchd
+    crash loop; agent-02 C1: 0/28 checkpoints younger than 30 days on 2026-11-22).
     """
-    pm = PredictorManager(data_manager=data_manager, initialisation_dir=SAVED_MODELS, recursive=True,
-                          not_older_than_n_days=newest_age_limit_days)
-    if missing_predictor_presets(pm, _live_presets()):
-        cutoff = stale_fallback_cutoff(SAVED_MODELS)
-        if cutoff is not None:
-            pm = PredictorManager(data_manager=data_manager, initialisation_dir=SAVED_MODELS, recursive=True,
-                                  exclude_files_before=pd.Timestamp(cutoff))
-    return pm
+    return load_live_predictor_manager(data_manager, SAVED_MODELS, newest_age_limit_days)
 
 
 pred_manager = _load_pred_manager()
@@ -776,18 +769,10 @@ def fine_tune_predictors(patience_tuple: [int] = (10,), presets_to_include: [str
     # reinitialise predictor manager with larger not_older_than_n_days
     data_manager.update()
     log_intraday_download_result(data_manager)  # Phase 3.1 (agenda §6.3)
-    temp_pred_manager = PredictorManager(data_manager=data_manager, initialisation_dir=SAVED_MODELS, recursive=True,
-                                         not_older_than_n_days=60,  # models of last two month
-                                         )
-    if missing_predictor_presets(temp_pred_manager, list(presets_to_include)):
-        # Fine-tuning must still work after a missed cycle (FINDINGS_LEDGER.md #75, reviewer R2): without this
-        # the 60-day window empties on 2026-12-10 and the stale models could never be refreshed.
-        cutoff = stale_fallback_cutoff(SAVED_MODELS)
-        if cutoff is not None:
-            temp_pred_manager = PredictorManager(data_manager=data_manager, initialisation_dir=SAVED_MODELS,
-                                                 recursive=True, exclude_files_before=pd.Timestamp(cutoff))
-            chatter("No checkpoint inside the 60-day window for some presets: fine-tuning from the newest "
-                    "available checkpoints instead.")
+    # models of the last two months; per preset the newest generation if none is that young. Fine-tuning must
+    # still work after a missed cycle (FINDINGS_LEDGER.md #75): without the fallback the 60-day window empties
+    # on 2026-12-10 and the stale models could never be refreshed.
+    temp_pred_manager = load_live_predictor_manager(data_manager, SAVED_MODELS, 60)
 
     chatter(f"I am going to *fine-tune the predictors* with presets {presets_to_include}. This may take a while.")
     # fine tune best pred of defined types:
@@ -1412,6 +1397,7 @@ CATCH_UP_WINDOWS = {
     back_test_predictors: pd.Timedelta(hours=6).to_pytimedelta(),
     parametrize_predictors: pd.Timedelta(hours=6).to_pytimedelta(),
     monitor_drift: pd.Timedelta(hours=12).to_pytimedelta(),
+    check_model_staleness: pd.Timedelta(hours=12).to_pytimedelta(),        # daily 08:00 alert, caught up until 20:00
 }
 
 def validate_executions(execute_missed_functions: bool = False, verbose=True):
@@ -1526,6 +1512,7 @@ def responsive_workflow_process(shared_input_str: multiprocessing.Array, shared_
 
     # prepare chatbot:
     last_chatbot_input = ""
+    last_poll_error = None
 
     # run while loop:
     while True:
@@ -1535,10 +1522,14 @@ def responsive_workflow_process(shared_input_str: multiprocessing.Array, shared_
         try:
             execute, func, was_executed, slot = check_schedule_with_catchup(
                 function_schedule, was_executed, slot_ledger, CATCH_UP_WINDOWS)
+            last_poll_error = None
         except Exception as e:
-            chatter(f"Scheduler check raised {e!r} -- skipping this poll.")
-            time.sleep(5)
-            continue
+            # Alert ONCE per distinct error (the loop polls every second; reviewer R2b), and fall through
+            # to the chatbot answerer below instead of `continue`-ing past it.
+            execute, func, slot = False, None, None
+            if repr(e) != last_poll_error:
+                last_poll_error = repr(e)
+                chatter(f"Scheduler check raised {e!r} -- skipping polls until it clears.")
         late_tag = ""
         if execute and slot is not None and datetime.now() - slot > pd.Timedelta(minutes=1):
             now_ = datetime.now()

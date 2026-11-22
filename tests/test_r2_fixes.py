@@ -37,38 +37,56 @@ def _ckpt(dirpath: Path, date: str, sr: int, rw: int, fh: int, hr: float = 0.55)
     return f
 
 
-# SR840 RW15 FH3 = c1, SR4200 RW16 FH2 = d1 (see tests/data on the real checkpoint names)
-def _models(tmp: Path) -> Path:
-    _ckpt(tmp, "2026-08-18", 840, 15, 3, hr=0.60)       # older, HIGHER hit rate: must not outrank the newest
-    _ckpt(tmp, "2026-10-11", 840, 15, 3, hr=0.55)
-    _ckpt(tmp, "2026-10-11", 4200, 16, 2, hr=0.55)
-    return tmp
-
-
 # ------------------------------------------------------------------ 1. stale-but-flagged loading
+PRESETS = {"c1": (840, 15, 3), "c2": (840, 40, 5), "d1": (4200, 16, 2), "d2": (4200, 24, 3), "d3": (4200, 48, 6)}
+LIVE = list(PRESETS)
+AGE_NOW = datetime(2026, 11, 22)
+
+
+def _live_pm(d: Path):
+    return pt.load_live_predictor_manager(None, d, 30, now=AGE_NOW)
+
+
 def test_stale_fallback_loads_newest_generation_not_best_old_one():
-    now = datetime(2026, 11, 22)
     with tempfile.TemporaryDirectory() as t:
-        d = _models(Path(t))
-        strict = PredictorManager(data_manager=None, initialisation_dir=d, recursive=True, not_older_than_n_days=30)
-        assert pt.missing_predictor_presets(strict, ["c1", "d1"]) == ["c1", "d1"]     # 42 days old: both missing
-        cutoff = pt.stale_fallback_cutoff(d)
-        assert cutoff == datetime(2026, 10, 8)
-        pm = PredictorManager(data_manager=None, initialisation_dir=d, recursive=True,
-                              exclude_files_before=__import__("pandas").Timestamp(cutoff))
-        assert pt.missing_predictor_presets(pm, ["c1", "d1"]) == []
-        ages = pt.preset_checkpoint_ages(pm, ["c1", "d1"], now=now)
-        assert ages == {"c1": 42, "d1": 42}, ages          # the Oct-11 c1, not the Aug-18 one with the better HR
+        d = Path(t)
+        _ckpt(d, "2026-08-18", 840, 15, 3, hr=0.60)       # older, HIGHER hit rate: must not outrank the newest
+        for p, (sr, rw, fh) in PRESETS.items():
+            _ckpt(d, "2026-10-11", sr, rw, fh, hr=0.55)
+        pm = _live_pm(d)
+        assert pt.missing_predictor_presets(pm, LIVE) == []                         # all 5 load although 42d old
+        ages = pt.preset_checkpoint_ages(pm, LIVE, now=AGE_NOW)
+        assert ages == {p: 42 for p in LIVE}, ages          # the Oct-11 c1, not the Aug-18 one with the better HR
         assert pt.staleness_tag(ages, 30) == "STALE MODELS (age 42d)"
+
+
+def test_partial_fine_tune_c_fresh_d_stale_all_five_load_nothing_holds():
+    with tempfile.TemporaryDirectory() as t:
+        d = Path(t)
+        for p, (sr, rw, fh) in PRESETS.items():
+            _ckpt(d, "2026-10-11", sr, rw, fh, hr=0.60)   # previous generation, all presets (better HR)
+        for p in ("c1", "c2"):
+            _ckpt(d, "2026-11-20", *PRESETS[p], hr=0.52)  # fine-tune finished c1/c2 only
+        pm = _live_pm(d)
+        assert pt.missing_predictor_presets(pm, LIVE) == [], "nothing may hold after a partial fine-tune"
+        ages = pt.preset_checkpoint_ages(pm, LIVE, now=AGE_NOW)
+        assert ages == {"c1": 2, "c2": 2, "d1": 42, "d2": 42, "d3": 42}, ages
+        assert pt.staleness_tag(ages, 30) == "STALE MODELS (age 42d)"                # tag reflects the oldest
+        loaded = {Path(i["file_path"]).name[:10] for i in pm.predictors.values()}
+        assert "2026-10-11" in loaded and "2026-11-20" in loaded
+        c1 = pm.get_predictors_by_type_sorted(architecture="LSTM", preset_type="c1", return_instances=False)
+        assert [Path(i["file_path"]).name[:10] for i in c1] == ["2026-11-20"], "stale c1 must not ride along"
 
 
 def test_fresh_models_have_no_tag_and_empty_dir_still_holds():
     assert pt.staleness_tag({"c1": 3, "d1": 29}, 30) == ""
     assert pt.staleness_tag({"c1": None}, 30) == ""
     with tempfile.TemporaryDirectory() as t:
-        assert pt.stale_fallback_cutoff(Path(t)) is None                     # nothing at all -> the only hold case
-        pm = PredictorManager(data_manager=None, initialisation_dir=Path(t), recursive=True)
-        assert pt.missing_predictor_presets(pm, ["c1"]) == ["c1"]
+        pm = _live_pm(Path(t))                                                       # no checkpoint at all
+        assert pt.missing_predictor_presets(pm, ["c1"]) == ["c1"]                    # the only hold case
+    with tempfile.TemporaryDirectory() as t:
+        d = Path(t); _ckpt(d, "2026-10-11", *PRESETS["c1"])                          # d* have none of any age
+        assert pt.missing_predictor_presets(_live_pm(d), LIVE) == ["c2", "d1", "d2", "d3"]
 
 
 def test_message_tags_prefix_every_message():
@@ -132,6 +150,15 @@ def test_write_failure_keeps_state_in_memory_and_alerts_once():
         assert ledger.already_dispatched("predict_and_trade", slot)                   # no double dispatch in-process
         ex, *_ = pt.check_schedule_with_catchup(SCHED, [False], ledger, {SCHED_FN: timedelta(minutes=90)}, now=NOW)
         assert not ex
+
+
+def test_poll_error_alerts_once_and_does_not_skip_the_chatbot():
+    src = (REPO / "src" / "workflow.py").read_text()
+    loop = src[src.index("    while True:\n        #### SCHEDULER ####"):]
+    guard = loop[:loop.index("#### CHATBOT ANSWERER ####")]
+    assert "if repr(e) != last_poll_error:" in guard and not re.search(r"^\s+continue\s*$", guard, re.M), "must fall through to the chatbot"
+    assert "last_poll_error = None" in guard                                       # cleared when polling works again
+    assert re.search(r"check_model_staleness: pd\.Timedelta\(hours=12\)", src)    # daily alert is caught up too
 
 
 def test_workflow_loop_has_ledger_alert_and_guarded_check():
