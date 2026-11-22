@@ -98,7 +98,8 @@ The system has a pipeline architecture orchestrated by `src/workflow.py`:
 
 ## Key Paths
 
-- `private/` — API keys, credentials, runtime config (`env_configuration.txt`), schedule diary. **Never commit.**
+- `input/` — API keys and credentials (Alpha Vantage key, `chatbot.env`, `postgres.env`), runtime config (`env_configuration.txt`), schedule diary. **Never commit.**
+- `private/` — Wikifolio key only. **Never commit.**
 - `data/saved_models/` — Trained LSTM/Transformer model checkpoints
 - `data/interpolated_prices_dax/` — Resampled price data at various intervals
 - `data/portfolios/` — Certificate portfolio CSVs
