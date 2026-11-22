@@ -1,0 +1,2206 @@
+[
+ {
+  "segment": "L",
+  "run": "primary",
+  "arm": "V",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "primary",
+  "arm": "T",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "primary",
+  "arm": "VT",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "primary",
+  "arm": "TLS",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "primary",
+  "arm": "VT_sec",
+  "sigma_star": 0.2114,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "primary",
+  "arm": "D1",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "primary",
+  "arm": "D4_cap",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "primary",
+  "arm": "D5",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "c2c_estimator",
+  "arm": "V",
+  "sigma_star": 0.184,
+  "rv": "close_to_close",
+  "har_log": false,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "c2c_estimator",
+  "arm": "VT",
+  "sigma_star": 0.184,
+  "rv": "close_to_close",
+  "har_log": false,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "c2c_estimator",
+  "arm": "TLS",
+  "sigma_star": 0.184,
+  "rv": "close_to_close",
+  "har_log": false,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "c2c_estimator",
+  "arm": "D5",
+  "sigma_star": 0.184,
+  "rv": "close_to_close",
+  "har_log": false,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "c2c_estimator",
+  "arm": "D1",
+  "sigma_star": 0.184,
+  "rv": "close_to_close",
+  "har_log": false,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "c2c_estimator",
+  "arm": "T",
+  "sigma_star": 0.184,
+  "rv": "close_to_close",
+  "har_log": false,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "barrier_close",
+  "arm": "V",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "close",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "barrier_close",
+  "arm": "T",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "close",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "barrier_close",
+  "arm": "VT",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "close",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "barrier_close",
+  "arm": "TLS",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "close",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "barrier_close",
+  "arm": "VT_sec",
+  "sigma_star": 0.2114,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "close",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "barrier_close",
+  "arm": "D1",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "close",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "barrier_close",
+  "arm": "D4_cap",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "close",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "barrier_close",
+  "arm": "D5",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "close",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "spread_0.02",
+  "arm": "V",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.02,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "spread_0.02",
+  "arm": "T",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.02,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "spread_0.02",
+  "arm": "VT",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.02,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "spread_0.02",
+  "arm": "TLS",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.02,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "spread_0.02",
+  "arm": "VT_sec",
+  "sigma_star": 0.2114,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.02,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "spread_0.02",
+  "arm": "D1",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.02,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "spread_0.02",
+  "arm": "D4_cap",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.02,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "spread_0.02",
+  "arm": "D5",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.02,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "spread_0.04",
+  "arm": "V",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.04,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "spread_0.04",
+  "arm": "T",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.04,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "spread_0.04",
+  "arm": "VT",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.04,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "spread_0.04",
+  "arm": "TLS",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.04,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "spread_0.04",
+  "arm": "VT_sec",
+  "sigma_star": 0.2114,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.04,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "spread_0.04",
+  "arm": "D1",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.04,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "spread_0.04",
+  "arm": "D4_cap",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.04,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "L",
+  "run": "spread_0.04",
+  "arm": "D5",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.04,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "1995-12-29",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "primary",
+  "arm": "V",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "primary",
+  "arm": "T",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "primary",
+  "arm": "VT",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "primary",
+  "arm": "TLS",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "primary",
+  "arm": "VT_sec",
+  "sigma_star": 0.2114,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "primary",
+  "arm": "D1",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "primary",
+  "arm": "D4_cap",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "primary",
+  "arm": "D5",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "c2c_estimator",
+  "arm": "V",
+  "sigma_star": 0.184,
+  "rv": "close_to_close",
+  "har_log": false,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "c2c_estimator",
+  "arm": "VT",
+  "sigma_star": 0.184,
+  "rv": "close_to_close",
+  "har_log": false,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "c2c_estimator",
+  "arm": "TLS",
+  "sigma_star": 0.184,
+  "rv": "close_to_close",
+  "har_log": false,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "c2c_estimator",
+  "arm": "D5",
+  "sigma_star": 0.184,
+  "rv": "close_to_close",
+  "har_log": false,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "c2c_estimator",
+  "arm": "D1",
+  "sigma_star": 0.184,
+  "rv": "close_to_close",
+  "har_log": false,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "c2c_estimator",
+  "arm": "T",
+  "sigma_star": 0.184,
+  "rv": "close_to_close",
+  "har_log": false,
+  "barrier": "lowhigh",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "barrier_close",
+  "arm": "V",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "close",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "barrier_close",
+  "arm": "T",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "close",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "barrier_close",
+  "arm": "VT",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "close",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "barrier_close",
+  "arm": "TLS",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "close",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "barrier_close",
+  "arm": "VT_sec",
+  "sigma_star": 0.2114,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "close",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "barrier_close",
+  "arm": "D1",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "close",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "barrier_close",
+  "arm": "D4_cap",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "close",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "barrier_close",
+  "arm": "D5",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "close",
+  "spread_pa": 0.025,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "spread_0.02",
+  "arm": "V",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.02,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "spread_0.02",
+  "arm": "T",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.02,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "spread_0.02",
+  "arm": "VT",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.02,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "spread_0.02",
+  "arm": "TLS",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.02,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "spread_0.02",
+  "arm": "VT_sec",
+  "sigma_star": 0.2114,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.02,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "spread_0.02",
+  "arm": "D1",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.02,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "spread_0.02",
+  "arm": "D4_cap",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.02,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "spread_0.02",
+  "arm": "D5",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.02,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "spread_0.04",
+  "arm": "V",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.04,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "spread_0.04",
+  "arm": "T",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.04,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "spread_0.04",
+  "arm": "VT",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.04,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "spread_0.04",
+  "arm": "TLS",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.04,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "spread_0.04",
+  "arm": "VT_sec",
+  "sigma_star": 0.2114,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.04,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "spread_0.04",
+  "arm": "D1",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.04,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "spread_0.04",
+  "arm": "D4_cap",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.04,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ },
+ {
+  "segment": "S",
+  "run": "spread_0.04",
+  "arm": "D5",
+  "sigma_star": 0.1409,
+  "rv": "parkinson",
+  "har_log": true,
+  "barrier": "lowhigh",
+  "spread_pa": 0.04,
+  "commission_per_side": 0.001,
+  "entry_premium_by_bucket": {
+   "1": 0.000622,
+   "2": 0.000622,
+   "3": 0.000666,
+   "4": 0.001698,
+   "5": 0.001296
+  },
+  "ako": true,
+  "ruin_frac": 0.01,
+  "lookbacks": [
+   21,
+   63,
+   126,
+   252
+  ],
+  "decision_day": "last trading day of ISO week",
+  "sim_start": "2020-10-30",
+  "sim_end": "2026-09-30"
+ }
+]
