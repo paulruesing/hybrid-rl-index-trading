@@ -73,8 +73,8 @@ Ledger rows (#NN) and doc sections this rests on.
 
 ## CLAUDE.md pointer (applied by trading-chief 2026-11-22)
 
-The session that created this directory did not edit `CLAUDE.md`, because the request came from a peer
-session. Proposed paragraph for the end of the "Research & decision documentation discipline" section:
+Applied by trading-chief in `ed05008`, at the end of `CLAUDE.md`'s "Research & decision documentation
+discipline" section. The session that created this directory drafted it but did not edit `CLAUDE.md`. Text:
 
 > - **Decisions are recorded as ADRs in `docs/adr/`** (convention and index in `docs/adr/README.md`). The
 >   ledger holds *findings*, ADRs hold *decisions*. Before re-opening a design question, check the ADR

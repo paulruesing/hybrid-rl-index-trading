@@ -4,7 +4,7 @@
 Plan only. Implements ADR-0013 (accepted and amended: long-overweight base, vol-targeted leverage,
 **leverage 0 allowed**, approaches beyond the LSTM in scope). Extends `DATA_STRATEGY_PROPOSAL.md` §6.2 and
 does not replace it. Any change after the first result must go into a dated **Amendment** section below
-with a reason, following the #73 convention.
+with a reason, following the #73 convention. **Amendment 1 (below) overrides the body where they conflict.**
 
 ## 1. Candidates (fixed; no parameter search)
 
@@ -109,4 +109,47 @@ carry the diversification that makes trend work. That decision follows the §4 d
   validity auditor checks first, before anyone celebrates.
 
 ## Amendments
-*(none yet)*
+
+**Amendment 1 (pre-data, 2026-11-22).** Source: trading-reviewer PASS-WITH-FIXES, 10 points; options
+chosen by trading-chief. No Phase 1 arm, backtest or HAR forecast had been run when this was written.
+Data looked at so far: the 1988–1995 close-to-close vol (A1.9, before any scoring window), and the
+2012+ hourly-data calculations in `DATA_STRATEGY_PROPOSAL.md` §2.2 (HAR OOS R² ≈ 0.50; vol-sizing
+negative for Sharpe, positive for DD). **§2.2 overlaps segment S and part of L, so S is not a clean holdout
+for the vol-sizing question.**
+
+1. **G2 is non-inferiority:** ΔCAGR vs D1 point estimate ≥ −1 pp/yr **and** CI upper bound ≥ 0. (The
+   original "CI lower bound ≥ −1 pp" could not be passed by construction at this power.)
+2. **D5 becomes a gated candidate.** Choice order is now **D5 < T < V < VT**: the simplest passing arm wins.
+   **If no arm passes, the recommendation is D4_cap, i.e. the status quo under ADR-0014**, stated explicitly
+   in the result. This replaces the "→ D5" fallback.
+3. **G3 rewritten:** VT is eligible only if it beats **both V and T** on CVaR 5% (paired block-bootstrap CI
+   > 0). The "V beats D5 on Sharpe or CVaR, point ≥ 0" clause is deleted; the ordering in A1.2 covers it.
+   G1's tail metric is CVaR only (the Ulcer index is reported, not gated). Failures are decoupled: each
+   arm is judged on G1/G2/G4 on its own, so V failing does not disqualify VT, and VT failing G3 does not
+   disqualify V.
+4. **TLS and VT@σ\*=30% are contrasts only, not selectable.** Selectable set {D5, T, V, VT}. N for the
+   noise hurdle stays 6 (+ A_cap as a reported contrast = 7 configs evaluated; the hurdle uses 7).
+5. **HAR refit drops the last 5 rows** of each expanding window, because their 5-day-ahead RV targets are
+   not yet realised at the refit date. Pinned by a unit test in `tests/test_vol_forecast.py`.
+6. **L uses Parkinson range-RV as the single estimator throughout**, from 1993-12-14 (the first ^GDAXI row
+   with H ≠ L). No scale fitted on the hourly overlap, and no close-to-close rows before 1993-12: the HAR
+   training window starts at 1993-12-14, so the first usable forecast is ~1994-01 after the monthly lag
+   (still before L's 1996-01 start). **Range-sanity floor:** a day with (H−L)/C < 1e-4, H < max(O,C) or
+   L > min(O,C) is flagged invalid and excluded from RV (not imputed). `data-quality-auditor` reviews
+   ^GDAXI H/L for 1993-12 to 2000 before any arm runs. Hourly RV (2012+) is a **diagnostic only**: the
+   Parkinson-vs-hourly overlap comparison is reported, but it is no longer a gate, and nothing is calibrated
+   on it. This supersedes the §2 overlap gate.
+7. **Timing:** every feature (σ̂, trend vote, rates) uses data with close ≤ t−1, and execution is at t's
+   16:00 decision. The trend vote uses the same as-of daily close (#65). **Cash rate publication lag:**
+   monthly-average series are usable from the 1st business day of the month *after* the next one (≥ 1 month
+   lag); daily EONIA/€STR from t+1 business day.
+8. **Primary cost model:** `lowhigh` KO detection, i.e. KO checked on **daily lows (long) inside the week**,
+   not only at weekly rebalance closes. Financing is the **actual cash rate + 2.5% p.a. spread** (the #73
+   `f0.025` convention). `close` KO detection and f ∈ {0.020, 0.040} are sensitivities only.
+9. **Reporting:** mean leverage and realised vol for every arm, plus a **vol-matched D1 diagnostic** (1× B&H
+   scaled statically to each arm's realised vol; reported, not gated). **σ\* is anchored on 1988–1995**
+   (before L's scoring window): the close-to-close annualised vol of ^GDAXI 1987-12-30 → 1995-12-31 is
+   **18.4%** (2,003 days, file `data/daily_price_downloads_dax/2026-10-24 18_10_02 …1987-12-30 to
+   2026-10-23.csv`). **σ\* = 18.4%** replaces 20%. The secondary contrast is 1.5 × σ\* = 27.6% (replaces 30%).
+10. **Overlay rule for later work:** any later direction or edge work (LSTM, Phase 2 features, RL) is
+    evaluated as an **overlay on the Phase 1 winner** (or on D4_cap if none passes), not against D1 alone.
