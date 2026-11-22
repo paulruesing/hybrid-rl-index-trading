@@ -13,7 +13,7 @@ from src.utils.function_decorators import retry_decorator, timed_callback_decora
 import src.pipeline.web_interaction as webinteraction
 import src.utils.file_management as filemgmt
 from src.utils.chatbot_app import create_app
-from src.pipeline.processing_tools import RobustEventManager, FortifiedSharedMemory, check_schedule, verify_schedule, check_request_mapping, check_schedule_diary, SlotRunLedger, check_schedule_with_catchup
+from src.pipeline.processing_tools import RobustEventManager, FortifiedSharedMemory, check_schedule, verify_schedule, check_request_mapping, check_schedule_diary, SlotRunLedger, check_schedule_with_catchup, missing_predictor_presets, hold_until_predictors_available
 
 from datetime import datetime
 import time
@@ -30,6 +30,7 @@ from typing import Union
 from pathlib import Path
 from ctypes import c_char
 import multiprocessing
+import sys
 import threading
 from selenium.common.exceptions import WebDriverException
 from src.utils.redaction import install_stream_redaction
@@ -151,6 +152,32 @@ data_manager = StockPriceDataManager(ticker_symbol='DAX',
 pred_manager = PredictorManager(data_manager=data_manager, initialisation_dir=SAVED_MODELS, recursive=True,
                                 not_older_than_n_days=30,  # only recently fine-tuned models
                                 )
+
+
+# Zero loaded predictors used to crash the env construction below with IndexError (a launchd crash loop):
+# checkpoints older than 30 days are filtered out, and the newest are 2026-10-11 (2026-11-22, agent-02 C1).
+# Instead: one clear Telegram alert, then hold and re-check hourly. Fix = fine-tune, see DEPLOY_RUNBOOK.md.
+def _recheck_predictors() -> list:
+    global pred_manager
+    pred_manager = PredictorManager(data_manager=data_manager, initialisation_dir=SAVED_MODELS, recursive=True,
+                                    not_older_than_n_days=30)
+    return missing_predictor_presets(pred_manager, env_config_manager.get_as_type('predictors_to_include', 'list'))
+
+
+def _alert_missing_predictors(missing: list) -> None:
+    text = (f"STARTUP BLOCKED: no LSTM checkpoint younger than 30 days for preset(s) {', '.join(missing)} "
+            f"in {SAVED_MODELS}. Not trading. Fix: run fine_tune_predictors() (DEPLOY_RUNBOOK.md); "
+            f"the process re-checks hourly and continues by itself.")
+    print(text, file=sys.stderr, flush=True)
+    try:
+        TelegramChatbot(CHATBOT_ENV_FILE).send_message(message=text)
+    except Exception as e:
+        print(f"Telegram alert failed: {e!r}", file=sys.stderr, flush=True)
+
+
+hold_until_predictors_available(
+    missing_predictor_presets(pred_manager, env_config_manager.get_as_type('predictors_to_include', 'list')),
+    recheck=_recheck_predictors, alert=_alert_missing_predictors)
 
 
 # inialise portfolios (certificate sets):

@@ -470,3 +470,50 @@ def check_request_mapping(request_map: dict[str, callable], input_str: str, last
 
     # return all:
     return input_str, executive_function, descriptive_function, output_str
+
+def missing_predictor_presets(pred_manager, presets, architecture: str = "LSTM") -> list:
+    """
+    Presets in `presets` for which `pred_manager` holds no `architecture` predictor.
+
+    The live env indexes ``get_predictors_by_type_sorted(...)[0]`` per preset, which raised IndexError at
+    import whenever the 30-day checkpoint-age filter left a preset empty. On a launchd KeepAlive agent that
+    is a silent crash loop (2026-11-22: newest checkpoints 2026-10-11, so any restart after 11-10 loaded 0).
+    """
+    return [p for p in presets
+            if not pred_manager.get_predictors_by_type_sorted(architecture=architecture, preset_type=p,
+                                                               return_instances=False)]
+
+
+def hold_until_predictors_available(missing: list, recheck, alert, sleep=None,
+                                    recheck_seconds: float = 3600, realert_hours: float = 24,
+                                    max_cycles: int = None) -> int:
+    """
+    Block (instead of crashing) while predictor presets are missing; resume once `recheck()` returns [].
+
+    Sends one alert immediately, re-alerts every `realert_hours`, and re-runs `recheck()` (which should
+    rebuild the PredictorManager and return the still-missing presets) every `recheck_seconds`. Staying
+    alive keeps launchd's KeepAlive from restarting the process in a loop. Recovery: fine-tune (e.g.
+    `fine_tune_predictors()` from a notebook/shell), after which the next recheck proceeds by itself.
+
+    Returns
+    -------
+    int
+        Number of wait cycles spent (0 if nothing was missing).
+    """
+    import time as _time
+    sleep = sleep or _time.sleep
+    if not missing:
+        return 0
+    cycles, waited_since_alert = 0, 0.0
+    alert(missing)
+    while missing:
+        if max_cycles is not None and cycles >= max_cycles:
+            break
+        sleep(recheck_seconds)
+        cycles += 1
+        waited_since_alert += recheck_seconds
+        missing = recheck()
+        if missing and waited_since_alert >= realert_hours * 3600:
+            alert(missing)
+            waited_since_alert = 0.0
+    return cycles
