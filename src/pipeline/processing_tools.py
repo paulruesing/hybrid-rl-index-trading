@@ -1,6 +1,9 @@
+import json
 import multiprocessing
+import os
 from ctypes import c_char
 from datetime import datetime, timedelta
+from pathlib import Path
 from src.utils.file_management import TxtConfig
 
 class RobustEventManager:
@@ -68,7 +71,7 @@ class FortifiedSharedMemory:
             self.shared_output_str.value = b"\x00" * str_len
 
 
-def check_schedule(function_schedule: dict[callable, list[int]], was_executed: list[bool]) -> (bool, callable, list[bool]):
+def check_schedule(function_schedule: dict[callable, list[int]], was_executed: list[bool], now: datetime = None) -> (bool, callable, list[bool]):
     """
     Check which scheduled function should be executed based on the current time.
 
@@ -104,7 +107,7 @@ def check_schedule(function_schedule: dict[callable, list[int]], was_executed: l
     - The execution flags in `was_executed` are updated to reflect new executions and reset based on time transitions.
     - Please call this function in a loop while reusing its returns as new arguments.
     """
-    now = datetime.now()
+    now = now or datetime.now()  # injectable for tests (FINDINGS_LEDGER.md #75)
     func_to_be_executed = None
 
     def _unit_matches(scheduled, current) -> bool:
@@ -149,6 +152,174 @@ def check_schedule(function_schedule: dict[callable, list[int]], was_executed: l
 
     # return all working memory and func to be executed:
     return (func_to_be_executed is not None), func_to_be_executed, was_executed
+
+
+class SlotRunLedger:
+    """
+    Persisted record of the last scheduled slot each function was DISPATCHED for. It makes
+    `check_schedule_with_catchup` idempotent per slot across polls, process restarts and catch-ups
+    (FINDINGS_LEDGER.md #75).
+
+    A JSON file ``{function_name: "YYYY-MM-DD HH:MM"}`` (the slot's datetime), written atomically
+    (tmp + os.replace) BEFORE the function runs. A crash mid-run therefore never re-runs the slot.
+    "Never double-send" wins over "always deliver".
+
+    Failure handling (reviewer R2, 2026-11-22). This class never raises on I/O:
+      - Read failure (missing file on first start, or corrupt/evicted/OSError): seeded like a first start,
+        i.e. every slot that has already passed today counts as dispatched, so a bad file can never trigger
+        a catch-up storm or a double-send. A read failure other than "no file" also calls `alert`.
+      - Write failure: the state stays in memory (so this process still never double-dispatches) and
+        `alert` is called once per failure streak.
+
+    Parameters
+    ----------
+    path : path-like
+    function_schedule : dict, optional
+        Needed for seeding; without it a failed read yields an empty ledger.
+    now : datetime, optional
+    alert : callable(str), optional
+        Receives a one-line description of an I/O problem. Exceptions from it are swallowed.
+    """
+
+    def __init__(self, path, function_schedule: dict = None, now: datetime = None, alert=None):
+        self.path = Path(path)
+        self._alert = alert
+        self._last = {}
+        self._write_failing = False
+        self.read_error = None
+        exists = False
+        try:
+            exists = self.path.exists()
+            if exists:
+                with open(self.path, encoding="utf-8") as f:
+                    loaded = json.load(f)
+                if not isinstance(loaded, dict):
+                    raise ValueError(f"expected a JSON object, got {type(loaded).__name__}")
+                self._last = {str(k): str(v) for k, v in loaded.items()}
+        except (OSError, ValueError) as e:     # JSONDecodeError is a ValueError
+            exists = False
+            self._last = {}
+            self.read_error = e
+            self._notify(f"slot ledger {self.path.name} unreadable ({e!r}); seeding as on a first start "
+                         f"(no catch-up until tomorrow's slots)")
+        if not exists and function_schedule is not None:
+            now = now or datetime.now()
+            for func, schedule in function_schedule.items():
+                slot = todays_slot(schedule, now)
+                if slot is not None and slot <= now:
+                    self._last[func.__name__] = slot.strftime("%Y-%m-%d %H:%M")
+            self._write()
+
+    def _notify(self, text: str) -> None:
+        if self._alert is not None:
+            try:
+                self._alert(text)
+            except Exception:
+                pass
+
+    def already_dispatched(self, name: str, slot: datetime) -> bool:
+        last = self._last.get(name)
+        return last is not None and last >= slot.strftime("%Y-%m-%d %H:%M")
+
+    def mark_dispatched(self, name: str, slot: datetime) -> None:
+        self._last[name] = slot.strftime("%Y-%m-%d %H:%M")   # memory first: survives a failed write
+        self._write()
+
+    def _write(self) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(self._last, f, indent=1, sort_keys=True)
+            os.replace(tmp, self.path)
+            self._write_failing = False
+        except OSError as e:
+            if not self._write_failing:
+                self._notify(f"slot ledger {self.path.name} not writable ({e!r}); keeping state in memory, "
+                             f"a restart will not remember today's runs")
+            self._write_failing = True
+
+
+def _matches(scheduled, current) -> bool:
+    if scheduled is None:
+        return True
+    if isinstance(scheduled, list):
+        return current in scheduled
+    return current == scheduled
+
+
+def todays_slot(schedule: list, now: datetime):
+    """
+    Today's slot datetime for a ``[day, weekday, hour, minute]`` schedule, or None if the schedule
+    has no slot today. Only defined for a scalar hour and minute (every production entry). Lists or
+    None in hour/minute return None, and those entries use the legacy exact-match path.
+    """
+    day, weekday, hour, minute = schedule
+    if not isinstance(hour, int) or not isinstance(minute, int):
+        return None
+    if not (_matches(day, now.day) and _matches(weekday, now.weekday())):
+        return None
+    return now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+
+
+def check_schedule_with_catchup(function_schedule: dict, was_executed: list, ledger: SlotRunLedger,
+                                catch_up_windows: dict = None, now: datetime = None):
+    """
+    `check_schedule` plus catch-up of missed slots (FINDINGS_LEDGER.md #75).
+
+    With the old exact-minute match, a slot was lost silently whenever the process didn't poll
+    during that minute: Mac asleep, or the scheduler blocked by a long-running function. Here, a
+    function with a scalar hour/minute is due if today's slot has passed, ``now < slot + window``,
+    and the ledger has not recorded it. The window comes from ``catch_up_windows[func]`` (a
+    timedelta) and defaults to one minute, which reproduces the old exact-minute behaviour. If
+    several are due, the EARLIEST slot is dispatched first (so ensure_leverage_coverage ->
+    update_portfolio -> predict_and_trade keep their order). The ledger is marked before returning,
+    so each slot is dispatched at most once per day.
+
+    Schedules with a list/None hour or minute fall back to `check_schedule` unchanged.
+
+    Returns
+    -------
+    (bool, callable or None, list of bool, datetime or None)
+        As `check_schedule`, plus the dispatched slot's datetime (None for the legacy path). The caller
+        can tell a catch-up from an on-time run with ``now - slot > 1 minute``.
+    """
+    now = now or datetime.now()
+    catch_up_windows = catch_up_windows or {}
+    one_minute = timedelta(minutes=1)
+
+    due = []
+    legacy = {}
+    for func, schedule in function_schedule.items():
+        day, weekday, hour, minute = schedule
+        if not isinstance(hour, int) or not isinstance(minute, int):
+            legacy[func] = schedule
+            continue
+        slot = todays_slot(schedule, now)
+        if slot is None or now < slot:
+            continue
+        window = max(catch_up_windows.get(func, one_minute), one_minute)
+        if now >= slot + window:
+            continue
+        if ledger.already_dispatched(func.__name__, slot):
+            continue
+        due.append((slot, func))
+
+    if due:
+        slot, func = min(due, key=lambda t: t[0])
+        ledger.mark_dispatched(func.__name__, slot)
+        return True, func, was_executed, slot
+
+    if legacy:
+        # legacy entries keep their own was_executed slots, indexed in the FULL schedule's order
+        names = list(function_schedule)
+        sub_flags = [was_executed[names.index(f)] for f in legacy]
+        execute, func, sub_flags = check_schedule(legacy, sub_flags, now=now)
+        for f, flag in zip(legacy, sub_flags):
+            was_executed[names.index(f)] = flag
+        return execute, func, was_executed, None
+
+    return False, None, was_executed, None
 
 
 def check_schedule_diary(schedule_diary_manager: TxtConfig, function_schedule: dict, verbose: bool = False,
@@ -341,3 +512,150 @@ def check_request_mapping(request_map: dict[str, callable], input_str: str, last
 
     # return all:
     return input_str, executive_function, descriptive_function, output_str
+
+def missing_predictor_presets(pred_manager, presets, architecture: str = "LSTM") -> list:
+    """
+    Presets in `presets` for which `pred_manager` holds no `architecture` predictor.
+
+    The live env indexes ``get_predictors_by_type_sorted(...)[0]`` per preset, which raised IndexError at
+    import whenever the 30-day checkpoint-age filter left a preset empty. On a launchd KeepAlive agent that
+    is a silent crash loop (2026-11-22: newest checkpoints 2026-10-11, so any restart after 11-10 loaded 0).
+    """
+    return [p for p in presets
+            if not pred_manager.get_predictors_by_type_sorted(architecture=architecture, preset_type=p,
+                                                               return_instances=False)]
+
+
+def hold_until_predictors_available(missing: list, recheck, alert, sleep=None,
+                                    recheck_seconds: float = 3600, realert_hours: float = 24,
+                                    max_cycles: int = None) -> int:
+    """
+    Block (instead of crashing) while predictor presets are missing; resume once `recheck()` returns [].
+
+    Sends one alert immediately, re-alerts every `realert_hours`, and re-runs `recheck()` (which should
+    rebuild the PredictorManager and return the still-missing presets) every `recheck_seconds`. Staying
+    alive keeps launchd's KeepAlive from restarting the process in a loop. Recovery: fine-tune (e.g.
+    `fine_tune_predictors()` from a notebook/shell), after which the next recheck proceeds by itself.
+
+    Returns
+    -------
+    int
+        Number of wait cycles spent (0 if nothing was missing).
+    """
+    import time as _time
+    sleep = sleep or _time.sleep
+    if not missing:
+        return 0
+    cycles, waited_since_alert = 0, 0.0
+    alert(missing)
+    while missing:
+        if max_cycles is not None and cycles >= max_cycles:
+            break
+        sleep(recheck_seconds)
+        cycles += 1
+        waited_since_alert += recheck_seconds
+        missing = recheck()
+        if missing and waited_since_alert >= realert_hours * 3600:
+            alert(missing)
+            waited_since_alert = 0.0
+    return cycles
+
+
+# --------------------------------------------------------------------------- checkpoint staleness
+def checkpoint_date(path) -> datetime:
+    """ Date encoded in the first 10 characters of a checkpoint file name (the same rule PredictorManager uses). """
+    return datetime.strptime(Path(path).name[:10], "%Y-%m-%d")
+
+
+def select_live_checkpoints(models_dir, max_age_days: int, now: datetime = None, window_days: int = 3) -> list:
+    """
+    Checkpoint files to load for live inference: per (architecture, preset), every checkpoint that is at most
+    `max_age_days` old, PLUS - if the group has none that young - its newest generation (checkpoints within
+    `window_days` of the group's newest). So the stale fallback applies PER PRESET (reviewer R2b, 2026-11-22):
+    after a partial fine-tune (c1/c2 new, d* only from the previous generation) every preset still loads and
+    nothing holds, while an old checkpoint with a better hit rate can never outrank the newest generation.
+
+    The preset/architecture of a file is inferred from its name by `PredictorManager.add_predictor` on a fresh
+    single-file manager, so two files can never overwrite each other (`PredictorManager.predictors` is keyed by
+    name, which is only the preset plus the hit rate rounded to 4 decimals). No model is loaded.
+    """
+    from src.pipeline.predictors import PredictorManager   # local: keeps this module importable without torch
+    now = now or datetime.now()
+    groups = {}
+    for f in Path(models_dir).glob("**/*.pt"):
+        try:
+            date = checkpoint_date(f)
+            probe = PredictorManager(data_manager=None)
+            probe.add_predictor(file_path=str(f))
+        except (ValueError, OSError):
+            continue
+        for info in probe.predictors.values():
+            groups.setdefault((info["architecture"], info["preset_type"]), []).append((date, f))
+    selected = []
+    for files in groups.values():
+        newest = max(d for d, _ in files)
+        young = [f for d, f in files if (now - d).days <= max_age_days]
+        selected += young if young else [f for d, f in files if d > newest - timedelta(days=window_days)]
+    return sorted(selected)
+
+
+def load_live_predictor_manager(data_manager, models_dir, max_age_days: int, now: datetime = None):
+    """ `PredictorManager` holding exactly `select_live_checkpoints(...)`. """
+    from src.pipeline.predictors import PredictorManager
+    pm = PredictorManager(data_manager=data_manager)
+    for f in select_live_checkpoints(models_dir, max_age_days, now=now):
+        pm.add_predictor(file_path=str(f))
+    return pm
+
+
+def preset_checkpoint_ages(pred_manager, presets, now: datetime = None, architecture: str = "LSTM") -> dict:
+    """ {preset: age in days of the checkpoint the env would use (best val. HR), or None if there is none} """
+    now = now or datetime.now()
+    ages = {}
+    for p in presets:
+        best = pred_manager.get_predictors_by_type_sorted(architecture=architecture, preset_type=p,
+                                                          return_instances=False, k_best=1)
+        ages[p] = (now - checkpoint_date(best[0]["file_path"])).days if best else None
+    return ages
+
+
+def staleness_tag(ages: dict, max_age_days: int = 30) -> str:
+    """ "" if every preset's checkpoint is within `max_age_days`; else "STALE MODELS (age Nd)" with N = the oldest. """
+    known = [a for a in ages.values() if a is not None]
+    oldest = max(known) if known else None
+    return f"STALE MODELS (age {oldest}d)" if oldest is not None and oldest > max_age_days else ""
+
+
+def pretrade_deadline(now: datetime = None, minutes: float = 35.0, hard_cap: tuple = (16, 50)) -> float:
+    """
+    Absolute wall-clock deadline (epoch seconds) for the pre-trade chain (ensure_leverage_coverage,
+    update_portfolio): ``min(now + minutes, today at hard_cap)``. The hard cap keeps a late-starting step from
+    running into predict_and_trade's 16:59 slot (reviewer R2, 2026-11-22). The cap only applies while `now` is
+    before it: a manual run at 20:00 gets plain now + minutes, not an already-expired deadline.
+    """
+    now = now or datetime.now()
+    deadline = now + timedelta(minutes=minutes)
+    cap = now.replace(hour=hard_cap[0], minute=hard_cap[1], second=0, microsecond=0)
+    if now < cap:
+        deadline = min(deadline, cap)
+    return deadline.timestamp()
+
+
+def is_late_run(now: datetime, close: tuple = (17, 30)) -> bool:
+    """ True at/after the XETRA close: a caught-up predict_and_trade from then on is tagged "LATE, after close". """
+    return (now.hour, now.minute) >= close
+
+
+def data_staleness_tag(last_bar, now: datetime = None, max_trading_days: int = 1) -> str:
+    """
+    "STALE DATA (last bar YYYY-MM-DD)" if the newest price bar is more than `max_trading_days` weekdays older than
+    `now`, else "". At predict time (16:59) a healthy feed has today's bar (0 weekdays; Monday after a Friday bar is
+    1). Exchange holidays are NOT modelled, so the first run after a holiday can show a false tag; that errs
+    towards warning. Chief/reviewer R2c, 2026-11-22: predictions on a frozen feed (#62) must say so.
+    """
+    import numpy as np
+    now = now or datetime.now()
+    last = last_bar.date() if hasattr(last_bar, "date") else last_bar
+    if int(np.busday_count(last, now.date())) > max_trading_days:
+        return f"STALE DATA (last bar {last.isoformat()})"
+    return ""

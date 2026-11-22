@@ -1,4 +1,5 @@
 import os
+import time
 from datetime import datetime
 from dataclasses import dataclass, field
 
@@ -846,6 +847,9 @@ class ScrapeReport:
     tolerance_warnings : list[str]
         Human-readable warnings logged when an algebraic-vs-Stammdaten cross-check (§4.4) exceeded
         the configured tolerance.
+    stammdaten_skipped_deadline_isins : list[str]
+        ISINs whose Stammdaten fetch was skipped because `from_onvista_scrape`'s
+        `stammdaten_deadline` had passed (FINDINGS_LEDGER.md #75); they fell through to carry-forward.
     """
     n_total_candidates: int
     n_success: int
@@ -855,6 +859,7 @@ class ScrapeReport:
     failed_isins: list = field(default_factory=list)
     stammdaten_fallback_isins: list = field(default_factory=list)
     tolerance_warnings: list = field(default_factory=list)
+    stammdaten_skipped_deadline_isins: list = field(default_factory=list)
 
 
 def _finite_or_none(value) -> Union[float, None]:
@@ -1035,6 +1040,7 @@ class KOCertificateSet:
                             stammdaten_fallback: bool = True,
                             subscription_ratio_tolerance: float = 0.05,
                             issue_date_offset_days: int = 50,
+                            stammdaten_deadline: Union[float, None] = None,
                             ) -> ("KOCertificateSet", ScrapeReport):
         """
         Rebuilds a full KOCertificateSet from a bulk onvista scrape (SCRAPER_MIGRATION_AGENDA.md §3.2,
@@ -1075,6 +1081,17 @@ class KOCertificateSet:
             production's existing behaviour of never using the real scraped issue date (§5.4 -- found
             to be already unused in production).
 
+        stammdaten_deadline : float, optional
+            Wall-clock epoch seconds (`time.time()`). Once passed, no further per-ISIN Stammdaten
+            fetches are started; the remaining implausible certificates go straight to carry-forward/
+            drop and are listed in `ScrapeReport.stammdaten_skipped_deadline_isins`. The per-ISIN
+            fetches (each one a fresh Chromium launch) are where `update_portfolio` spent 15.7h on
+            2026-11-12 while the machine slept, blocking the single-threaded scheduler
+            (FINDINGS_LEDGER.md #75). Wall clock, not `time.monotonic()`: on macOS the monotonic clock
+            stops during sleep, but the scheduler slots this protects are wall-clock times. A fetch already
+            in flight is not interrupted, so the overrun is bounded by one fetch's own timeouts.
+            None (default) = no limit, the previous behaviour.
+
         Returns
         -------
         (KOCertificateSet, ScrapeReport)
@@ -1104,6 +1121,7 @@ class KOCertificateSet:
 
         n_success = n_partial = n_failed = 0
         failed_isins, stammdaten_fallback_isins, tolerance_warnings = [], [], []
+        stammdaten_skipped_deadline_isins = []
         new_certs = []
         seen_isins = set()
 
@@ -1143,7 +1161,10 @@ class KOCertificateSet:
             )
 
             stammdaten_result = None
-            if not plausible and stammdaten_fallback:
+            deadline_passed = stammdaten_deadline is not None and time.time() > stammdaten_deadline
+            if not plausible and stammdaten_fallback and deadline_passed:
+                stammdaten_skipped_deadline_isins.append(isin)
+            elif not plausible and stammdaten_fallback:
                 stammdaten_fallback_isins.append(isin)
                 try:
                     stammdaten_result = webint.fetch_stammdaten_from_deutsche_boerse(isin)
@@ -1264,6 +1285,7 @@ class KOCertificateSet:
             failed_isins=failed_isins,
             stammdaten_fallback_isins=stammdaten_fallback_isins,
             tolerance_warnings=tolerance_warnings,
+            stammdaten_skipped_deadline_isins=stammdaten_skipped_deadline_isins,
         )
         return cls(ko_certificates=new_certs), report
 

@@ -83,7 +83,7 @@ try:
             f"{stale_note}"
             f"<div class='hr-muted' style='margin-top:8px'>{len(tl)} Empfehlungen seit {fmt_date(tl['timestamp'].min())}, "
             f"davon {n_done} ausgeführt. Hebel aus Basispreis (Scrape) und DAX-Schluss genähert.</div>",
-            eyebrow="Heutige Empfehlung" if is_today else "Letzte Empfehlung",
+            eyebrow=("Heutige Empfehlung" if is_today else "Letzte Empfehlung") + " · DEVELOPMENT",  # matches workflow.RECOMMENDATION_STAGE
             accent=th.BLUE if direction == "long" else th.RED if direction == "short" else None,
         )
 except Exception as e:
