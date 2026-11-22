@@ -72,6 +72,9 @@ PRIVATE_FILES = ROOT / "private"
 INPUT_FILES = ROOT / "input"  # config/credential files live here now (moved out of private/)
 # define config files:
 SCHEDULE_DIARY_FILE = INPUT_FILES / "schedule_diary.txt"
+# Live recommendations are not validated (#73/#74), so every recommendation message carries this tag
+# (Paul, 2026-11-22: minimal, no pause). Remove it only via an ADR.
+RECOMMENDATION_STAGE = "DEVELOPMENT"
 SLOT_LEDGER_FILE = DATA / "scheduler" / "slot_ledger.json"  # FINDINGS_LEDGER.md #75: per-slot dispatch record
 ENV_CONFIGURATION_FILE = INPUT_FILES / "env_configuration.txt"
 CHATBOT_ENV_FILE = INPUT_FILES / "chatbot.env"
@@ -183,7 +186,10 @@ env = RLTradingEnv(price_series=data_manager.env_interp_prices,
                    sell_opposite_direction_if_no_cash=True, sell_all_opposite_products_if_no_cash=True,
                    include_open_leverage_category=False,
                    precalculate_predictor_observations=False, # (scenario == 'backtest'),  # FALSE MAKES SENSE ONLY FOR REDUCED N_STEPS IN BACKTEST
-                   leverage_categories=(1.0, 2.0, 3.0, 4.0, 5.0))  #, 5.5, 6.0, 6.5, 7.0))
+                   leverage_categories=(1.0, 2.0, 3.0, 4.0, 5.0),  #, 5.5, 6.0, 6.5, 7.0))
+                   # 2026-11-22, Paul approved (FINDINGS_LEDGER.md #74): uncapped sizing ruined 4/4
+                   # long-history runs (#73); cap 2 gave 0 ruins. Drawdowns stay deep (L -94/-96%).
+                   max_direction_exposure=2.0)
 
 agent = MultiProductAgent(observation_types=env.observation_types,
                           observation_horizons_minute=env.observation_horizons_minutes,
@@ -1150,7 +1156,7 @@ def predict_and_trade(add_missing_isins: bool = False):
     # image_path, not attachment_path/subject -- those were MailChatbot-specific kwargs TelegramChatbot's
     # send_message doesn't accept (2026-07-29, switch to Telegram-only); the subject line is folded into
     # the message text instead, since Telegram messages don't have a separate subject field.
-    chatter.send_message(message=f"*TradingBot: New Prediction*\n\n{explanatory_string}",  # include prediction plot
+    chatter.send_message(message=f"*TradingBot: New Prediction* [{RECOMMENDATION_STAGE}]\n\n{explanatory_string}",  # include prediction plot
                          image_path=filemgmt.most_recent_file(PREDICTION_PLOTS, ".png", "Prediction Visualisation"))
 
     if half_execution:
@@ -1173,7 +1179,7 @@ def predict_and_trade(add_missing_isins: bool = False):
             f"*{trade_dict['action']} {trade_dict['amount'].item() if isinstance(trade_dict['amount'], np.float16) else trade_dict['amount']} shares* of {trade_dict['isin']}. {desk_str}")
 
     if len(trade_str_list) > 0:
-        chatter("The resulting recommended trades are:")  # send via chatbot
+        chatter(f"[{RECOMMENDATION_STAGE}] The resulting recommended trades are:")  # send via chatbot
         for trade_str in trade_str_list:
             chatter(trade_str)
             print(trade_str)
