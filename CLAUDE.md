@@ -164,7 +164,10 @@ contact), `trading-agent-01`/`-02` (research, build, and plan when delegated), a
 - **Cadence:** the chief messages Paul mid-batch only for blockers or needed input, with instructions. Progress
   goes in one consolidated, self-contained report per finished batch, with per-thread labels, carrying every
   item Paul has not yet acknowledged.
-- Push to the private GitHub repo after each reviewed batch.
+- Push to the private GitHub repo after each reviewed batch. (Once main deploys to production automatically,
+  involved PRs need Paul's approval instead.)
+- **Standard models:** agent-01 Sonnet 5.5 (well-specified build/ops), agent-02 Opus 5.5 (research design, stats),
+  reviewer Fable 5.2, chief Opus 5.5. Only Paul changes models. Sessions don't assume a switch he hasn't confirmed.
 
 ## Empirical rigor for sweeps and validation runs
 
