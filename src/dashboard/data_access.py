@@ -336,6 +336,24 @@ def load_portfolio_snapshots() -> LoadResult:
         return _fail("portfolio_snapshots.csv nicht lesbar.", error=str(e))
 
 
+WIKIFOLIO_SNAPSHOTS_CSV = PORTFOLIOS_DIR / "wikifolio_snapshots.csv"
+
+
+@st.cache_data(ttl=60)
+def load_wikifolio_snapshots() -> LoadResult:
+    """ Daily read-only record of the real wikifolio holdings (W1); written by `snapshot_wikifolio` at 21:30. """
+    try:
+        df = safe_read_csv(WIKIFOLIO_SNAPSHOTS_CSV, parse_dates=["snapshot_timestamp"])
+        if df.empty:
+            return _fail("wikifolio_snapshots.csv ist leer.")
+        return LoadResult(ok=True, data=df.sort_values("snapshot_timestamp"), message=f"{len(df)} Wikifolio-Snapshots",
+                          source_path=WIKIFOLIO_SNAPSHOTS_CSV, mtime=file_mtime(WIKIFOLIO_SNAPSHOTS_CSV))
+    except FileUnavailable:
+        return _fail("Noch keine Wikifolio-Snapshots (der erste entsteht werktags um 21:30).")
+    except Exception as e:
+        return _fail("wikifolio_snapshots.csv nicht lesbar.", error=str(e))
+
+
 @st.cache_data(ttl=60)
 def load_drift_checks() -> LoadResult:
     try:

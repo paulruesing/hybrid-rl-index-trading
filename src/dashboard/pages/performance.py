@@ -215,6 +215,33 @@ try:
 except Exception as e:
     th.unavailable(f"Benchmark konnte nicht geladen werden: {e}")
 
+# ------------------------------------------------------------------ 3b. recommended vs actually held (W1)
+st.subheader("Empfohlen vs. tatsächlich gehalten")
+try:
+    from src.dashboard import wikifolio_compare as wc
+    trades_w, snaps_w = da.load_trade_log(), da.load_wikifolio_snapshots()
+    if not trades_w.ok:
+        th.unavailable(trades_w.message)
+    elif not snaps_w.ok:
+        th.unavailable(snaps_w.message)
+    else:
+        cmp = wc.compare(trades_w.data, snaps_w.data)
+        summ = wc.adherence_summary(cmp)
+        n_days = wc.daily_holdings(snaps_w.data).shape[0]
+        if summ["n_judged"]:
+            st.markdown(f"**{summ['n_followed']} von {summ['n_judged']}** beurteilbaren Empfehlungen wurden (ganz, teilweise "
+                        f"oder später) umgesetzt. {summ['n_unrecommended']} Veränderungen ohne Empfehlung.")
+        st.caption(f"Grundlage: {n_days} tägliche Wikifolio-Snapshots (Stand letzter Snapshot: "
+                   f"{fmt_date(snaps_w.data['snapshot_timestamp'].max(), True, True)}). Ausgeführte Trades werden aus der "
+                   "Änderung der Stückzahl je ISIN zwischen zwei Snapshot-Tagen abgeleitet (Auflösung: ein Tag; die "
+                   "Wikifolio-Orderhistorie selbst wird nicht ausgelesen).")
+        shown = cmp.copy()
+        shown["Tag"] = shown["Tag"].apply(lambda x: fmt_date(x))
+        shown["Veränderung"] = shown["Veränderung"].apply(lambda x: "–" if pd.isna(x) else f"{x:+,.0f}")
+        st.dataframe(shown, hide_index=True)
+except Exception as e:
+    th.unavailable(f"Vergleich konnte nicht berechnet werden: {e}")
+
 # ------------------------------------------------------------------ 4. history details
 with st.expander("Vorhersage vs. tatsächlicher Kurs (je Modell)"):
     try:

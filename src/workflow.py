@@ -9,6 +9,7 @@ from src.pipeline.rl_environments import RLTradingEnv, env_parametrisation_loop,
 from src.pipeline.rl_agents import MultiProductAgent
 from src.pipeline.financial_products import KOCertificate, KOCertificateSet
 from src.pipeline.chatbot import WhatsAppChatbot, MailChatbot, TelegramChatbot
+from src.pipeline import wikifolio_record
 from src.utils.function_decorators import retry_decorator, timed_callback_decorator
 import src.pipeline.web_interaction as webinteraction
 import src.utils.file_management as filemgmt
@@ -62,6 +63,7 @@ WORKING_DIR_PREDICTORS = SAVED_MODELS / "working_dir_pred_manager"
 
 SAVED_PORTFOLIOS = DATA / "portfolios"
 SCRAPE_TRACKING = DATA / "scrape_tracking"  # SCRAPER_MIGRATION_AGENDA.md §6.1
+WIKIFOLIO_SNAPSHOTS_FILE = DATA / "portfolios" / "wikifolio_snapshots.csv"  # W1: what is really held, daily
 WIKIFOLIO_REJECTED_ISINS_FILE = SCRAPE_TRACKING / "wikifolio_rejected_isins.json"  # FINDINGS_LEDGER.md #75
 
 PREDICTION_TRACKING = DATA / "prediction_tracking"  # NEW -- live prediction log + drift checks
@@ -734,6 +736,25 @@ def log_portfolio_snapshot(cash: float, value: float, shares_p_isin: dict) -> No
     row.to_csv(log_path, mode='a', header=not log_path.exists(), index=False)
 
 
+@timed_callback_decorator(callback=chatter)
+def snapshot_wikifolio() -> None:
+    """
+    Daily read-only snapshot of the wikifolio's cash, value and holdings into `wikifolio_snapshots.csv` (W1),
+    independent of `predict_and_trade`. Reuses `login_to_wikifolio` + `scrape_portfolio_holdings_from_wikifolio`; it
+    never trades. Scheduled at 21:30, far from the 16:05-16:59 chain, and `wikifolio_record.snapshot_allowed` skips
+    it if a catch-up would land on a weekday between 16:00 and 17:30, so it cannot delay the 16:59 slot.
+    """
+    row = wikifolio_record.take_snapshot(
+        WIKIFOLIO_SNAPSHOTS_FILE,
+        login=lambda: webinteraction.login_to_wikifolio(WIKIFOLIO_USER_KEY[0], WIKIFOLIO_USER_KEY[1]),
+        scrape=webinteraction.scrape_portfolio_holdings_from_wikifolio)
+    if row is None:
+        chatter("Wikifolio snapshot skipped: inside the 16:00-17:30 trading window.")
+    else:
+        chatter(f"Wikifolio snapshot saved: cash {float(row['cash']):.2f}, value {float(row['value']):.2f}, "
+                f"{len(json.loads(row['holdings_json']))} position(s).")
+
+
 def log_trade_recommendations(action_log: dict) -> None:
     """ Append each TradeImplementor.action_log entry (one per recommended trade) to trade_log.csv. """
     if not action_log:
@@ -1377,6 +1398,7 @@ function_schedule = {
     # Saturday jobs (PHASE2_IMPLEMENTATION_AGENDA.md §4c):
     monitor_drift: [[1, 2, 3, 4, 5, 6, 7], 5, 12, 0],
 
+    snapshot_wikifolio: [None, [0, 1, 2, 3, 4], 21, 30],   # W1: daily read-only record of the real holdings
     check_model_staleness: [None, None, 8, 0],   # daily: one alert while checkpoints are older than 30 days
 }
 
@@ -1400,7 +1422,8 @@ CATCH_UP_WINDOWS = {
     back_test_predictors: pd.Timedelta(hours=6).to_pytimedelta(),
     parametrize_predictors: pd.Timedelta(hours=6).to_pytimedelta(),
     monitor_drift: pd.Timedelta(hours=12).to_pytimedelta(),
-    check_model_staleness: pd.Timedelta(hours=12).to_pytimedelta(),        # daily 08:00 alert, caught up until 20:00
+    check_model_staleness: pd.Timedelta(hours=12).to_pytimedelta(),
+    snapshot_wikifolio: pd.Timedelta(hours=9).to_pytimedelta(),            # 21:30 -> 06:30 (sleep); never lands in 16:00-17:30        # daily 08:00 alert, caught up until 20:00
 }
 
 def validate_executions(execute_missed_functions: bool = False, verbose=True):

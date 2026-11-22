@@ -154,6 +154,13 @@ Post-restart checks (within ~10 minutes, then again at the first weekday slots):
    should advance past 2026-10-23. If not, the feed is still frozen (#62/#66): messages will say `STALE DATA` and the cause is
    the data source, not this deploy.
 
+6. After deploying the W1 branch (`snapshot_wikifolio`): at 21:30 on the first weekday evening Telegram shows
+   "Wikifolio snapshot saved: cash ..., value ..., N position(s)." and `data/portfolios/wikifolio_snapshots.csv` gains a row
+   (its first data row is the real test of the existing holdings scraper outside `predict_and_trade`). A
+   `Scheduled function 'snapshot_wikifolio' raised ...` message means the wikifolio page layout or login failed;
+   the trade chain is unaffected. The dashboard Performance page then fills "Empfohlen vs. tatsächlich gehalten"
+   from the second snapshot day onwards.
+
 Rollback (any failed step after 2): `launchctl bootout gui/$(id -u)/com.paulrusing.hybridrl.workflow`;
 `git revert -m 1 <merge commit>`; `launchctl bootstrap ...` as in step 7. The old code works with the new checkpoints.
 After the checks pass, trading-chief decides when to push (CLAUDE.md: push after each reviewed batch).
