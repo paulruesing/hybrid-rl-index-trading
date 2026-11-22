@@ -215,6 +215,39 @@ try:
 except Exception as e:
     th.unavailable(f"Benchmark konnte nicht geladen werden: {e}")
 
+# ------------------------------------------------------------------ 3b. recommended vs actually held (W1)
+st.subheader("Empfohlen vs. tatsächlich gehalten")
+try:
+    from src.dashboard import wikifolio_compare as wc
+    trades_w, snaps_w = da.load_trade_log(), da.load_wikifolio_snapshots()
+    if not trades_w.ok:
+        th.unavailable(trades_w.message)
+    elif not snaps_w.ok:
+        th.unavailable(snaps_w.message)
+    else:
+        cmp = wc.compare(trades_w.data, snaps_w.data)
+        summ = wc.adherence_summary(cmp)
+        n_days = wc.daily_holdings(snaps_w.data).shape[0]
+        if summ["n_judged"]:
+            st.markdown(f"Von {summ['n_judged']} beurteilbaren Empfehlungen: **{summ['n_full']} umgesetzt**, "
+                        f"**{summ['n_partial']} teilweise**, **{summ['n_later']} später (Folgetag)**, "
+                        f"**{summ['n_not']} nicht umgesetzt**. Dazu {summ['n_unrecommended']} Veränderungen ohne Empfehlung "
+                        f"und {summ['n_no_snapshot']} Empfehlungen ohne vergleichbaren Snapshot.")
+        st.caption(f"Grundlage: {n_days} tägliche Wikifolio-Snapshots (letzter: "
+                   f"{fmt_date(snaps_w.data['snapshot_timestamp'].max(), True, True)}). Ausgeführte Trades werden aus der "
+                   "Änderung der Stückzahl je ISIN zwischen zwei aufeinanderfolgenden Börsentagen abgeleitet (Auflösung: ein "
+                   "Tag; mehrere Trades eines Tages saldieren sich; die Wikifolio-Orderhistorie selbst wird nicht ausgelesen; "
+                   "Feiertage werden nicht berücksichtigt). **Grenzen:** Ein Rückgang der Stückzahl kann ein Knock-out oder "
+                   "Ablauf des Zertifikats sein und ist dann kein Verkauf. „Umgesetzt“ heißt nur: gleiche ISIN, gleiche "
+                   "Richtung, passende Menge. Es belegt nicht, dass die Empfehlung der Grund war. Gleiche Richtung in "
+                   "anderer ISIN zählt nicht als gefolgt.")
+        shown = cmp.copy()
+        shown["Tag"] = shown["Tag"].apply(lambda x: fmt_date(x))
+        shown["Veränderung"] = shown["Veränderung"].apply(lambda x: "–" if pd.isna(x) else f"{x:+,.0f}")
+        st.dataframe(shown, hide_index=True)
+except Exception as e:
+    th.unavailable(f"Vergleich konnte nicht berechnet werden: {e}")
+
 # ------------------------------------------------------------------ 4. history details
 with st.expander("Vorhersage vs. tatsächlicher Kurs (je Modell)"):
     try:

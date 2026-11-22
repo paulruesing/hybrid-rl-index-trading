@@ -889,7 +889,7 @@ def wait_for_then_locate_element(driver: webdriver.Chrome, xpath: str = None, id
 
 
 def login_to_wikifolio(username: str, password: str, wikifolio_id: str = "wfprtresen",
-                       driver_executable_path="") -> webdriver.Chrome:
+                       driver_executable_path="", page_load_timeout_s: Optional[float] = None) -> webdriver.Chrome:
     """
     Logs into the specified Wikifolio account and navigates to the desired page.
 
@@ -909,68 +909,85 @@ def login_to_wikifolio(username: str, password: str, wikifolio_id: str = "wfprtr
     driver_executable_path : str, optional
         Path to the ChromeDriver executable. If not provided, Selenium will use the default
         configured executable.
+    page_load_timeout_s : float, optional
+        Explicit page-load timeout for this session (Selenium's default is unbounded). None keeps that default,
+        so existing callers are unchanged. The daily snapshot passes 45 (reviewer R6, 2026-11-22).
 
     Returns
     -------
     webdriver.Chrome
         An instance of the active Chrome WebDriver session after a successful login.
+
+    Notes
+    -----
+    If anything fails after the browser was opened, the driver is quit before the exception propagates (it used to
+    be left running, one orphaned Chrome per failed login).
     """
     url = f"https://www.wikifolio.com/de/de/meine-wikifolios/trade/{wikifolio_id.lower()}"
 
     service = Service(executable_path=driver_executable_path)
     driver = webdriver.Chrome(service=service, options=get_driver_options())  # opens window, do not close!
-    driver.get(url)
-
-    # Set zoom to 50% (zoom out) to prevent display size issues
-    driver.execute_script("document.body.style.zoom='50%'")
-
-    # cookie button -- found 2026-07-27: this popup only appears on a fresh browser profile/session
-    # (not once a cookie-consent choice is already recorded), so a hard-required wait_for_then_locate_element
-    # here would time out and abort the whole login on an already-consented session. Optional, not mandatory:
     try:
-        cookie_button = wait_for_then_locate_element(driver, "/html/body/div[1]/div/div[4]/div[1]/div/div[2]/button[2]", timeout=5)
-        safe_click_element(driver, cookie_button)
-    except TimeoutException:
-        pass  # already consented / popup didn't appear this session -- not an error
+        if page_load_timeout_s is not None:
+            driver.set_page_load_timeout(page_load_timeout_s)
+        driver.get(url)
 
-    # region button (appears after mouse movement) -- same conditional-popup reasoning as the cookie
-    # button above; also optional.
-    time.sleep(1)
-    actions = webdriver.ActionChains(driver)
-    actions.move_by_offset(10, 5).perform()  # moves mouse 10px right, 5px down from current position
-    try:
-        region_button = wait_for_then_locate_element(driver, "/html/body/div[7]/div[3]/div/section/footer/div/button", timeout=5)
-        safe_click_element(driver, region_button)
-    except TimeoutException:
-        pass
+        # Set zoom to 50% (zoom out) to prevent display size issues
+        driver.execute_script("document.body.style.zoom='50%'")
 
-    # login query button:
-    login_query_button = wait_for_then_locate_element(driver, "/html/body/div[5]/div[3]/div/section/div/div[1]/button")
-    safe_click_element(driver, login_query_button)
+        # cookie button -- found 2026-07-27: this popup only appears on a fresh browser profile/session
+        # (not once a cookie-consent choice is already recorded), so a hard-required wait_for_then_locate_element
+        # here would time out and abort the whole login on an already-consented session. Optional, not mandatory:
+        try:
+            cookie_button = wait_for_then_locate_element(driver, "/html/body/div[1]/div/div[4]/div[1]/div/div[2]/button[2]", timeout=5)
+            safe_click_element(driver, cookie_button)
+        except TimeoutException:
+            pass  # already consented / popup didn't appear this session -- not an error
 
-    # input login data:
-    wait_for_then_locate_element(driver, "/html/body/div[5]/div[3]/div/section/div/form/div/div[1]/input").send_keys(
-        username)
-    wait_for_then_locate_element(driver, "/html/body/div[5]/div[3]/div/section/div/form/div/div[2]/input").send_keys(
-        password)
-    # submit:
-    submit_button = wait_for_then_locate_element(driver, "/html/body/div[5]/div[3]/div/section/div/form/div/button")
-    safe_click_element(driver, submit_button)
+        # region button (appears after mouse movement) -- same conditional-popup reasoning as the cookie
+        # button above; also optional.
+        time.sleep(1)
+        actions = webdriver.ActionChains(driver)
+        actions.move_by_offset(10, 5).perform()  # moves mouse 10px right, 5px down from current position
+        try:
+            region_button = wait_for_then_locate_element(driver, "/html/body/div[7]/div[3]/div/section/footer/div/button", timeout=5)
+            safe_click_element(driver, region_button)
+        except TimeoutException:
+            pass
 
-    # Wait for the post-login redirect to actually land on the target page -- found 2026-07-28, live:
-    # this function used to return immediately after the submit click, but wikifolio's own redirect
-    # chain (login form -> /home?ReturnUrl=... -> the real target URL) is asynchronous, so a caller
-    # acting immediately (e.g. add_products_to_wikifolio) could hit the page mid-redirect and fail to
-    # find elements that are genuinely there a moment later.
-    try:
-        WebDriverWait(driver, 15).until(EC.url_contains(f"/trade/{wikifolio_id.lower()}"))
-    except TimeoutException:
-        raise TimeoutException(
-            f"Login submitted but never redirected to the target page ({url}); ended up at "
-            f"{driver.current_url!r} -- login likely failed or requires an additional step "
-            f"(e.g. 2FA) this function does not handle.")
+        # login query button:
+        login_query_button = wait_for_then_locate_element(driver, "/html/body/div[5]/div[3]/div/section/div/div[1]/button")
+        safe_click_element(driver, login_query_button)
 
-    return driver
+        # input login data:
+        wait_for_then_locate_element(driver, "/html/body/div[5]/div[3]/div/section/div/form/div/div[1]/input").send_keys(
+            username)
+        wait_for_then_locate_element(driver, "/html/body/div[5]/div[3]/div/section/div/form/div/div[2]/input").send_keys(
+            password)
+        # submit:
+        submit_button = wait_for_then_locate_element(driver, "/html/body/div[5]/div[3]/div/section/div/form/div/button")
+        safe_click_element(driver, submit_button)
+
+        # Wait for the post-login redirect to actually land on the target page -- found 2026-07-28, live:
+        # this function used to return immediately after the submit click, but wikifolio's own redirect
+        # chain (login form -> /home?ReturnUrl=... -> the real target URL) is asynchronous, so a caller
+        # acting immediately (e.g. add_products_to_wikifolio) could hit the page mid-redirect and fail to
+        # find elements that are genuinely there a moment later.
+        try:
+            WebDriverWait(driver, 15).until(EC.url_contains(f"/trade/{wikifolio_id.lower()}"))
+        except TimeoutException:
+            raise TimeoutException(
+                f"Login submitted but never redirected to the target page ({url}); ended up at "
+                f"{driver.current_url!r} -- login likely failed or requires an additional step "
+                f"(e.g. 2FA) this function does not handle.")
+
+        return driver
+    except BaseException:
+        try:
+            driver.quit()
+        except Exception:
+            pass
+        raise
 
 
 def add_products_to_wikifolio(driver: webdriver.Chrome, isins_to_add: list[str], timeout: int = 10) -> None:

@@ -13,8 +13,10 @@ Steps (exit code 0 only if every check passes):
   (a) import src.workflow with cwd=<root>/src: no startup hold, c1/c2/d1/d2/d3 loaded, the STALE tag matches the
       checkpoint ages, env.max_direction_exposure == 2.0;
   (b) run `responsive_workflow_process` for 60 s: first message is "Workflow started. Cap 2 active ...", no traceback,
-      the slot ledger is seeded; then `check_schedule_with_catchup` at Mon 08:00 / 16:05 / 16:15 / 16:59 / 18:30 with the
+      the slot ledger is seeded; then `check_schedule_with_catchup` at Mon 08:00 / 16:05 / 16:15 / 16:59 / 17:35 / 18:30 with the
       real schedule dispatches each expected function exactly once; `log_execution(check_model_staleness)` works;
+  (d) W1: `snapshot_wikifolio()` with the scraper stubbed writes a row and closes the browser; the Performance page
+      (headless Streamlit AppTest) renders the 'Empfohlen vs. tatsächlich gehalten' card from synthetic snapshots.
   (c) `predict_and_trade()` once, wikifolio scraping stubbed with the latest portfolio_snapshots row: no exception,
       "[DEVELOPMENT]" in the messages; any trim/sell orders are printed.
 
@@ -178,6 +180,7 @@ def step_b(wf, rec, root: Path) -> None:
     flags = [False] * len(wf.function_schedule)
     plan = [(datetime(2026, 11, 23, 8, 0), "check_model_staleness"), (datetime(2026, 11, 23, 16, 5), "ensure_leverage_coverage"),
             (datetime(2026, 11, 23, 16, 15), "update_portfolio"), (datetime(2026, 11, 23, 16, 59), "predict_and_trade"),
+            (datetime(2026, 11, 23, 17, 35), "snapshot_wikifolio"),
             (datetime(2026, 11, 23, 18, 30), "fine_tune_predictors")]
     seen = []
     for now_, expected in plan:
@@ -235,6 +238,51 @@ def step_c(wf, rec, root: Path) -> None:
     print("   trim/sell lines:", sells if sells else "none")
 
 
+def step_d(wf, rec, root: Path) -> None:
+    """ W1: snapshot_wikifolio() with the scraper stubbed, then the Performance page (Streamlit AppTest, headless). """
+    import pandas as pd
+    import src.pipeline.web_interaction as wi
+    from datetime import timedelta
+    from src.pipeline import wikifolio_record as wr
+    print("\n== (d) wikifolio snapshot + Performance card ==")
+
+    class _Drv:
+        quit_called = False
+
+        def quit(self):
+            self.quit_called = True
+
+    drv = _Drv()
+    wi.login_to_wikifolio = lambda *a, **k: drv
+    wi.scrape_portfolio_holdings_from_wikifolio = lambda d: (1000.0, 5000.0, {"DE000SMOKE001": 12.0}, {"DE000SMOKE001": 3.5})
+    path = wf.WIKIFOLIO_SNAPSHOTS_FILE
+    start = len(rec.sent)
+    wf.snapshot_wikifolio()
+    allowed = wr.snapshot_allowed(datetime.now())
+    rows = len(pd.read_csv(path)) if path.exists() else 0
+    check("d1 snapshot_wikifolio(): row written iff outside 16:00-17:30, browser closed", (rows == 1) == allowed and (drv.quit_called == allowed),
+          f"allowed={allowed} rows={rows} quit={drv.quit_called} msg={rec.texts(start)[-1][-70:] if rec.texts(start) else None}")
+    # two synthetic earlier days so the comparison has something to compare, then render the page headless
+    # two consecutive WEEKDAYS in the past (the comparison only pairs consecutive trading days), whatever today is
+    d1 = datetime.now() - timedelta(days=1)
+    while d1.weekday() >= 5:
+        d1 -= timedelta(days=1)
+    d0 = d1 - timedelta(days=1)
+    while d0.weekday() >= 5:
+        d0 -= timedelta(days=1)
+    wr.append_snapshot(path, 1000.0, 5000.0, {}, {}, now=d0.replace(hour=17, minute=35), source="smoke")
+    wr.append_snapshot(path, 900.0, 5000.0, {"DE000SMOKE001": 12.0}, {"DE000SMOKE001": 3.5}, now=d1.replace(hour=17, minute=35), source="smoke")
+    tl = wf.PREDICTION_TRACKING / "trade_log.csv"
+    with open(tl, "a") as f:
+        f.write(f"{d1:%Y-%m-%d} 17_10_00,DE000SMOKE001,12.0,buy,False\n")
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file(str(root / "src" / "dashboard" / "pages" / "performance.py"), default_timeout=180).run()
+    subs = [x.value for x in at.subheader]
+    check("d2 Performance page renders without exception", not at.exception, "; ".join(str(e.value)[:150] for e in at.exception))
+    check("d3 card 'Empfohlen vs. tatsächlich gehalten' present with a table", "Empfohlen vs. tatsächlich gehalten" in subs
+          and any("umgesetzt" in str(df.value) for df in at.dataframe), f"subheaders={subs[:6]}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--live-root", required=True, type=Path, help="checkout holding the live data/, input/, private/")
@@ -269,6 +317,7 @@ def main() -> int:
             step_a(wf, rec)
             step_b(wf, rec, root)
             step_c(wf, rec, root)
+            step_d(wf, rec, root)
     finally:
         if args.keep:
             print(f"kept: {work}")
