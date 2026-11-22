@@ -78,6 +78,15 @@ def test_realised_accessor_no_lag_and_splice():
     assert a.loc["1998-12-15", "rate_pct"] == 3.0 and a.loc["2019-10-01", "series_id"] == "eonia_d"
 
 
+def test_single_series_accessors():
+    s = pd.Series([1.0, 2.0, 3.0], index=pd.to_datetime(["2020-01-01", "2020-02-01", "2020-03-01"]))
+    d = pd.to_datetime(["2020-02-14", "2020-03-02", "2020-04-15"])
+    a = rates.single_series_asof(d, s, "M")
+    assert np.isnan(a.iloc[0]) and a.iloc[1] == 1.0 and a.iloc[2] == 2.0      # Jan usable from Mar 2
+    r = rates.single_series_realised(d, s, "M")
+    assert list(r.values) == [2.0, 3.0, 3.0]                                 # own month; April ffilled
+
+
 def test_parse_formats():
     fred = "observation_date,IRSTCI01DEM156N\n1987-12-01,3.5\n1988-01-01,\n1988-02-01,3.3\n"
     s = rates.parse_source("de_callmoney_m", fred)

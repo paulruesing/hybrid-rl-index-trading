@@ -48,6 +48,17 @@ SOURCES = {
     "estr_d": dict(freq="D", source="ECB Data Portal", source_key="EST.B.EU000A2X2A25.WT",
                    url="https://data-api.ecb.europa.eu/service/data/EST/B.EU000A2X2A25.WT?format=csvdata"),
 }
+# Local short rates for the PHASE1_PLAN §4 diagnostic (A7): OECD MEI call money, same family as de_callmoney_m.
+# Not part of SPLICE; read them with `single_series_asof` / `single_series_realised`.
+LOCAL_SOURCES = {
+    "us_callmoney_m": dict(freq="M", source="OECD MEI via FRED", source_key="IRSTCI01USM156N",
+                           url="https://fred.stlouisfed.org/graph/fredgraph.csv?id=IRSTCI01USM156N"),
+    "jp_callmoney_m": dict(freq="M", source="OECD MEI via FRED", source_key="IRSTCI01JPM156N",
+                           url="https://fred.stlouisfed.org/graph/fredgraph.csv?id=IRSTCI01JPM156N"),
+    "gb_callmoney_m": dict(freq="M", source="OECD MEI via FRED", source_key="IRSTCI01GBM156N",
+                           url="https://fred.stlouisfed.org/graph/fredgraph.csv?id=IRSTCI01GBM156N"),
+}
+SOURCES.update(LOCAL_SOURCES)
 SPLICE = [("de_callmoney_m", None, "1998-12-31"),
           ("eonia_d", "1999-01-04", "2019-09-30"),
           ("estr_d", "2019-10-01", None)]
@@ -71,7 +82,7 @@ def parse_source(series_id: str, raw_csv: str) -> pd.Series:
         Sorted, de-duplicated, NaNs dropped. Monthly observations are stamped on the 1st of the month.
     """
     df = pd.read_csv(io.StringIO(raw_csv))
-    if series_id == "de_callmoney_m":
+    if series_id == "de_callmoney_m" or series_id in LOCAL_SOURCES:
         s = pd.Series(pd.to_numeric(df.iloc[:, 1], errors="coerce").values,
                       index=pd.to_datetime(df.iloc[:, 0]))
     else:
@@ -267,6 +278,26 @@ def cash_rate_realised(dates, sources: dict[str, pd.Series]) -> pd.DataFrame:
         rows.append(pd.DataFrame({"rate_pct": val, "series_id": sid, "obs_date": obs}, index=q)[in_win])
     out = pd.concat(rows).sort_index()
     return out.reindex(q)
+
+
+def single_series_asof(dates, s: pd.Series, freq: str) -> pd.Series:
+    """ Publication-lagged value of one series at each date (same lag rule as `cash_rate_asof`). For signals. """
+    obs = pd.DataFrame({"available": available_from(s.index, freq), "v": s.values}).sort_values("available")
+    q = pd.DataFrame({"t": pd.DatetimeIndex(dates)}).sort_values("t")
+    m = pd.merge_asof(q, obs, left_on="t", right_on="available", direction="backward")
+    return pd.Series(m["v"].values, index=pd.DatetimeIndex(m["t"]), name=s.name)
+
+
+def single_series_realised(dates, s: pd.Series, freq: str) -> pd.Series:
+    """ Rate in effect on each date (monthly: that month's average; daily: last fixing <= d). For P&L only. """
+    q = pd.DatetimeIndex(dates)
+    if freq == "M":
+        key = q.to_period("M").to_timestamp()
+        v = s.reindex(key).values
+        out = pd.Series(v, index=q, name=s.name)
+        return out.ffill()          # months after the last published average keep the last value
+    pos = s.index.searchsorted(q, side="right") - 1
+    return pd.Series(np.where(pos >= 0, s.values[np.clip(pos, 0, None)], np.nan), index=q, name=s.name)
 
 
 # ---------------------------------------------------------------- coverage report

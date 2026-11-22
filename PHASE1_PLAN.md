@@ -296,3 +296,28 @@ D4_cap / status quo). **Report-only extras**, labelled as such and never gate-re
 **Standing caveats (reviewer):** maxDD is a single-path statistic, dominated by 2–3 episodes, and fragile;
 G2 (non-inferiority) has weak power; and T at 1× is index/cash switching, not a knock-out strategy.
 
+**Amendment 7 (2026-11-22, §4 implementation; before any §4 run).** Data looked at since A6: the coverage spans
+of the FRED rate series below (no prices, no strategy run).
+1. **Local rates (deviation from A5.4):** OECD MEI **call money** (immediate rates) via FRED is used for US
+   (`IRSTCI01USM156N`), JP (`IRSTCI01JPM156N`) and GB (`IRSTCI01GBM156N`) instead of 3-month interbank. The JP
+   3-month series starts only in 2002-04 and the GB one ends 2026-01, while call money covers 1985+ / 1978+ / 1954+
+   through 2026-10. It is also the same family as the DE pre-1999 leg. Stored in `cash_rates` (`us_/jp_/gb_callmoney_m`).
+   ^STOXX50E uses the EUR splice (as the DAX).
+2. **Mechanics are identical to the DAX A6 run:** as-of grid, signal lag 1, Friday decision, A-KO, costs and
+   premium, spread 2.5% over the local realised rate, σ\*_P 14.09%, Parkinson log-HAR. ^SP500TR uses
+   ^GSPC's O/H/L/C scaled by the daily TR/PR close ratio, so its σ̂ is ^GSPC's Parkinson RV.
+3. **Variants:** (i) price-only; (ii) synthetic TR at y − 1, y, y + 1 pp (A5.1 yields; floored at 0).
+   "Holds under (ii)" means it holds at all three.
+4. **Windows:** L 1996-01 → 2026-09 for GSPC/SP500TR/NDX/N225/FTSE; S 2020-11 → 2026-09 for all, including
+   STOXX50E. STOXX50E is simulated from 2009-01 (its first month with HAR and 252-day trend history), but only
+   its S-window statistics are reported (A5.2). Its earlier months are used only as trailing-vol history for
+   the portfolio weights.
+5. **Statistics per index × variant × segment** (paired 6-month block bootstrap, 20k, seed 0):
+   T − D1 and VT − D1 on monthly CVaR5, CAGR and Sharpe; maxDD; and T vs the static exposure-matched D1 +
+   cash mix (as #78). **Equal-risk portfolio** (A5.5): inverse trailing-36-month vol weights of each index's
+   arm monthly returns (DAX taken from the A6 run, e263150), first portfolio month = 36 months after the first
+   arm return. Portfolio Sharpe minus DAX-only Sharpe, for T and VT, with its CI and the N = 7 hurdle.
+6. **"Promising" (A5.1's trigger to flag a TR-data purchase to Paul), fixed now:** the equal-risk T or VT
+   portfolio beats DAX-only on Sharpe by more than the N = 7 noise hurdle (L), and that holds under (ii) at
+   all three yields. Otherwise §4 is reported as "no diversification case" and nothing is flagged.
+
