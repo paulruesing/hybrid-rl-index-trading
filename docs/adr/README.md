@@ -71,7 +71,8 @@ Ledger rows (#NN) and doc sections this rests on.
 | [0014](0014-exposure-cap-in-production.md) | Per-direction exposure cap 2.0 in production | Accepted (cap 2.0) | in code (opt-in, off) |
 | [0015](0015-move-repo-out-of-icloud.md) | Move the repo out of iCloud Drive | Deferred (2026-11-29) | not implemented; forced local sync instead |
 | [0016](0016-production-sizing-after-phase1.md) | Production sizing after Phase 1 (D4_cap dominated by 1× B&H) | Accepted (2026-11-29): 1× long + LSTM as research signal | in progress |
-| [0017](0017-phase2-scope.md) | Phase 2 scope: multi-index 1× base (A) + new-information overlays (B) | Proposed | not implemented (plan only) |
+| [0017](0017-phase2-scope.md) | Phase 2 scope: multi-index 1× base (A) + new-information overlays (B) | Accepted (A + staged B) | run done: A not confirmed, B stopped at B0; production unchanged |
+| [0018](0018-research-direction-after-phase2.md) | Research direction after Phase 2 | Proposed | n/a (decision pending) |
 
 ## CLAUDE.md pointer (applied by trading-chief 2026-11-22)
 

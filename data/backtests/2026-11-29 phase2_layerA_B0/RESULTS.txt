@@ -44,3 +44,15 @@ B0 (pooled Spearman IC of p-0.5 vs next-window EUR excess return; joint-month 6m
   V2TX2 IC +0.0568 [-0.0438, +0.1566] p1 0.124  pearson +0.0541  OOS-R2 -0.0431  pairs 1096 from 2004-01  [report-only]
   V1X2  IC +0.1187 [+0.0279, +0.2169] p1 0.006  pearson +0.1006  OOS-R2 +0.0004  pairs 804 from 2010-02  [report-only]
 B0 passes (B1-B3): none
+
+Post-run notes (R12, trading-reviewer PASS):
+- Report-only changes introduced in 175bb2b (R10 fixes), declared here:
+  (i) The OOS-R² minimum-training rule now counts training months with at least one valid signal/return pair
+      (previously calendar months). It is report-only; no gate depends on it.
+  (ii) The half-spread sensitivity applies 15 bp to all four indices, not only FTSE/N225 as P2-A2.4 said.
+       That is conservative and report-only.
+- The crash fix ffb0ce9 (hedged returns NaN before an index's first fill) is result-neutral: 0 NaN months in L_A.
+- An independent recompute by trading-reviewer matched (paired ΔSharpe SE 0.085-0.086).
+- VDAX-NEW² alone (V1X2) is a pre-declared report-only sensitivity (P2-A2.6), not post-hoc. It is 1 of 7 B0 intervals,
+  unadjusted, on a different window (2010-02 on), with OOS R² 0.000. It is not a lead without a new pre-registration.
+- Wording: Layer A is "not confirmed; underpowered", which is not evidence that diversification does not help (Ledger #81).

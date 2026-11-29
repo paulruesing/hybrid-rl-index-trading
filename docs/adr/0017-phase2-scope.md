@@ -1,11 +1,13 @@
 # ADR-0017: Phase 2 scope (multi-index 1× base plus new-information overlays)
 
-- **Status:** Proposed (trading-agent-02, 2026-11-29) for Paul via trading-chief. It implements Paul's
-  2026-11-29 direction call "A + B".
+- **Status:** Accepted (Paul, 2026-11-29: direction A + B). **Executed as A2 (A + staged B)** under PHASE2_PLAN
+  P2-A1..A3 (reviewer R7/R7b/R10/R12).
 - **Date:** 2026-11-29
-- **Implementation state:** not implemented. `PHASE2_PLAN.md` exists (pre-registration, branch `plan/phase2`).
-  `ls src/pipeline/phase2_basket.py` → absent. FX, long-rate and VIX series are not in Postgres
-  (`cash_rates` holds only short rates, and there is no FX/VIX table). Checked 2026-11-29.
+- **Implementation state (2026-11-29):** run done (`data/backtests/2026-11-29 phase2_layerA_B0/RESULTS.txt`, Ledger #81).
+  - **Layer A not confirmed** (GA1 fails for A_EW and A_ER), so A\* = D1.
+  - **B stopped at B0:** no signal's IC CI excludes 0. The B overlay P&L was never built.
+  - **Production unchanged** (ADR-0016's 1× DAX long). `src/pipeline/phase2_basket.py`, `aux_series.py` and the
+    `aux_daily` table are research-only. `grep phase2_basket src/workflow.py` → none. Checked 2026-11-29.
 
 ## Context
 - Phase 1 closed trend, vol-targeting and leverage as edges (#78, #79). Production becomes 1× DAX long
