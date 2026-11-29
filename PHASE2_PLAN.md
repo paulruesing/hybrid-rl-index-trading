@@ -379,3 +379,11 @@ looked at. Sources: `data/data_quality/2026-11-29_aux_series_coverage*.txt`, `20
    - U4 + EURO STOXX 50 (constant y 3.3% ± 1; French has no EMU series) and U4 + NDX (constant y 0.9%).
    - W = EUNL (iShares Core MSCI World, Xetra) from 2009-09, read from yfinance at run time and not stored.
    - §8 correction: the accumulating EURO STOXX 50 fund is SXRT, not EXW1.
+
+**Amendment P2-A3 (2026-11-29, trading-reviewer R10 PASS-WITH-FIXES; before any result run).** Text fixed by the reviewer:
+"A Layer-A pass 'rests on unvalidated synthetic TR' if and only if GA1, GA2 and GA3 do not all still pass when the
+dividend return of every index flagged as unvalidated (currently N225 only) is lowered by 1 pp p.a., all else as in
+the primary run. If they still pass, the winner is not provisional on this ground. GA4's joint FTSE + N225 −1 pp point
+check is unchanged."
+Implementation: `run_phase2.py` runs an N225-only −1 pp variant, re-evaluates GA1–GA3 on it for the winner, and sets
+A\* = D1 if the winner is provisional on any ground (GA4, missing H0, or this one).

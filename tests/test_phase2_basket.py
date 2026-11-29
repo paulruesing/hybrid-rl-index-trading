@@ -264,6 +264,38 @@ def test_vol_matched_target_ex_ante():
     assert np.isclose(pb.vol_matched_target(pb.target_weights("A_EW", r2), r2).loc[m, "DAX"], vm.loc[m, "DAX"])
 
 
+def test_expanding_percentile_no_lookahead():
+    rng = np.random.default_rng(7)
+    s = pd.Series(rng.normal(size=200))
+    base = pb.expanding_percentile(s, 60)
+    for j in (120, 150, 199):
+        s2 = s.copy()
+        s2.iloc[j:] = s2.iloc[j:] * 10 + 5           # alter every value from j on
+        p2 = pb.expanding_percentile(s2, 60)
+        assert np.allclose(p2.iloc[:j].values, base.iloc[:j].values, equal_nan=True), j
+    assert base.iloc[:60].isna().all() and base.iloc[60:].notna().all()
+
+
+def test_oos_forecast_ignores_months_from_m_minus_1():
+    idx = pd.period_range("1990-01", periods=140, freq="M")
+    rng = np.random.default_rng(8)
+    p = pd.DataFrame(rng.uniform(0, 1, (140, 3)), index=idx, columns=["A", "B", "C"])
+    x = (p - 0.5) * 0.05 + rng.normal(0, 0.03, (140, 3))
+    j = 110
+    m = idx[j]
+    f = pb.oos_forecasts(p, x, [m]).set_index("index")["forecast"]
+    x2, p2 = x.copy(), p.copy()
+    x2.iloc[j - 1:] = x2.iloc[j - 1:] + 0.5          # realised returns of months >= m-1 (incl. m) altered
+    p2.iloc[j - 1] = 0.99                            # signal of month m-1 altered
+    p2.iloc[j + 1:] = 0.01                           # later signals altered
+    f2 = pb.oos_forecasts(p2, x2, [m]).set_index("index")["forecast"]
+    assert np.allclose(f.values, f2.values), (f, f2)
+    x3 = x.copy()
+    x3.iloc[j - 2] = x3.iloc[j - 2] + 0.5            # month m-2 is training data: must matter
+    f3 = pb.oos_forecasts(p, x3, [m]).set_index("index")["forecast"]
+    assert not np.allclose(f.values, f3.values)
+
+
 if __name__ == "__main__":
     fns = [v for k, v in dict(globals()).items() if k.startswith("test_")]
     for f in fns:

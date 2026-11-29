@@ -35,7 +35,7 @@ CFG = json.loads((OUT / "config.json").read_text())
 
 
 # ---------------------------------------------------------------- loading
-def load(engine, tr_shift_pp: float = 0.0) -> tuple[pb.Market, dict]:
+def load(engine, tr_shift_pp: float = 0.0, shift_indices=("FTSE", "N225")) -> tuple[pb.Market, dict]:
     t = CFG["tickers"]
     # every series is cut at 1985-01-01: the French dividend data start 1975 and nothing before 1987-12 is used
     raw = {k: mi.read(engine, v).loc["1985-01-01":] for k, v in t.items()}
@@ -51,8 +51,10 @@ def load(engine, tr_shift_pp: float = 0.0) -> tuple[pb.Market, dict]:
     price = {"DAX": raw["DAX"]["close"], "SPX": raw["SPX_price"]["close"], "FTSE": raw["FTSE"]["close"],
              "N225": raw["N225"]["close"]}
     tr = {"DAX": raw["DAX"]["close"], "SPX": raw["SPX"]["close"],
-          "FTSE": pb.tr_from_price(raw["FTSE"]["close"].rename("FTSE"), french_div("uk"), shift_pp=tr_shift_pp),
-          "N225": pb.tr_from_price(raw["N225"]["close"].rename("N225"), french_div("japan"), shift_pp=tr_shift_pp)}
+          "FTSE": pb.tr_from_price(raw["FTSE"]["close"].rename("FTSE"), french_div("uk"),
+                                   shift_pp=tr_shift_pp if "FTSE" in shift_indices else 0.0),
+          "N225": pb.tr_from_price(raw["N225"]["close"].rename("N225"), french_div("japan"),
+                                   shift_pp=tr_shift_pp if "N225" in shift_indices else 0.0)}
     fx = {c: ax.local_per_eur(c, aux) for c in ("USD", "GBP", "JPY")}
     cash_src = {sid: rates.read_source(engine, sid) for sid in ("de_callmoney_m", "eonia_d", "estr_d")}
     cal = pd.date_range("1987-01-01", pd.Timestamp.today().normalize(), freq="D")
@@ -98,6 +100,52 @@ def run_arms(mk, hedged=False, ter_key="ter", wrapper_fee=0.0, ter_mult=1.0, hal
         tw = pb.vol_matched_target(pb.target_weights(arm, r, CFG["vol_window_months"]), r, CFG["vol_window_months"])
         out[f"D1_vm[{arm}]"] = pb.simulate(tw, r, cash, ter, months, **kw)
     return out, R
+
+
+def results_text(res: dict, seg: dict, R: dict) -> str:
+    f = R["fill"]
+    k = pd.DatetimeIndex(R["k"].values).to_series(index=R["k"].index)
+    lagshare = {i: float(((f[i] - k).dt.days > 0).loc[seg["L_A"]].mean()) for i in f.columns}
+    L = ["PHASE2 Layer A + B0 results (PHASE2_PLAN body + P2-A1..A3). B overlay P&L not built.", "",
+         "Notes (R10):",
+         "- Weights need not sum to 1: legs inside the 2 pp no-trade band are not moved, so the remainder sits in EUR cash",
+         "  (or is borrowed at the EUR cash rate, no spread, when drift pushes gross above 1). mean_gross per arm below.",
+         "- Per-index windows differ by local-holiday fills (fill moves to the next local close): share of L_A months with a",
+         "  later fill: " + ", ".join(f"{i} {v:.1%}" for i, v in lagshare.items()) + ".", ""]
+    sp = res["summary"]["primary"]
+    L.append("Primary (unhedged EUR, net of TER/commission/spread, no wrapper fee), L_A " + f"{seg['L_A'][0]}..{seg['L_A'][-1]}:")
+    for arm, d in sp.items():
+        s = d["L_A"]
+        L.append(f"  {arm:14s} CAGR {s['CAGR']:+.2%}  Sharpe {s['Sharpe_ann']:+.3f}  vol {s['vol_ann']:.1%}  maxDD {s['maxDD']:+.1%}"
+                 f"  CVaR5 {s['CVaR5_m']:+.2%}  mean_gross {d['mean_gross']:.3f}  turnover/yr {d['turnover_pa']:.2f}")
+    L.append("")
+    for arm, g in res["gates_A"].items():
+        a1, a2, a3, a4 = g["GA1"], g["GA2"], g["GA3"], g["GA4"]
+        L.append(f"{arm}: GA1 dSharpe {a1['point']:+.3f} [{a1['lo']:+.3f}, {a1['hi']:+.3f}] SE {a1['se']:.3f} hurdle {a1['hurdle']:.3f} -> {a1['pass']}")
+        cv = a2["dCVaR5_vs_D1vm"]
+        L.append(f"   GA2 dCVaR5 vs D1_vm {cv['point']:+.2%} [{cv['lo']:+.2%}, {cv['hi']:+.2%}]; maxDD {a2['maxDD_arm']:+.1%} vs D1 {a2['maxDD_D1']:+.1%} -> {a2['pass']}")
+        L.append(f"   GA3 H0 dSharpe {a3['H0_dSharpe_point']:+.3f}; S dSharpe {a3['S']['point']:+.3f} [{a3['S']['lo']:+.3f}, {a3['S']['hi']:+.3f}] -> {a3['pass']}")
+        L.append(f"   GA4 points " + ", ".join(f"{k} {v:+.3f}" for k, v in a4["dSharpe_points"].items()) + f" -> {a4['pass']}")
+        L.append(f"   PASS {g['pass']}  provisional(GA4/H0) {g['provisional']}")
+    e = res["A_EW_vs_A_ER_dSharpe"]
+    L.append(f"A_ER - A_EW dSharpe {e['point']:+.3f} [{e['lo']:+.3f}, {e['hi']:+.3f}]")
+    L.append(f"Choice A: {res['choice_A']}; P2-A3 check: {json.dumps(res['P2_A3_check'], default=str) if res['P2_A3_check'] else 'n/a'}")
+    L.append(f"Winner provisional: {res['winner_provisional']}; A* for Layer B: {res['A_star_for_B']}")
+    L.append("")
+    L.append("Sensitivities (dSharpe vs D1 over L_A, point):")
+    for name, sims in res["summary"].items():
+        if name == "primary":
+            continue
+        L.append(f"  {name:18s} " + ", ".join(f"{a} {sims[a]['L_A']['Sharpe_ann'] - sims['D1']['L_A']['Sharpe_ann']:+.3f}"
+                                             for a in ("A_EW", "A_ER")))
+    L.append("")
+    L.append("B0 (pooled Spearman IC of p-0.5 vs next-window EUR excess return; joint-month 6m-block bootstrap; pass = lo > 0):")
+    for s, b in res["B0"].items():
+        L.append(f"  {s:5s} IC {b['spearman']:+.4f} [{b['lo']:+.4f}, {b['hi']:+.4f}] p1 {b['p_one_sided']:.3f}"
+                 + (f" holm {b['p_holm']:.3f}" if 'p_holm' in b else "") + f"  pearson {b['pearson']:+.4f}  OOS-R2 {b['oos_r2']:+.4f}"
+                 f"  pairs {b['n_pairs']} from {b['first_month']}" + ("  [report-only]" if s in ("C3", "VIX2", "V2TX2", "V1X2") else ""))
+    L.append(f"B0 passes (B1-B3): {res['B0_passes'] or 'none'}")
+    return "\n".join(L) + "\n"
 
 
 def main():
@@ -149,6 +197,9 @@ def main():
     mk_s, _ = load(engine, tr_shift_pp=CFG["tr_shift_pp_robustness"])
     trs, _ = run_arms(mk_s, months=months)
     ter2, _ = run_arms(mk, ter_mult=2.0, months=months)
+    hs15, _ = run_arms(mk, half_spread=0.0015, months=months)   # uniform 15 bp half-spread (report-only, conservative)
+    mk_n, _ = load(engine, tr_shift_pp=-1.0, shift_indices=tuple(CFG["unvalidated_tr"]))
+    n225s, _ = run_arms(mk_n, months=months)
     c = cash.reindex(months)
     ch = Rh["eur_cash"].reindex(months)
     gates, summ = {}, {}
@@ -161,8 +212,16 @@ def main():
                                 n_configs=CFG["n_configs"])
     ew_vs_er = pb.paired_bootstrap(prim["A_ER"].returns.values, prim["A_EW"].returns.values, pb.sharpe, c.values, n_boot=nb)
     winner = pb.choose_A(gates, ew_vs_er)
-    a_star = winner if (winner != "D1" and not gates[winner]["provisional"]) else "D1"
-    for name, sims in (("primary", prim), ("hedged", hed), ("wrapper_fee", fee), ("tr_shift_-1pp", trs), ("ter_x2", ter2)):
+    rests = None
+    if winner != "D1":   # P2-A3: GA1-GA3 re-evaluated with the unvalidated index's dividends -1 pp
+        gn = pb.gates_A({"r": n225s[winner].returns}, {"r": n225s["D1"].returns},
+                        {"r": n225s[f"D1_vm[{winner}]"].returns}, c, seg, {}, n_boot=nb, n_configs=CFG["n_configs"])
+        rests = {"GA1": gn["GA1"], "GA2": gn["GA2"], "GA3": gn["GA3"],
+                 "rests_on_unvalidated_TR": not (gn["GA1"]["pass"] and gn["GA2"]["pass"] and gn["GA3"]["pass"])}
+    provisional = bool(winner != "D1" and (gates[winner]["provisional"] or rests["rests_on_unvalidated_TR"]))
+    a_star = winner if (winner != "D1" and not provisional) else "D1"
+    for name, sims in (("primary", prim), ("hedged", hed), ("wrapper_fee", fee), ("tr_shift_-1pp", trs), ("ter_x2", ter2),
+                       ("half_spread_15bp", hs15), ("n225_tr_-1pp", n225s)):
         summ[name] = {arm: {s: pb.summary(res.returns.reindex(seg[s]), c) for s in ("L_A", "H0", "H1", "S") if len(seg[s])}
                       | {"mean_gross": float(res.gross_exposure.mean()), "turnover_pa": float(res.turnover.mean() * 12)}
                       for arm, res in sims.items()}
@@ -201,10 +260,12 @@ def main():
     if b0["B3"]["excludes_0_pre_registered_side"]:
         b3c3 = "B3-C3 P&L comparison deferred to the B overlay stage (not built)"
 
-    res = {"gates_A": gates, "A_EW_vs_A_ER_dSharpe": ew_vs_er, "choice_A": winner, "A_star_for_B": a_star,
+    res = {"gates_A": gates, "A_EW_vs_A_ER_dSharpe": ew_vs_er, "choice_A": winner, "P2_A3_check": rests,
+           "winner_provisional": provisional, "A_star_for_B": a_star,
            "summary": summ, "B0": b0, "B0_passes": [s for s in ("B1", "B2", "B3") if b0[s]["excludes_0_pre_registered_side"]],
            "B3_vs_C3_note": b3c3}
     (OUT / "results.json").write_text(json.dumps(res, indent=2, default=str))
+    (OUT / "RESULTS.txt").write_text(results_text(res, seg, R))
     print(json.dumps({"choice_A": winner, "A_star": a_star, "B0_passes": res["B0_passes"]}, indent=2))
 
 

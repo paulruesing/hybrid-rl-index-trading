@@ -574,29 +574,46 @@ def pooled_ic(p: pd.DataFrame, x: pd.DataFrame, months, block: int = 6, n_boot: 
             "n_months": n, "indices": cols, "excludes_0_pre_registered_side": bool(lo > 0)}
 
 
-def pooled_oos_r2(p: pd.DataFrame, x: pd.DataFrame, months, min_train_months: int = 60) -> dict:
+def oos_forecasts(p: pd.DataFrame, x: pd.DataFrame, months, min_train_months: int = 60) -> pd.DataFrame:
     """
-    Campbell–Thompson OOS R² of a pooled expanding OLS x ~ a + b(p − 0.5) vs the pooled expanding mean.
-    The forecast for month m trains on months ≤ m−2 (window m−1 is not settled by k_m − 1).
+    Per-month pooled expanding forecasts for the Campbell–Thompson OOS R².
+
+    The forecast for month m is a + b(p_m − 0.5), from an OLS on all index × month pairs of months ≤ m−2
+    (window m−1 is not settled at k_m − 1). The benchmark is the pooled mean of the same pairs. It needs at
+    least `min_train_months` training months with a valid pair.
+
+    Returns
+    -------
+    pd.DataFrame
+        Long format: month, index, forecast, benchmark, realised (only evaluable pairs).
     """
     cols = [c for c in p.columns if c in x.columns]
     P = p[cols] - 0.5
     X = x[cols]
     all_m = P.index
-    sse_m = sse_b = 0.0
-    n_eval = 0
+    rows = []
     for m in months:
         pos = all_m.get_loc(m)
         tr = all_m[:max(pos - 1, 0)]
-        pp, xx = P.loc[tr].values.ravel(), X.loc[tr].values.ravel()
-        ok = np.isfinite(pp) & np.isfinite(xx)
-        if pd.Index(tr).size < min_train_months or ok.sum() < 30:
+        PP, XX = P.loc[tr].values, X.loc[tr].values
+        okm_tr = np.isfinite(PP) & np.isfinite(XX)
+        if okm_tr.any(axis=1).sum() < min_train_months:
             continue
-        b = np.polyfit(pp[ok], xx[ok], 1)
-        mu = xx[ok].mean()
-        pm, xm = P.loc[m].values, X.loc[m].values
-        okm = np.isfinite(pm) & np.isfinite(xm)
-        sse_m += float(((xm[okm] - np.polyval(b, pm[okm])) ** 2).sum())
-        sse_b += float(((xm[okm] - mu) ** 2).sum())
-        n_eval += int(okm.sum())
-    return {"oos_r2": float(1 - sse_m / sse_b) if sse_b > 0 else np.nan, "n_eval_pairs": n_eval}
+        pp, xx = PP[okm_tr], XX[okm_tr]
+        b = np.polyfit(pp, xx, 1)
+        mu = xx.mean()
+        for c in cols:
+            pm, xm = P.at[m, c], X.at[m, c]
+            if np.isfinite(pm) and np.isfinite(xm):
+                rows.append((m, c, float(np.polyval(b, pm)), float(mu), float(xm)))
+    return pd.DataFrame(rows, columns=["month", "index", "forecast", "benchmark", "realised"])
+
+
+def pooled_oos_r2(p: pd.DataFrame, x: pd.DataFrame, months, min_train_months: int = 60) -> dict:
+    """ Campbell–Thompson OOS R² of `oos_forecasts` vs the pooled expanding mean. """
+    f = oos_forecasts(p, x, months, min_train_months)
+    if f.empty:
+        return {"oos_r2": np.nan, "n_eval_pairs": 0}
+    sse_m = float(((f["realised"] - f["forecast"]) ** 2).sum())
+    sse_b = float(((f["realised"] - f["benchmark"]) ** 2).sum())
+    return {"oos_r2": float(1 - sse_m / sse_b) if sse_b > 0 else np.nan, "n_eval_pairs": int(len(f))}
