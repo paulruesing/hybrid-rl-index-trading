@@ -1,0 +1,34 @@
+Aux daily series coverage report (PHASE2_PLAN P2-D1/D2), fetched_at 2026-11-29T15:06:15.827511+00:00
+
+dem_per_usd_bbk      Deutsche Bundesbank [D.USD.DEM.AA.AC.000] DEM per 1 USD: 1948-06-21 -> 1998-12-30, n=13050, gaps >5 bd 2 (max 12), |1d log chg| > 10%: 1
+dem_per_gbp_bbk      Deutsche Bundesbank [D.GBP.DEM.AA.AC.000] DEM per 1 GBP: 1949-12-21 -> 1998-12-30, n=12666, gaps >5 bd 2 (max 12), |1d log chg| > 10%: 1
+dem_per_100jpy_bbk   Deutsche Bundesbank [D.JPY.DEM.AA.AC.000] DEM per 100 JPY: 1969-12-01 -> 1998-12-30, n=7180, gaps >5 bd 3 (max 88), |1d log chg| > 10%: 0
+usd_per_eur_ecb      ECB Data Portal [D.USD.EUR.SP00.A] USD per 1 EUR: 1999-01-04 -> 2026-11-27, n=7146, gaps >5 bd 0 (max 3), |1d log chg| > 10%: 0
+gbp_per_eur_ecb      ECB Data Portal [D.GBP.EUR.SP00.A] GBP per 1 EUR: 1999-01-04 -> 2026-11-27, n=7146, gaps >5 bd 0 (max 3), |1d log chg| > 10%: 0
+jpy_per_eur_ecb      ECB Data Portal [D.JPY.EUR.SP00.A] JPY per 1 EUR: 1999-01-04 -> 2026-11-27, n=7146, gaps >5 bd 0 (max 3), |1d log chg| > 10%: 0
+usd_per_gbp_fred     FRED [DEXUSUK] USD per 1 GBP: 1971-01-04 -> 2026-11-20, n=14014, gaps >5 bd 1 (max 6), |1d log chg| > 10%: 0
+jpy_per_usd_fred     FRED [DEXJPUS] JPY per 1 USD: 1971-01-04 -> 2026-11-20, n=14008, gaps >5 bd 1 (max 12), |1d log chg| > 10%: 0
+usd_per_eur_fred     FRED [DEXUSEU] USD per 1 EUR: 1999-01-04 -> 2026-11-20, n=6993, gaps >5 bd 0 (max 3), |1d log chg| > 10%: 0
+vix_fred             FRED (Cboe) [VIXCLS] index points: 1990-01-02 -> 2026-11-26, n=9326, gaps >5 bd 0 (max 5), |1d log chg| > 10%: 1133
+vix_yf               yfinance [^VIX] index points: 1990-01-02 -> 2026-11-27, n=9298, gaps >5 bd 0 (max 5), |1d log chg| > 10%: 1137
+
+USD per GBP, BBK cross vs FRED DEXUSUK (n=6767, 1971-01-04..1998-12-30): median |level log-diff| 0.0016, p99 0.0130; daily-return corr 0.6432; month-end-return corr 0.9825
+JPY per USD, BBK cross vs FRED DEXJPUS (n=6680, 1971-01-04..1998-12-30): median |level log-diff| 0.0017, p99 0.0119; daily-return corr 0.7295; month-end-return corr 0.9855
+USD per EUR, ECB vs FRED DEXUSEU (n=6902, 1999-01-04..2026-11-20): median |level log-diff| 0.0018, p99 0.0114; daily-return corr 0.6328; month-end-return corr 0.9832
+VIX, FRED VIXCLS vs yfinance ^VIX (n=9294, 1990-01-02..2026-11-26): median |level log-diff| 0.0000, p99 0.0000; daily-return corr 0.9995; month-end-return corr 1.0000
+Splice USD/EUR: 1998-12-30 1.1691 -> 1999-01-04 1.1789 (log chg +0.0084)
+Splice GBP/EUR: 1998-12-30 0.6990 -> 1999-01-04 0.7111 (log chg +0.0171)
+Splice JPY/EUR: 1998-12-30 134.8383 -> 1999-01-04 133.7300 (log chg -0.0083)
+
+Notes (trading-agent-02, 2026-11-29):
+- FRED DEXGEUS (DEM/USD daily) returns an HTML error page on 3 URL forms (retried); replaced by Bundesbank Frankfurt
+  official fixings (BBEX3 D.{USD,GBP,JPY}.DEM.AA.AC.000), which end 1998-12-30. H0 (1991-1998) FX is therefore available.
+- ECB vs FRED USD/EUR daily-return corr: lag 0 0.633, FRED lagged one day 0.374, lead -0.006. Consistent with a fixing-time
+  difference (ECB 14:15 CET vs FRED NY noon), not with a date shift. Month-end corr 0.983. Same pattern for the BBK crosses
+  vs FRED before 1999 (month-end 0.98).
+- Largest BBK gaps (1971-08, 1972-01 JPY 122 days, 1973-03) are Bretton Woods/Smithsonian market closures, before every
+  Phase 2 window.
+- VIX FRED vs yfinance: identical levels (p99 |log diff| 0.0000).
+- Splice jumps at 1998-12-30 -> 1999-01-04 (+0.8% USD, +1.7% GBP, -0.8% JPY) span two trading days plus a holiday; plausible
+  market moves, to be checked by data-quality-auditor (P2-D4).
+- OECD long rates (cash_rates *_longrate_m): DE 1956-05, US 1953-04, JP 1989-01, GB 1960-01 -> 2026-10 (monthly averages, M+2 lag).

@@ -1,0 +1,33 @@
+Aux daily series coverage report (PHASE2_PLAN P2-D1/D2), fetched_at 2026-11-29T15:09:05.411338+00:00
+
+dem_per_usd_bbk      Deutsche Bundesbank [D.USD.DEM.AA.AC.000] DEM per 1 USD: 1948-06-21 -> 1998-12-30, n=13050, gaps >5 bd 2 (max 12), |1d log chg| > 10%: 1
+dem_per_gbp_bbk      Deutsche Bundesbank [D.GBP.DEM.AA.AC.000] DEM per 1 GBP: 1949-12-21 -> 1998-12-30, n=12666, gaps >5 bd 2 (max 12), |1d log chg| > 10%: 1
+dem_per_100jpy_bbk   Deutsche Bundesbank [D.JPY.DEM.AA.AC.000] DEM per 100 JPY: 1969-12-01 -> 1998-12-30, n=7180, gaps >5 bd 3 (max 88), |1d log chg| > 10%: 0
+usd_per_eur_ecb      ECB Data Portal [D.USD.EUR.SP00.A] USD per 1 EUR: 1999-01-04 -> 2026-11-27, n=7146, gaps >5 bd 0 (max 3), |1d log chg| > 10%: 0
+gbp_per_eur_ecb      ECB Data Portal [D.GBP.EUR.SP00.A] GBP per 1 EUR: 1999-01-04 -> 2026-11-27, n=7146, gaps >5 bd 0 (max 3), |1d log chg| > 10%: 0
+jpy_per_eur_ecb      ECB Data Portal [D.JPY.EUR.SP00.A] JPY per 1 EUR: 1999-01-04 -> 2026-11-27, n=7146, gaps >5 bd 0 (max 3), |1d log chg| > 10%: 0
+usd_per_gbp_fred     FRED [DEXUSUK] USD per 1 GBP: 1971-01-04 -> 2026-11-20, n=14014, gaps >5 bd 1 (max 6), |1d log chg| > 10%: 0
+jpy_per_usd_fred     FRED [DEXJPUS] JPY per 1 USD: 1971-01-04 -> 2026-11-20, n=14008, gaps >5 bd 1 (max 12), |1d log chg| > 10%: 0
+usd_per_eur_fred     FRED [DEXUSEU] USD per 1 EUR: 1999-01-04 -> 2026-11-20, n=6993, gaps >5 bd 0 (max 3), |1d log chg| > 10%: 0
+vix_fred             FRED (Cboe) [VIXCLS] index points: 1990-01-02 -> 2026-11-26, n=9326, gaps >5 bd 0 (max 5), |1d log chg| > 10%: 1133
+vix_yf               yfinance [^VIX] index points: 1990-01-02 -> 2026-11-27, n=9298, gaps >5 bd 0 (max 5), |1d log chg| > 10%: 1137
+v2tx_stoxx           STOXX [h_v2tx] index points: 1999-01-04 -> 2026-11-27, n=7105, gaps >5 bd 0 (max 4), |1d log chg| > 10%: 783
+v1x_stoxx            STOXX [h_v1x] index points: 2005-02-01 -> 2026-11-27, n=5544, gaps >5 bd 0 (max 4), |1d log chg| > 10%: 577
+fr_uk_wdiv_m         Kenneth French data library [F-F_International_Countries.zip:UK.Dat]: 1975-01-01 -> 2025-12-01, n=612 months
+fr_uk_xdiv_m         Kenneth French data library [F-F_International_Countries_Wout_Div.zip:UK.Dat]: 1975-01-01 -> 2025-12-01, n=612 months
+fr_japan_wdiv_m      Kenneth French data library [F-F_International_Countries.zip:Japan.Dat]: 1975-01-01 -> 2025-12-01, n=612 months
+fr_japan_xdiv_m      Kenneth French data library [F-F_International_Countries_Wout_Div.zip:Japan.Dat]: 1975-01-01 -> 2025-12-01, n=612 months
+fr_germany_wdiv_m    Kenneth French data library [F-F_International_Countries.zip:Germany.Dat]: 1975-01-01 -> 2025-12-01, n=612 months
+fr_germany_xdiv_m    Kenneth French data library [F-F_International_Countries_Wout_Div.zip:Germany.Dat]: 1975-01-01 -> 2025-12-01, n=612 months
+
+USD per GBP, BBK cross vs FRED DEXUSUK (n=6767, 1971-01-04..1998-12-30): median |level log-diff| 0.0016, p99 0.0130; daily-return corr 0.6432; month-end-return corr 0.9825
+JPY per USD, BBK cross vs FRED DEXJPUS (n=6680, 1971-01-04..1998-12-30): median |level log-diff| 0.0017, p99 0.0119; daily-return corr 0.7295; month-end-return corr 0.9855
+USD per EUR, ECB vs FRED DEXUSEU (n=6902, 1999-01-04..2026-11-20): median |level log-diff| 0.0018, p99 0.0114; daily-return corr 0.6328; month-end-return corr 0.9832
+VIX, FRED VIXCLS vs yfinance ^VIX (n=9294, 1990-01-02..2026-11-26): median |level log-diff| 0.0000, p99 0.0000; daily-return corr 0.9995; month-end-return corr 1.0000
+French uk: implied dividend return % p.a. by decade 1970s 5.89, 1980s 4.96, 1990s 3.84, 2000s 3.34, 2010s 3.94, 2020s 3.64; months with diff < 0: 0
+French japan: implied dividend return % p.a. by decade 1970s 2.24, 1980s 1.14, 1990s 0.84, 2000s 1.18, 2010s 2.16, 2020s 2.40; months with diff < 0: 0
+French germany: implied dividend return % p.a. by decade 1970s 4.18, 1980s 4.08, 1990s 2.76, 2000s 2.50, 2010s 2.79, 2020s 2.91; months with diff < 0: 0
+VSTOXX vs VDAX-NEW (not the same index; level relation only) (n=5544, 2005-02-01..2026-11-27): median |level log-diff| 0.0475, p99 0.2329; daily-return corr 0.9036; month-end-return corr 0.9646
+Splice USD/EUR: 1998-12-30 1.1691 -> 1999-01-04 1.1789 (log chg +0.0084)
+Splice GBP/EUR: 1998-12-30 0.6990 -> 1999-01-04 0.7111 (log chg +0.0171)
+Splice JPY/EUR: 1998-12-30 134.8383 -> 1999-01-04 133.7300 (log chg -0.0083)
