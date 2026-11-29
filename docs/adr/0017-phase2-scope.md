@@ -22,6 +22,9 @@
   - Layer B is three gross-exposure-neutral monthly overlays (VRP, rates, US lead) plus a trend control.
   - N = 6, free data, ETF-first products, ~7–9 agent-days, < 30 CPU-min.
   - "US overnight" is a report-only diagnostic.
+- **A2. A + staged B (P2-A1, R7):** Layer A as in option A. Layer B starts with stage B0, signal-level
+  IC and OOS-R² diagnostics only. An overlay P&L is built only for a signal whose IC CI excludes 0, because
+  at IC 0.10 the P&L gate has ~1/3 power. This saves ~1–2 days when B0 is null.
 - **B. Layer A only.** B is power-limited: it needs a monthly IC ≳ 0.10 (PHASE2_PLAN §5). Skipping it saves
   ~2 days but leaves Paul's B question open.
 - **C. A + B plus DAX-constituent breadth and correlation** (DATA_STRATEGY D7). That adds 3–5 data days plus
@@ -30,8 +33,9 @@
   confirms that the base is worth diversifying.
 
 ## Recommendation
-**A.** It tests exactly Paul's two directions with pre-fixed rules, keeps average exposure ≈ 1× so no tail
-gain can come from holding less (#78), and costs little. Kill criteria are fixed in PHASE2_PLAN §6.
+**A2 (A + staged B)**, amended after reviewer R7; it was originally A. It tests exactly Paul's two directions with pre-fixed rules, keeps average exposure ≈ 1× so no tail
+gain can come from holding less (#78), and costs little. Kill criteria are fixed in PHASE2_PLAN §6, as amended by P2-A1.
+An A pass is worded "survives EUR and costs, not contradicted by H0", and A is likelier to fail than to pass (P2-A1.1/.3).
 
 Points Paul should know in advance:
 1. **ETFs, not KOs, are the natural 1× vehicle.** Wikifolio tradeability of ETFs and foreign-index KOs is

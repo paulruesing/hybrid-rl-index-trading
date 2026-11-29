@@ -274,4 +274,60 @@ multiplier is reported as post-hoc and not adoptable without a new pre-registrat
   experiment-validity-auditor checks first.
 
 ## Amendments
-(none yet)
+
+**Amendment P2-A1 (2026-11-29, trading-reviewer R7 PASS-WITH-FIXES; before any data pull or run).**
+Data looked at since the body: none (the DEM/USD retry in P2-D2 checks availability only). This amendment
+overrides the body where they conflict.
+
+1. **Layer A is not an independent test (R7 fix 1).** H-A was formed after seeing #80, and H1 (1999+) is
+   ~75% of L_A. A pass is worded **"the #80 diversification gain survives EUR conversion and costs, and is
+   not contradicted by H0"**, never "confirmed" or "established edge". The ledger row and any ADR must use
+   that wording.
+2. **H0 depends on daily DEM/USD (R7 fix 2).** P2-D2 retries FRED `DEXGEUS` first (with backoff and a
+   second URL form), then falls back to Bundesbank. **K-data is amended:** without H0, every A pass is
+   **provisional**, and GA3 cannot be met by S alone.
+3. **The A noise hurdle is re-estimated for unhedged FX (R7 fix 3).**
+   - Unhedged USD/GBP/JPY returns lower the basket's correlation with the DAX less than they add tracking
+     variance. The paired SE of ΔSharpe is therefore taken as **≈ 0.10–0.11** (vs ≈ 0.09 in local currency,
+     #80), so the **hurdle is ≈ 0.20**. This is an analytic pre-run estimate. It is not computed from EUR
+     returns, which stay unseen until the run. The gate itself uses the realised bootstrap SE.
+   - #80's local point estimate (+0.19) is below that hurdle. **A is likelier to fail GA1 than to pass it**,
+     which is stated in advance.
+4. **B is staged and its power is stated plainly (R7 fix 4).**
+   - At a monthly IC of 0.10, the power of GB1 is about **1/3**. Stage B0 therefore runs first, using
+     signal-level diagnostics only: the IC and Campbell–Thompson OOS R² of B1, B2 and B3 (and C3 as control)
+     for next-month EUR excess returns, pooled across U4 where the signal is per-index. It uses a block
+     bootstrap CI, L_B, and the same timing rules.
+   - **The B overlay P&L (B1–B3, GB1–GB4) is built and scored only for a signal whose IC CI excludes 0.**
+     If none does, B stops at B0.
+   - This is added to ADR-0017 as option **"A + staged B"** and marked as the recommendation; Paul decides.
+   - **K-B is reworded:** "not pursued: not establishable with free data at monthly cadence". It does not say
+     "no effect", and these families are not re-run without new data or a new pre-registration.
+5. **Units and controls (R7 fix 5).**
+   - **B1:** VIX² is implied variance in close-to-close units. The Parkinson-based HAR forecast is converted
+     to close-to-close units with a **point-in-time** ratio: the expanding √-free variance ratio
+     ΣRV_P / Σr²_cc on S&P daily data ≤ k−1 (the A3 method, but expanding rather than fixed). VRP is VIX²/10⁴
+     minus the converted forecast.
+   - **Report-only control "VIX² alone":** the same mapping on VIX² without the RV term. It is not counted
+     in N and not adoptable. It shows whether B1's content comes from the premium or from the level of
+     implied vol.
+   - **B3:** "beyond momentum" may be claimed **only if the B3 − C3 ΔSharpe CI lies above 0**. GB4's
+     point-estimate rule remains the adoption condition, with the weaker wording "US lead, not shown to
+     differ from own momentum".
+6. **Date conventions (R7 fix 6).**
+   - **B2:** with `rates.available_from` (monthly obs stamped month M, usable from the first business day of
+     M+2) and signals ≤ k−1, the **newest usable month at decision k (first trading day of m) is m−3**. The
+     12-month MA, term spread and relative short rate all end at m−3.
+   - **Tests (P2-H):** one date-convention test per series asserts the newest usable observation at a fixed
+     k. Series: each short rate, each long rate, VIX (close k−1), FX (realised only, never a signal input),
+     the index closes, and the TR series.
+   - **Local-holiday rule:** k is a Xetra trading day. If index i's exchange is closed on k, i's fill moves
+     to **the next local trading day's close**, never to a stale earlier close. Its signal stays ≤ k−1.
+     `rates.available_from` uses weekday business days, not holiday calendars; that is conservative by at
+     most one day.
+7. **A\* when A is provisional (R7 fix 7).** If the Layer-A winner is only provisional (fails GA4, lacks H0,
+     or rests on unvalidated synthetic TR), **A\* = D1** for Layer B.
+
+N is unchanged at 6, because B0 diagnostics and the VIX²-alone control are report-only. If B0 stops B, the
+evaluated set is A_EW and A_ER, plus B0's four signal diagnostics, which are reported with their own
+multiplicity (N = 4 signals).
