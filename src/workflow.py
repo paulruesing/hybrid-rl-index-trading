@@ -1191,6 +1191,58 @@ def update_env_from_scrape(add_missing_isins: bool = False) -> tuple[float, floa
     return wf_cash, wf_value, wf_shares_p_isin, wf_price_p_isin
 
 
+def run_research_signal() -> None:
+    """
+    The LSTM agent's decision as a RESEARCH signal (ADR-0016): predict, step the env, log, send the Telegram message.
+    Isolated from the production 1x recommendation: `predict_and_trade` calls it inside try/except, so any failure
+    here is tagged and the 1x plan still goes out (R11 hotfix).
+    """
+    ### infer new action:
+    action, _ = agent.predict(env.current_observation)  # predict action
+    # hidden=True -- this runs unattended/headless (nohup); hidden=False used to call plt.show()
+    # unconditionally (a separate bug, since fixed) and hang the entire process forever waiting for a
+    # GUI window nobody is there to close (found live 2026-07-31, see plot_current_predictions).
+    env.plot_current_predictions(save_fig_directory=PREDICTION_PLOTS, hidden=True)  # save prediction plot
+
+    # todo: implement try/except, to send prediction plot even if no concrete recommendation could be derived
+    # try: (todo)
+
+    # read out all required observations before stepping (because then new observations are yielded):
+    potential_estimates = env.current_potential_estimates
+    avg_potential = env.current_avg_scaled_predicted_potential
+
+    # implement action:
+    trade_implementor = TradeImplementor()  # log class
+    new_obs, _, done, truncated, info = env.step(action, track_portfolio_exposure=False,
+                                                 start_new_episode_if_finished=False,
+                                                 trade_implementation_callback=trade_implementor)  # step env
+
+    try:  # ADR-0016: the agent's decision is a RESEARCH signal; trade_log.csv holds the production recommendation
+        log_research_signal(info['Action'], avg_potential, trade_implementor.action_log)
+    except Exception as e:
+        chatter(f"Research signal logging failed: {e!r}")
+
+    # except: (todo)
+
+    # status messages -- potentials carry an explicit "%/<horizon>d" unit (2026-08-06). Each predictor's
+    # raw potential is over ITS OWN forecast horizon while the average is rescaled to
+    # env.potential_horizon_days, so printing both as a bare "%" invited reading a 1-day and a 90-day
+    # number as the same quantity. The per-predictor label names each one's own horizon; the average
+    # names the common horizon it is scaled to.
+    predictions_str_list = [
+        f"{potential * 100:+.2f} %/{round(horizon_minutes / 60 / 14)}d"
+        for potential, horizon_minutes in zip(potential_estimates, env.observation_horizons_minutes)]
+    prediction_str = "\n".join(predictions_str_list)  # will be included in next str:
+    explanatory_string = (f"Based on the *predictions*\n\n{prediction_str}\n\n"
+                          f"-> an *average predicted potential of {avg_potential * 100:+.2f} %/"
+                          f"{env.potential_horizon_days}d*, the agent would *{info['Action']}* (research signal, not the recommendation).")
+    # image_path, not attachment_path/subject -- those were MailChatbot-specific kwargs TelegramChatbot's
+    # send_message doesn't accept (2026-07-29, switch to Telegram-only); the subject line is folded into
+    # the message text instead, since Telegram messages don't have a separate subject field.
+    chatter.send_message(message=f"*TradingBot: Forschungssignal* [{RECOMMENDATION_STAGE}]\n\n{explanatory_string}",  # include prediction plot
+                         image_path=filemgmt.most_recent_file(PREDICTION_PLOTS, ".png", "Prediction Visualisation"))
+
+
 @timed_callback_decorator(callback=chatter)
 @retry_decorator(on_error_callback=chatter)
 def predict_and_trade(add_missing_isins: bool = False):
@@ -1252,50 +1304,17 @@ def predict_and_trade(add_missing_isins: bool = False):
     chatter("Now inferring today's predictions.")
     chatter(f"Currently the environment is at {env.current_step_timestamp}.")
 
-    ### infer new action:
-    action, _ = agent.predict(env.current_observation)  # predict action
-    # hidden=True -- this runs unattended/headless (nohup); hidden=False used to call plt.show()
-    # unconditionally (a separate bug, since fixed) and hang the entire process forever waiting for a
-    # GUI window nobody is there to close (found live 2026-07-31, see plot_current_predictions).
-    env.plot_current_predictions(save_fig_directory=PREDICTION_PLOTS, hidden=True)  # save prediction plot
-
-    # todo: implement try/except, to send prediction plot even if no concrete recommendation could be derived
-    # try: (todo)
-
-    # read out all required observations before stepping (because then new observations are yielded):
-    potential_estimates = env.current_potential_estimates
-    avg_potential = env.current_avg_scaled_predicted_potential
-
-    # implement action:
-    trade_implementor = TradeImplementor()  # log class
-    new_obs, _, done, truncated, info = env.step(action, track_portfolio_exposure=False,
-                                                 start_new_episode_if_finished=False,
-                                                 trade_implementation_callback=trade_implementor)  # step env
-
-    try:  # ADR-0016: the agent's decision is a RESEARCH signal; trade_log.csv holds the production recommendation
-        log_research_signal(info['Action'], avg_potential, trade_implementor.action_log)
+    ### research signal (agent); a failure here must never keep the 1x recommendation from going out
+    try:
+        run_research_signal()
     except Exception as e:
-        chatter(f"Research signal logging failed: {e!r}")
-
-    # except: (todo)
-
-    # status messages -- potentials carry an explicit "%/<horizon>d" unit (2026-08-06). Each predictor's
-    # raw potential is over ITS OWN forecast horizon while the average is rescaled to
-    # env.potential_horizon_days, so printing both as a bare "%" invited reading a 1-day and a 90-day
-    # number as the same quantity. The per-predictor label names each one's own horizon; the average
-    # names the common horizon it is scaled to.
-    predictions_str_list = [
-        f"{potential * 100:+.2f} %/{round(horizon_minutes / 60 / 14)}d"
-        for potential, horizon_minutes in zip(potential_estimates, env.observation_horizons_minutes)]
-    prediction_str = "\n".join(predictions_str_list)  # will be included in next str:
-    explanatory_string = (f"Based on the *predictions*\n\n{prediction_str}\n\n"
-                          f"-> an *average predicted potential of {avg_potential * 100:+.2f} %/"
-                          f"{env.potential_horizon_days}d*, the agent would *{info['Action']}* (research signal, not the recommendation).")
-    # image_path, not attachment_path/subject -- those were MailChatbot-specific kwargs TelegramChatbot's
-    # send_message doesn't accept (2026-07-29, switch to Telegram-only); the subject line is folded into
-    # the message text instead, since Telegram messages don't have a separate subject field.
-    chatter.send_message(message=f"*TradingBot: Forschungssignal* [{RECOMMENDATION_STAGE}]\n\n{explanatory_string}",  # include prediction plot
-                         image_path=filemgmt.most_recent_file(PREDICTION_PLOTS, ".png", "Prediction Visualisation"))
+        import traceback
+        print(traceback.format_exc(), file=sys.stderr, flush=True)
+        chatter(f"[RESEARCH SIGNAL FAILED] {e!r} -- the 1x recommendation below is unaffected.")
+        try:  # a failure before env.step leaves the env one bar behind; the sizing reads prices at the latest bar
+            env.current_step = env.total_steps - 1
+        except Exception:
+            pass
 
     if half_execution:
         chatter("Since information about cash and holdings is outdated, I cannot derive the respective trades.")

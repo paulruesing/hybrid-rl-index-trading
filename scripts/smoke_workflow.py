@@ -246,6 +246,24 @@ def step_c(wf, rec, root: Path) -> None:
     sells = [l for l in out.splitlines() if "Trimmed" in l or "sell" in l.lower()]
     print("   trim/sell lines:", sells if sells else "none")
 
+    # R11 hotfix: an agent that raises must not stop the 1x recommendation
+    orig_predict = wf.agent.predict
+    wf.agent.predict = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("agent exploded (smoke)"))
+    start2 = len(rec.sent)
+    err2 = None
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            wf.predict_and_trade()
+    except BaseException:
+        err2 = traceback.format_exc()
+    finally:
+        wf.agent.predict = orig_predict
+    msgs2 = rec.texts(start2)
+    check("c7 raising agent: predict_and_trade returns, failure tagged, 1x recommendation still sent",
+          err2 is None and any("[RESEARCH SIGNAL FAILED]" in m for m in msgs2)
+          and any("Recommendation: 1x long" in m and "[DEVELOPMENT]" in m for m in msgs2),
+          (err2 or "")[-300:].replace("\n", " ") or f"{len(msgs2)} messages")
+
 
 def step_d(wf, rec, root: Path) -> None:
     """ W1: snapshot_wikifolio() with the scraper stubbed, then the Performance page (Streamlit AppTest, headless). """
