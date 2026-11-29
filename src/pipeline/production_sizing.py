@@ -9,7 +9,9 @@ the wikifolio cash and holdings, it returns the trades that bring the wikifolio 
 Exposure of a certificate position is ``shares * price * leverage / balance``; the target is 1.0, so the invested
 fraction is 1 / leverage of the balance (a 1.05x product -> 95% invested, rest cash). The 1x bucket is the span
 (1.0, 2.0), the same bucket the agent's "Buy long 1.0x - 2.0x" action uses; the lowest-leverage long product wins,
-except that an already-held long product in that span is kept to avoid daily churn.
+except that an already-held long product is KEPT while its leverage stays below the exit bound (3.0): a DAX
+drawdown can push a 1.8x product past 2.0 without making it a reason to sell. New products are picked in (1, 2) only.
+The balance is the scraped wikifolio total value and held products are priced at their scraped prices.
 """
 from typing import Mapping, Optional
 
@@ -17,8 +19,9 @@ import numpy as np
 import pandas as pd
 
 PRODUCTION_STRATEGY = "1x long (ADR-0016 B)"
-ONE_X_SPAN = (1.0, 2.0)
-REBALANCE_TOLERANCE = 0.25      # trade only if exposure is outside 1 +/- this, or nothing is held (ADR-0014 uses the same)
+ONE_X_SPAN = (1.0, 2.0)         # where NEW products are picked
+EXIT_LEVERAGE = 3.0             # a held long is kept while its leverage is below this
+REBALANCE_TOLERANCE = 0.10      # trade only if exposure is outside 1 +/- this, or nothing is held
 
 
 def _leverage_at(product_set, isin: str, ts) -> float:
@@ -26,63 +29,77 @@ def _leverage_at(product_set, isin: str, ts) -> float:
     return float(lev) if np.isfinite(lev) else np.nan
 
 
-def one_x_long_plan(product_set, ts, cash: float, holdings: Mapping[str, float],
-                    span=ONE_X_SPAN, tolerance: float = REBALANCE_TOLERANCE) -> dict:
+def one_x_long_plan(product_set, ts, cash: float, holdings: Mapping[str, float], total_value: Optional[float] = None,
+                    held_prices: Optional[Mapping[str, float]] = None, span=ONE_X_SPAN,
+                    exit_leverage: float = EXIT_LEVERAGE, tolerance: float = REBALANCE_TOLERANCE) -> dict:
     """
     Plan the trades that make the wikifolio a 1x long DAX position.
 
     Parameters
     ----------
     product_set : KOCertificateSet (needs by_isin, price_frame, get_product_from_leverage_span)
-    ts : timestamp the prices/leverages are read at
+    ts : timestamp the model prices/leverages are read at
     cash : wikifolio cash in EUR
     holdings : ISIN -> shares currently held on the wikifolio (zero entries ignored)
+    total_value : scraped wikifolio total value (the balance); falls back to cash + valued holdings if missing
+    held_prices : scraped wikifolio prices per held ISIN; the product set's price at ``ts`` is the fallback
 
     Returns
     -------
     dict with keys ``status`` ('buy' | 'rebalance' | 'hold' | 'no_product' | 'no_price'), ``target_isin``,
-    ``leverage``, ``target_shares``, ``exposure`` (current, 1.0 = target), ``trades`` (list of
+    ``leverage``, ``target_shares``, ``exposure`` (current, 1.0 = target), ``balance``, ``trades`` (list of
     ``{'action', 'isin', 'amount'}``, sells first) and ``note`` (human-readable one-liner).
     """
-    held = {i: float(s) for i, s in holdings.items() if s}
+    held = {i: float(sh) for i, sh in holdings.items() if sh}
+    held_prices = held_prices or {}
 
-    def _price(isin):
+    def _model_price(isin):
         try:
             p = float(product_set.price_frame.loc[ts, isin])
         except KeyError:
             return np.nan
         return p if np.isfinite(p) and p > 0 else np.nan
 
-    # target product: keep a held 1x long if one still exists, else the lowest-leverage long in the span
-    target, lev = None, np.nan
-    for isin in held:
-        if isin in product_set.by_isin and product_set.by_isin[isin].direction == 'long':
-            lv = _leverage_at(product_set, isin, ts)
-            if np.isfinite(lv) and span[0] <= lv <= span[1] and np.isfinite(_price(isin)) and (target is None or lv < lev):
-                target, lev = isin, lv
+    def _held_price(isin):
+        p = held_prices.get(isin)
+        if p is not None and np.isfinite(p) and p > 0: return float(p)
+        return _model_price(isin)
+
+    # target: keep a held long below the exit bound (lowest leverage first), else the lowest-leverage priced long in span
+    target, lev, price = None, np.nan, np.nan
+    keep = sorted((_leverage_at(product_set, i, ts), i) for i in held
+                  if i in product_set.by_isin and product_set.by_isin[i].direction == 'long')
+    for lv, isin in keep:
+        if np.isfinite(lv) and span[0] <= lv < exit_leverage and np.isfinite(_held_price(isin)):
+            target, lev, price = isin, lv, _held_price(isin)
+            break
     if target is None:
         try:
-            cand = product_set.get_product_from_leverage_span(date=ts, direction='long', leverage_span=span)
+            candidates = product_set.get_product_from_leverage_span(date=ts, direction='long', leverage_span=span,
+                                                                    return_all=True)
         except KeyError:
-            cand = None
-        if cand is not None:
-            target, lev = cand, _leverage_at(product_set, cand, ts)
-    if target is None or not np.isfinite(lev) or lev <= 0:
-        return dict(status='no_product', target_isin=None, leverage=np.nan, target_shares=0.0, exposure=np.nan, trades=[],
-                    note=f"No tradeable long product with leverage in {span} -- no 1x recommendation today.")
-    price = _price(target)
-    if not np.isfinite(price):
-        return dict(status='no_price', target_isin=target, leverage=lev, target_shares=0.0, exposure=np.nan, trades=[],
-                    note=f"No price for {target} at {ts} -- no 1x recommendation today.")
+            candidates = []
+        if isinstance(candidates, str): candidates = [candidates]
+        saw_candidate = bool(candidates)
+        for cand in candidates:                      # no price for the first choice -> try the next one
+            lv, pr = _leverage_at(product_set, cand, ts), _model_price(cand)
+            if np.isfinite(lv) and lv > 0 and np.isfinite(pr):
+                target, lev, price = cand, lv, pr
+                break
+        if target is None:
+            status = 'no_price' if saw_candidate else 'no_product'
+            return dict(status=status, target_isin=None, leverage=np.nan, target_shares=0.0, exposure=np.nan, balance=np.nan,
+                        trades=[], note=("No long product with leverage in %s has a price" if saw_candidate else
+                                         "No tradeable long product with leverage in %s") % (span,) + " -- no 1x recommendation today.")
 
-    # balance: cash + holdings we can value (unknown/unpriced positions are sold, not valued)
-    known_value = sum(s * _price(i) for i, s in held.items() if np.isfinite(_price(i)))
-    balance = float(cash) + known_value
+    known_value = sum(sh * _held_price(i) for i, sh in held.items() if np.isfinite(_held_price(i)))
+    balance = float(total_value) if total_value is not None and np.isfinite(total_value) and total_value > 0 \
+        else float(cash) + known_value
     target_shares = float(np.floor(max(balance, 0.0) / lev / price))
     have = held.get(target, 0.0)
     exposure = have * price * lev / balance if balance > 0 else np.nan
 
-    trades = [dict(action='sell', isin=i, amount=s) for i, s in held.items() if i != target]
+    trades = [dict(action='sell', isin=i, amount=sh) for i, sh in held.items() if i != target]
     if have == 0:
         status = 'buy'
     elif np.isfinite(exposure) and abs(exposure - 1.0) > tolerance:
@@ -99,4 +116,4 @@ def one_x_long_plan(product_set, ts, cash: float, holdings: Mapping[str, float],
     note = (f"1x long via {target} (leverage {lev:.2f}x, target {target_shares:.0f} shares): "
             + ("already there, hold." if not trades else f"{len(trades)} trade(s)."))
     return dict(status=status, target_isin=target, leverage=lev, target_shares=target_shares,
-                exposure=exposure, trades=trades, note=note)
+                exposure=exposure, balance=balance, trades=trades, note=note)

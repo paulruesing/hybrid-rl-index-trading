@@ -794,6 +794,17 @@ def log_research_signal(action_label: str, avg_potential: float, simulated_trade
     pd.DataFrame([row]).to_csv(log_path, mode='a', header=not log_path.exists(), index=False)
 
 
+def log_production_plan(plan: dict) -> None:
+    """ Append today's 1x-long plan (hold included) to production_plan_log.csv, with a strategy column. """
+    log_path = PREDICTION_TRACKING / "production_plan_log.csv"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    row = {'plan_timestamp': datetime.now().strftime('%Y-%m-%d %H_%M_%S'), 'strategy': PRODUCTION_STRATEGY,
+           'status': plan['status'], 'target_isin': plan['target_isin'], 'leverage': plan['leverage'],
+           'exposure': plan['exposure'], 'balance': plan.get('balance'), 'target_shares': plan['target_shares'],
+           'trades_json': json.dumps(plan['trades']), 'note': plan['note']}
+    pd.DataFrame([row]).to_csv(log_path, mode='a', header=not log_path.exists(), index=False)
+
+
 def describe_drift_status(n_last_checks: int = 10) -> str:
     """ Formatted tail of `data/prediction_tracking/drift_checks.csv` -- read-only, mirrors describe_scrape_status. """
     log_file_path = PREDICTION_TRACKING / "drift_checks.csv"
@@ -1223,7 +1234,7 @@ def predict_and_trade(add_missing_isins: bool = False):
     # scrape data from wikifolio
     half_execution = False
     try:
-        wf_cash, wf_value, wf_shares_p_isin, _ = update_env_from_scrape(add_missing_isins=add_missing_isins)
+        wf_cash, wf_value, wf_shares_p_isin, wf_price_p_isin = update_env_from_scrape(add_missing_isins=add_missing_isins)
         for isin, shares in wf_shares_p_isin.items():  # every run, not only on the first sighting
             if shares and isin not in env.product_set.by_isin:
                 chatter(f"[UNMANAGED HOLDING] {isin}: not in product set, excluded from exposure cap. Manage manually.")
@@ -1293,7 +1304,8 @@ def predict_and_trade(add_missing_isins: bool = False):
     ### production recommendation (ADR-0016 B): 1x long, independent of the agent's decision
     chatter(f"Currently we have {wf_cash:.2f} EUR cash in the wikifolio ({wf_cash / wf_value * 100:.2f}%).")
     try:
-        plan = one_x_long_plan(env.product_set, env.current_step_timestamp, wf_cash, wf_shares_p_isin)
+        plan = one_x_long_plan(env.product_set, env.current_step_timestamp, wf_cash, wf_shares_p_isin,
+                               total_value=wf_value, held_prices=wf_price_p_isin)
     except Exception as e:  # never crash the evening run over the sizing step
         chatter(f"[{RECOMMENDATION_STAGE}] Could not derive the 1x long recommendation: {e!r}")
         plan = None
@@ -1311,6 +1323,10 @@ def predict_and_trade(add_missing_isins: bool = False):
             log_trade_recommendations(prod.action_log)
         except Exception as e:
             chatter(f"Trade recommendation logging failed: {e!r}")
+        try:  # every run, hold included: the dashboard shows TODAY's plan, never a stale trade
+            log_production_plan(plan)
+        except Exception as e:
+            chatter(f"Production plan logging failed: {e!r}")
         chatter(f"[{RECOMMENDATION_STAGE}] Recommendation: {PRODUCTION_STRATEGY}. {plan['note']}")
         if trade_str_list:
             chatter(f"[{RECOMMENDATION_STAGE}] The resulting recommended trades are:")

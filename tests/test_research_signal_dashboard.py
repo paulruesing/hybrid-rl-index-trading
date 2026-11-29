@@ -21,6 +21,19 @@ def test_heute_page_mentions_forschungssignal():
     assert "Forschungssignal" in src and "ADR-0016" in src
 
 
+def test_load_production_plan_and_heute_uses_it_not_trade_log():
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "production_plan_log.csv"
+        f.write_text("plan_timestamp,strategy,status,target_isin,leverage,exposure,balance,target_shares,trades_json,note\n"
+                     "2026-11-27 16_59_20,1x long (ADR-0016 B),hold,DE000X,1.2,1.0,10000,800,[],already there\n")
+        da.PRODUCTION_PLAN_CSV = f
+        r = da.load_production_plan.__wrapped__() if hasattr(da.load_production_plan, "__wrapped__") else da.load_production_plan()
+        assert r.ok and r.data.iloc[-1]["status"] == "hold" and r.data.iloc[-1]["strategy"].startswith("1x long")
+    src = (Path(__file__).resolve().parents[1] / "src" / "dashboard" / "pages" / "heute.py").read_text()
+    section = src[src.index("2. recommendation"):src.index("2b. research signal")]
+    assert "load_production_plan" in section and "load_trade_log" not in section
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"): f(); print("ok", n)

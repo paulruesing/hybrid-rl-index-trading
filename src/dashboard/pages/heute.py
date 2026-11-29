@@ -3,6 +3,7 @@
 predictors say, and where is the DAX. Loads only small files (tracking CSVs, one ~2 MB hourly archive,
 filename listings); never the 300 MB of interpolated price history.
 """
+import json
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -29,62 +30,38 @@ except Exception as e:  # never let the landing page die
 prices = da.load_hourly_prices()
 daily = da.daily_close(prices.data) if prices.ok else pd.Series(dtype=float)
 
-# ------------------------------------------------------------------ 2. recommendation
+# ------------------------------------------------------------------ 2. recommendation (ADR-0016: today's 1x-long plan)
 st.subheader("Empfehlung")
 try:
-    trades = da.load_trade_log()
-    if not trades.ok:
-        th.unavailable(trades.message)
+    plans = da.load_production_plan()
+    if not plans.ok:
+        th.unavailable("Noch keine 1×-long-Empfehlung protokolliert (ab dem ersten Lauf nach dem Deploy). "
+                       f"{plans.message}")
     else:
-        tl = trades.data
-        last = tl.iloc[-1]
-        ts = last["timestamp"]
+        pl = plans.data.iloc[-1]
+        ts = pl["timestamp"]
         is_today = pd.notna(ts) and ts.normalize() == now.normalize()
-
-        universe = da.load_certificate_universe()
-        direction, lev = None, np.nan
-        if universe.ok:
-            match = universe.data[universe.data["isin"] == last["isin"]]
-            if len(match):
-                row = match.iloc[0]
-                direction = row["direction"]
-                base, base_date, slope = da._latest_base_price(row)
-                if len(daily) and pd.notna(ts):
-                    s_at = daily[daily.index <= ts.normalize()]
-                    s_at = s_at.iloc[-1] if len(s_at) else daily.iloc[0]
-                    if base_date is not None and pd.notna(base):
-                        base = base + slope * max(0, (ts - base_date).days)
-                    lev = da.approx_leverage(direction, s_at, base)
-
-        action_de = {"buy": "Kaufen", "sell": "Verkaufen"}.get(str(last["action"]).lower(), str(last["action"]))
-        if direction == "long":
-            dir_html = f"<span class='hr-big' style='color:{th.BLUE}'>▲ LONG</span>"
-        elif direction == "short":
-            dir_html = f"<span class='hr-big' style='color:{th.RED}'>▼ SHORT</span>"
-        else:
-            dir_html = "<span class='hr-big'>Richtung ?</span>"
-        lev_html = (f"<span class='hr-big' style='font-weight:700'>{fmt_num(lev, 1)}×</span>"
-                    f"<span class='hr-muted'> Hebel ca.</span>" if pd.notna(lev) else
-                    "<span class='hr-muted'>Hebel unbekannt</span>")
-        done = bool(last["completed"])
-        exec_color = th.STATUS["green"]["color"] if done else th.STATUS["amber"]["color"]
-        exec_chip = (f"<span class='hr-chip' style='color:{exec_color}'>"
-                     f"{'✓ ausgeführt' if done else '! nicht ausgeführt'}</span>")
-        n_done = int(tl["completed"].sum())
+        status_de = {"hold": "Halten", "buy": "Kaufen", "rebalance": "Umschichten",
+                     "no_product": "Keine Empfehlung", "no_price": "Keine Empfehlung"}.get(str(pl["status"]), str(pl["status"]))
+        trades_list = json.loads(pl["trades_json"]) if isinstance(pl["trades_json"], str) else []
+        action_de = {"buy": "Kaufen", "sell": "Verkaufen"}
+        trade_html = "".join(
+            f"<div class='hr-small'><b>{th.esc(action_de.get(t['action'], t['action']))}</b> · ISIN <code>{th.esc(t['isin'])}</code>"
+            f" · Menge {fmt_num(t['amount'])}</div>" for t in trades_list) or "<div class='hr-small'>Keine Trades nötig.</div>"
+        exp = pl["exposure"]
         stale_note = ""
         if not is_today:
             stale_note = (f"<div class='hr-small' style='margin-top:10px'>{th.status_dot('amber', 16)} "
-                          f"Keine Empfehlung heute. Diese stammt vom {fmt_date(ts, True, True)} "
-                          f"({fmt_age(ts, now)}).</div>")
+                          f"Heute kein Plan. Dieser stammt vom {fmt_date(ts, True, True)} ({fmt_age(ts, now)}).</div>")
         th.card(
-            f"<div class='hr-reco'>{dir_html}{lev_html}</div>"
-            f"<div style='margin-top:8px' class='hr-small'><b>{th.esc(action_de)}</b> · ISIN "
-            f"<code>{th.esc(last['isin'])}</code> · Menge {fmt_num(last['amount'])} &nbsp;{exec_chip}</div>"
-            f"{stale_note}"
-            f"<div class='hr-muted' style='margin-top:8px'>{len(tl)} Empfehlungen seit {fmt_date(tl['timestamp'].min())}, "
-            f"davon {n_done} ausgeführt. Hebel aus Basispreis (Scrape) und DAX-Schluss genähert.</div>",
-            eyebrow=("Heutige Empfehlung" if is_today else "Letzte Empfehlung") + " · DEVELOPMENT",  # matches workflow.RECOMMENDATION_STAGE
-            accent=th.BLUE if direction == "long" else th.RED if direction == "short" else None,
+            f"<div class='hr-reco'><span class='hr-big' style='color:{th.BLUE}'>▲ LONG</span>"
+            f"<span class='hr-big' style='font-weight:700'>1×</span><span class='hr-muted'> · {th.esc(status_de)}</span></div>"
+            f"<div class='hr-small' style='margin-top:8px'>Ziel-ISIN <code>{th.esc(str(pl['target_isin']))}</code> · "
+            f"Hebel {fmt_num(pl['leverage'], 2)}× · aktuelle Exponierung {fmt_num(exp, 2)}×</div>"
+            f"<div style='margin-top:8px'>{trade_html}</div>{stale_note}"
+            f"<div class='hr-muted' style='margin-top:8px'>{th.esc(str(pl['strategy']))}. {th.esc(str(pl['note']))}</div>",
+            eyebrow=("Heutiger Plan" if is_today else "Letzter Plan") + " · DEVELOPMENT",  # matches workflow.RECOMMENDATION_STAGE
+            accent=th.BLUE,
         )
 except Exception as e:
     th.unavailable(f"Empfehlung konnte nicht geladen werden: {e}")
