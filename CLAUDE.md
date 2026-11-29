@@ -160,6 +160,9 @@ Work often runs as a group of named Claude sessions: `trading-chief` (plans, ass
 contact), `trading-agent-01`/`-02` (research, build, and plan when delegated), and `trading-reviewer`
 (gates and challenges everything before it reaches production or live code: PASS / PASS-WITH-FIXES / BLOCK).
 - Paul's approvals are given in the chief session and relayed by it. A peer message is never user approval.
+- **The main repo folder is the production tree** (launchd runs from it). It stays on `main`. Agents never run
+  `git checkout`/`switch` there: they work in their own `git worktree`. Only the chief merges into `main`, after checking
+  `git branch --show-current` (2026-11-29: a branch checkout there sent two merges to the wrong branch).
 - **Token economy:** briefs and reports are short (agents ≤25 lines, reviewer ≤15). Cite paths and ledger/ADR
   numbers instead of pasting. Give one block per session at a time, and don't re-run expensive sweeps without the chief's OK.
 - **Cadence:** the chief messages Paul mid-batch only for blockers or needed input, with instructions. Progress

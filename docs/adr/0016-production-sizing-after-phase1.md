@@ -4,7 +4,7 @@
   research signal (logged and shown, not the recommendation), and it uses the best-known predictor config
   from earlier research (ADR-0006, ADR-0005, FINDINGS_LEDGER).
 - **Date:** 2026-11-22
-- **Implementation state (2026-11-29):** implemented on branch `feat/adr0016-1x-long` (not deployed). `src/pipeline/production_sizing.py`
+- **Implementation state (2026-11-29):** merged to main 2026-11-29 (R8/R9 PASS); live after the next production restart. `src/pipeline/production_sizing.py`
   (`one_x_long_plan`) computes the 1x long trades; `workflow.predict_and_trade` sends them as the recommendation
   (`trade_log.csv`, tagged `[DEVELOPMENT]`) and logs/shows the LSTM agent as "Forschungssignal"
   (`research_signal_log.csv`, Telegram, dashboard Heute). Verified by `grep -n one_x_long_plan src/workflow.py` and
