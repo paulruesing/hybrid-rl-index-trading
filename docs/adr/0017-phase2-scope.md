@@ -1,0 +1,53 @@
+# ADR-0017: Phase 2 scope (multi-index 1× base plus new-information overlays)
+
+- **Status:** Proposed (trading-agent-02, 2026-11-29) for Paul via trading-chief. It implements Paul's
+  2026-11-29 direction call "A + B".
+- **Date:** 2026-11-29
+- **Implementation state:** not implemented. `PHASE2_PLAN.md` exists (pre-registration, branch `plan/phase2`).
+  `ls src/pipeline/phase2_basket.py` → absent. FX, long-rate and VIX series are not in Postgres
+  (`cash_rates` holds only short rates, and there is no FX/VIX table). Checked 2026-11-29.
+
+## Context
+- Phase 1 closed trend, vol-targeting and leverage as edges (#78, #79). Production becomes 1× DAX long
+  (ADR-0016).
+- #80's diagnostic is the only positive lead: an equal-risk multi-index basket beats the DAX on Sharpe,
+  +0.19 [+0.01, +0.37]. That was in local currency, without FX or costs, on a window that has now been seen.
+- Paul chose to pursue (A) a broader long base and (B) overlays from new information (VIX/VDAX, rates, US
+  overnight).
+
+## Options
+- **A. Approve PHASE2_PLAN as written:**
+  - Layer A is 1/N or equal-risk over U4 = DAX/S&P 500/FTSE 100/Nikkei 225, in EUR, net of costs,
+    1991–2026, with an unseen 1991–98 holdout.
+  - Layer B is three gross-exposure-neutral monthly overlays (VRP, rates, US lead) plus a trend control.
+  - N = 6, free data, ETF-first products, ~7–9 agent-days, < 30 CPU-min.
+  - "US overnight" is a report-only diagnostic.
+- **B. Layer A only.** B is power-limited: it needs a monthly IC ≳ 0.10 (PHASE2_PLAN §5). Skipping it saves
+  ~2 days but leaves Paul's B question open.
+- **C. A + B plus DAX-constituent breadth and correlation** (DATA_STRATEGY D7). That adds 3–5 data days plus
+  survivorship risk, for a signal that is unverified on the DAX.
+- **D. Go straight to a pooled multi-market position policy** (Phase 3a). It is not justified before Layer A
+  confirms that the base is worth diversifying.
+
+## Recommendation
+**A.** It tests exactly Paul's two directions with pre-fixed rules, keeps average exposure ≈ 1× so no tail
+gain can come from holding less (#78), and costs little. Kill criteria are fixed in PHASE2_PLAN §6.
+
+Points Paul should know in advance:
+1. **ETFs, not KOs, are the natural 1× vehicle.** Wikifolio tradeability of ETFs and foreign-index KOs is
+   unverified (step P2-D5).
+2. **A pass does not change production.** Trading other indices needs a separate ADR plus product and
+   scraper infrastructure (DATA_STRATEGY §6.4 3b). ADR-0002 (DAX target for predictors) is unaffected.
+3. **One contingent ~20 USD data purchase** (EODHD, one month) may be flagged if total-return or FX data
+   cannot be sourced free (K-data).
+4. **Accept in advance** that "no overlay passes", and "the basket only matches the DAX in EUR terms", are
+   legitimate end results that close those questions.
+
+## Consequences
+- DATA_STRATEGY §6.3's 8-feature direction classifier is superseded in scope. D7, the overnight-gap
+  feature and TSFM are deferred.
+- New research-only code (`phase2_basket.py`) and data series (FX, long rates, VIX). There is no live or
+  production change.
+
+## Evidence
+#77–#80; ADR-0013, ADR-0016; PHASE1_PLAN A1.10, A5, A7; DATA_STRATEGY_PROPOSAL §4, §6.3, §6.4, §8.
