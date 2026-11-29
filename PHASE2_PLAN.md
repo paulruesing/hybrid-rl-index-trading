@@ -305,7 +305,7 @@ overrides the body where they conflict.
      "no effect", and these families are not re-run without new data or a new pre-registration.
 5. **Units and controls (R7 fix 5).**
    - **B1:** VIX² is implied variance in close-to-close units. The Parkinson-based HAR forecast is converted
-     to close-to-close units with a **point-in-time** ratio: the expanding √-free variance ratio
+     to close-to-close units with a **point-in-time** ratio: the expanding variance ratio
      ΣRV_P / Σr²_cc on S&P daily data ≤ k−1 (the A3 method, but expanding rather than fixed). VRP is VIX²/10⁴
      minus the converted forecast.
    - **Report-only control "VIX² alone":** the same mapping on VIX² without the RV term. It is not counted

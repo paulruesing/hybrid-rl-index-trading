@@ -59,6 +59,14 @@ LOCAL_SOURCES = {
                            url="https://fred.stlouisfed.org/graph/fredgraph.csv?id=IRSTCI01GBM156N"),
 }
 SOURCES.update(LOCAL_SOURCES)
+# Long-term (10-year government bond) yields for PHASE2_PLAN B2 (term spread), OECD MEI via FRED, monthly averages.
+# Same publication-lag rule as the call-money series (usable from month M+2). Not part of SPLICE.
+LONG_SOURCES = {
+    f"{c}_longrate_m": dict(freq="M", source="OECD MEI via FRED", source_key=f"IRLTLT01{c.upper()}M156N",
+                            url=f"https://fred.stlouisfed.org/graph/fredgraph.csv?id=IRLTLT01{c.upper()}M156N")
+    for c in ("de", "us", "jp", "gb")
+}
+SOURCES.update(LONG_SOURCES)
 SPLICE = [("de_callmoney_m", None, "1998-12-31"),
           ("eonia_d", "1999-01-04", "2019-09-30"),
           ("estr_d", "2019-10-01", None)]
@@ -82,7 +90,7 @@ def parse_source(series_id: str, raw_csv: str) -> pd.Series:
         Sorted, de-duplicated, NaNs dropped. Monthly observations are stamped on the 1st of the month.
     """
     df = pd.read_csv(io.StringIO(raw_csv))
-    if series_id == "de_callmoney_m" or series_id in LOCAL_SOURCES:
+    if SOURCES[series_id]["source"] == "OECD MEI via FRED":  # FRED csv: DATE,VALUE
         s = pd.Series(pd.to_numeric(df.iloc[:, 1], errors="coerce").values,
                       index=pd.to_datetime(df.iloc[:, 0]))
     else:
