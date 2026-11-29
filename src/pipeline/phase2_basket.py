@@ -285,14 +285,29 @@ def simulate(target: pd.DataFrame, r: pd.DataFrame, cash: pd.Series, ter: dict, 
                      pd.DataFrame(wst, index=months, columns=cols))
 
 
-def vol_matched_target(arm_returns: pd.Series, dax_returns: pd.Series, cols, window: int = 36) -> pd.DataFrame:
-    """ D1_vm: DAX weight k_m = min(1, σ_arm/σ_DAX) over windows m−37 .. m−2, rest EUR cash (ex-ante). """
-    sa = arm_returns.shift(2).rolling(window, min_periods=window).std(ddof=1)
-    sd = dax_returns.shift(2).rolling(window, min_periods=window).std(ddof=1)
-    kk = (sa / sd).clip(upper=1.0)
-    w = pd.DataFrame(0.0, index=arm_returns.index, columns=cols)
-    w["DAX"] = kk
-    return w
+def vol_matched_target(target: pd.DataFrame, r_eur: pd.DataFrame, window: int = 36, skip: int = 1) -> pd.DataFrame:
+    """
+    D1_vm for a candidate: DAX weight k_m = min(1, σ_arm,m / σ_DAX,m), rest EUR cash. The weights are ex-ante:
+    σ_arm,m = √(w_mᵀ Σ_m w_m), with w_m the candidate's target weights at m and Σ_m the covariance of index EUR
+    returns over windows m−37 .. m−2, the same windows as `trailing_vol`. This makes it defined from the
+    candidate's first month and uses no realised arm P&L.
+    """
+    rs = r_eur.shift(1 + skip)
+    out = pd.DataFrame(0.0, index=target.index, columns=target.columns)
+    kk = pd.Series(np.nan, index=target.index)
+    for j, m in enumerate(target.index):
+        pos = r_eur.index.get_loc(m)
+        win = rs.iloc[max(0, pos - window + 1): pos + 1]
+        w = target.loc[m].values.astype(float)
+        if len(win) < window or win.isna().any().any() or np.isnan(w).any():
+            continue
+        cov = np.cov(win.values.T, ddof=1)
+        sd_arm = float(np.sqrt(w @ cov @ w))
+        sd_dax = float(np.sqrt(cov[list(target.columns).index("DAX")][list(target.columns).index("DAX")]))
+        kk[m] = min(1.0, sd_arm / sd_dax)
+    out["DAX"] = kk
+    out.loc[kk.isna(), :] = np.nan
+    return out
 
 
 # ---------------------------------------------------------------- statistics

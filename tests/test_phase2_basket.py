@@ -249,6 +249,21 @@ def test_rate_query_holiday_first_still_m_minus_3():
     assert rates.single_series_asof(pd.DatetimeIndex(["2021-01-01"]), s, "M").iloc[0] == s.loc["2020-11-01"]
 
 
+def test_vol_matched_target_ex_ante():
+    idx = pd.period_range("2000-01", periods=60, freq="M")
+    rng = np.random.default_rng(5)
+    r = pd.DataFrame(rng.normal(0, 0.04, (60, 4)), index=idx, columns=list(pb.U4))
+    r["DAX"] *= 2.0                                  # DAX twice as volatile -> k < 1
+    tw = pb.target_weights("A_EW", r)
+    vm = pb.vol_matched_target(tw, r)
+    m = idx[50]
+    assert 0 < vm.loc[m, "DAX"] < 1 and vm.loc[m].drop("DAX").eq(0).all()
+    assert vm.loc[idx[36]].isna().all() and vm.loc[idx[37]].notna().all()
+    r2 = r.copy()
+    r2.loc[idx[49]:idx[50], "FTSE"] = 0.9            # windows m-1 and m must not matter
+    assert np.isclose(pb.vol_matched_target(pb.target_weights("A_EW", r2), r2).loc[m, "DAX"], vm.loc[m, "DAX"])
+
+
 if __name__ == "__main__":
     fns = [v for k, v in dict(globals()).items() if k.startswith("test_")]
     for f in fns:
