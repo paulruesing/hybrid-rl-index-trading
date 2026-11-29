@@ -249,6 +249,7 @@ def _build_env_predictors() -> list:
         return predictors
     except Exception as e:
         print(f"Seed ensemble unavailable ({e!r}); using the base checkpoints.", file=sys.stderr, flush=True)
+        SEED_ENSEMBLE_HEALTH.clear(); SEED_ENSEMBLE_MEMBERS.clear()     # the log columns must not describe a set the env isn't using
         SEED_ENSEMBLE_SIZES = {p: 1 for p in _live_presets()}
         return [pred_manager.get_predictors_by_type_sorted(architecture='LSTM', preset_type=p_type,
                                                            return_instances=True, k_best=1)[0] for p_type in _live_presets()]

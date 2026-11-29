@@ -169,6 +169,7 @@ def build_live_predictors(base_pm, data_manager, data_dir: Path, presets: Sequen
     collapsed one keeps the slot (the env's observation shape and the agent need one input per preset) and the preset is
     marked not effective in ``health_out`` = {preset: {"psr": [...], "n_ok": k, "effective": bool}}.
     """
+    local_health: Dict[str, dict] = {}     # published to health_out only if the whole build succeeds (R18)
     pms = [load_manager(data_manager, d, max_age_days) for d in seed_lineage_dirs(data_dir, n) if d.exists()]
     predictors, sizes = [], {}
     for preset in presets:
@@ -194,7 +195,7 @@ def build_live_predictors(base_pm, data_manager, data_dir: Path, presets: Sequen
                     log(f"{'Base lineage' if i == 0 else f'Seed lineage seed{i}'} {preset} collapsed (PSR {v:.3f} < "
                         f"{_collapse_threshold():g}): excluded from the ensemble (checkpoint left untouched).")
         if health_out is not None:
-            health_out[preset] = {"psr": [None if not np.isfinite(v) else round(float(v), 4) for v in psrs],
+            local_health[preset] = {"psr": [None if not np.isfinite(v) else round(float(v), 4) for v in psrs],
                                   "n_ok": 0 if all_collapsed else len(keep), "effective": not all_collapsed}
         members = [members[i] for i in keep]
         files = [files[i] for i in keep if i < len(files)]
@@ -209,6 +210,8 @@ def build_live_predictors(base_pm, data_manager, data_dir: Path, presets: Sequen
         predictors.append(members[0])
         sizes[preset] = 1
         if members_out is not None: members_out[preset] = files[:1]
+    if health_out is not None:
+        health_out.clear(); health_out.update(local_health)
     return predictors, sizes
 
 
@@ -275,21 +278,41 @@ def research_health_columns(health: Dict[str, dict]) -> dict:
         return bool(ps) and any(h["effective"] for h in ps)
     c, d = eff('c'), eff('d')
     label = "c+d" if c and d else "d-only" if d else "c-only" if c else "none"
-    return {"member_psr": json.dumps({p: h["psr"] for p, h in health.items()}), "c_effective": c, "effective_set": label}
+    return {"member_psr": json.dumps({p: {"psr": h["psr"], "effective": h["effective"]} for p, h in health.items()}), "c_effective": c, "effective_set": label}
 
 
 def append_with_schema(path: Path, row: dict) -> None:
-    """ Append a row to a CSV; if the file's header lacks some of the row's columns, rewrite it first with them added (blank). """
-    import pandas as pd
+    """
+    Append a row to a CSV. If the file's header lacks some of the row's columns, migrate it first: everything is read as
+    plain strings (no NA conversion), every old row must have exactly the header's field count (else ``ValueError`` and the
+    file is left untouched, so columns are never shifted), and the migrated file is written to a temp file and swapped in
+    with ``os.replace`` (atomic; the original survives a failed write).
+    """
+    import csv, os, tempfile
     path = Path(path)
     if path.exists() and path.stat().st_size > 0:
-        old = pd.read_csv(path)
-        missing = [c for c in row if c not in old.columns]
+        with open(path, newline="") as f:
+            rows = list(csv.reader(f))
+        header, body = rows[0], rows[1:]
+        bad = [i + 2 for i, r in enumerate(body) if len(r) != len(header)]
+        missing = [c for c in row if c not in header]
         if missing:
-            for c in missing: old[c] = ""
-            old.to_csv(path, index=False)
-        header = False
-        cols = list(pd.read_csv(path, nrows=0).columns)
+            if bad:
+                raise ValueError(f"{path.name}: migration aborted, line(s) {bad[:5]} do not have {len(header)} fields; file untouched")
+            new_header = header + missing
+            out_rows = [new_header] + [r + [""] * len(missing) for r in body] + [[str(row.get(c, "")) for c in new_header]]
+            fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+            try:
+                with os.fdopen(fd, "w", newline="") as f:
+                    csv.writer(f).writerows(out_rows); f.flush(); os.fsync(f.fileno())
+                os.replace(tmp, path)
+            except BaseException:
+                try: os.unlink(tmp)
+                except OSError: pass
+                raise
+            return
+        with open(path, "a", newline="") as f:
+            csv.writer(f).writerow([str(row.get(c, "")) for c in header])
     else:
-        header, cols = True, list(row)
-    pd.DataFrame([row]).reindex(columns=cols).to_csv(path, mode='a', header=header, index=False)
+        with open(path, "w", newline="") as f:
+            w = csv.writer(f); w.writerow(list(row)); w.writerow([str(v) for v in row.values()])
