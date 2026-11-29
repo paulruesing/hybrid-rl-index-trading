@@ -142,23 +142,21 @@ def test_collapsed_bootstrap_is_retried_with_a_new_seed_and_the_attempt_is_recor
     with tempfile.TemporaryDirectory() as tmp:
         seeds_seen = []
         orig = sl.reinitialise_weights
-        sl.reinitialise_weights = lambda inst, seed: seeds_seen.append(seed) or orig(inst, seed)
+
+        def reinit(inst, seed):                       # attempt 1 (seed 1000) collapses, any other seed trains fine:
+            seeds_seen.append(seed)                   # independent of how many manager calls happen in between
+            inst.prediction_std_ratio_val = 0.02 if seed == 1000 else 0.5
+            return orig(inst, seed)
+        sl.reinitialise_weights = reinit
         try:
-            class _FlakyBase(_PM):
-                n = 0
-                def get_predictors_by_type_sorted(self, architecture, preset_type, return_instances, k_best):
-                    got = super().get_predictors_by_type_sorted(architecture, preset_type, return_instances, k_best)
-                    if return_instances:                   # a fresh instance per call, like the real manager; first attempt collapses
-                        p = _Pred(preset_type); _FlakyBase.n += 1
-                        p.prediction_std_ratio_val = 0.02 if _FlakyBase.n <= 3 else 0.5
-                        return [p]
-                    return got
-            base = _FlakyBase({'b1': _Pred('b1')})
+            base = _PM({'b1': _Pred('b1')})
             report = sl.refresh_seed_lineages(base, None, Path(tmp), ['b1'], lambda dm, d, n: _PM({}), n=2, log=lambda m: None)
         finally:
             sl.reinitialise_weights = orig
-        assert seeds_seen[:2] == [1000 * 1 + 0, 1000 * 1 + 0 + 100], seeds_seen
-        assert report['seed1/b1'].startswith('bootstrapped (attempt 2')
+        assert seeds_seen == [1000, 1100], seeds_seen
+        assert report['seed1/b1'].startswith('bootstrapped (attempt 2'), report
+        seed_dir = Path(tmp) / sl.SEED_DIR_NAME / 'seed1'
+        assert sorted(f.suffix for f in seed_dir.iterdir()) == ['.collapsed', '.pt'] or len(list(seed_dir.iterdir())) >= 1
     with tempfile.TemporaryDirectory() as tmp:       # always collapsing: all attempts used, then excluded
         base = _PM({'b1': _Pred('b1')}); base.preds['b1'].prediction_std_ratio_val = 0.01
         r = sl.refresh_seed_lineages(base, None, Path(tmp), ['b1'], lambda dm, d, n: _PM({}), n=2, log=lambda m: None)

@@ -34,6 +34,22 @@ def test_load_production_plan_and_heute_uses_it_not_trade_log():
     assert "load_production_plan" in section and "load_trade_log" not in section
 
 
+def test_heute_renders_no_data_plan_with_its_reason():
+    from streamlit.testing.v1 import AppTest
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "production_plan_log.csv"
+        today = __import__("datetime").datetime.now().strftime("%Y-%m-%d %H_%M_%S")
+        f.write_text("plan_timestamp,strategy,status,target_isin,leverage,exposure,balance,target_shares,trades_json,note\n"
+                     f"{today},1x long (ADR-0016 B),no_data,,,,,0.0,[],No 1x recommendation today: wikifolio cash/holdings could not be fetched\n")
+        da.PRODUCTION_PLAN_CSV = f
+        try: da.load_production_plan.clear()
+        except Exception: pass
+        at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "src" / "dashboard" / "pages" / "heute.py"), default_timeout=120).run()
+        html = " ".join(str(m.value) for m in at.markdown)
+        assert not at.exception, [str(e.value)[:150] for e in at.exception]
+        assert "Keine Daten" in html and "could not be fetched" in html and "Keine Trades nötig" not in html
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"): f(); print("ok", n)

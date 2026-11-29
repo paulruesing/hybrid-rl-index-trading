@@ -8,7 +8,7 @@ from src.pipeline.evaluation import (log_live_predictions, resolve_live_predicti
 from src.pipeline.rl_environments import RLTradingEnv, env_parametrisation_loop, TradeImplementor
 from src.pipeline.seed_lineages import (build_live_predictors, refresh_seed_lineages, describe_ensemble, SEED_ENSEMBLE_N,
                                         describe_members, note_ensemble_series_start, finish_fine_tune)
-from src.pipeline.production_sizing import one_x_long_plan, PRODUCTION_STRATEGY
+from src.pipeline.production_sizing import one_x_long_plan, no_data_plan, PRODUCTION_STRATEGY
 from src.pipeline.rl_agents import MultiProductAgent
 from src.pipeline.financial_products import KOCertificate, KOCertificateSet
 from src.pipeline.chatbot import WhatsAppChatbot, MailChatbot, TelegramChatbot
@@ -1245,13 +1245,18 @@ def update_env_from_scrape(add_missing_isins: bool = False) -> tuple[float, floa
 def send_one_x_recommendation(wf_cash, wf_value, wf_shares_p_isin, wf_price_p_isin) -> None:
     """ Derive, log and send the production 1x long recommendation (ADR-0016). Never raises on sizing errors. """
     ### production recommendation (ADR-0016 B): 1x long, independent of the agent's decision
-    chatter(f"Currently we have {wf_cash:.2f} EUR cash in the wikifolio ({wf_cash / wf_value * 100:.2f}%).")
+    cash_pct = f"{wf_cash / wf_value * 100:.2f}%" if wf_value else "n/a"   # a zero total must not raise before the plan
+    chatter(f"Currently we have {wf_cash:.2f} EUR cash in the wikifolio ({cash_pct}).")
     try:
         plan = one_x_long_plan(env.product_set, env.current_step_timestamp, wf_cash, wf_shares_p_isin,
                                total_value=wf_value, held_prices=wf_price_p_isin)
     except Exception as e:  # never crash the evening run over the sizing step
         chatter(f"[{RECOMMENDATION_STAGE}] Could not derive the 1x long recommendation: {e!r}")
         plan = None
+        try:
+            log_production_plan(no_data_plan(f"sizing failed ({e!r})"))
+        except Exception as e2:
+            chatter(f"Production plan logging failed: {e2!r}")
     if plan is not None:
         prod = TradeImplementor()
         trade_str_list = []
@@ -1400,6 +1405,10 @@ def predict_and_trade(add_missing_isins: bool = False):
         pass
     if half_execution:
         chatter("Since information about cash and holdings is outdated, I cannot derive the respective trades.")
+        try:   # the dashboard must say WHY there is no plan today
+            log_production_plan(no_data_plan("wikifolio cash/holdings could not be fetched"))
+        except Exception as e:
+            chatter(f"Production plan logging failed: {e!r}")
     else:
         send_one_x_recommendation(wf_cash, wf_value, wf_shares_p_isin, wf_price_p_isin)
 

@@ -42,10 +42,12 @@ try:
         ts = pl["timestamp"]
         is_today = pd.notna(ts) and ts.normalize() == now.normalize()
         status_de = {"hold": "Halten", "buy": "Kaufen", "rebalance": "Umschichten",
-                     "no_product": "Keine Empfehlung", "no_price": "Keine Empfehlung"}.get(str(pl["status"]), str(pl["status"]))
+                     "no_product": "Keine Empfehlung", "no_price": "Keine Empfehlung",
+                     "no_data": "Keine Daten"}.get(str(pl["status"]), str(pl["status"]))
         trades_list = json.loads(pl["trades_json"]) if isinstance(pl["trades_json"], str) else []
         action_de = {"buy": "Kaufen", "sell": "Verkaufen"}
-        trade_html = "".join(
+        no_plan = str(pl["status"]) in ("no_data", "no_product", "no_price")
+        trade_html = "" if no_plan else "".join(
             f"<div class='hr-small'><b>{th.esc(action_de.get(t['action'], t['action']))}</b> · ISIN <code>{th.esc(t['isin'])}</code>"
             f" · Menge {fmt_num(t['amount'])}</div>" for t in trades_list) or "<div class='hr-small'>Keine Trades nötig.</div>"
         exp = pl["exposure"]
@@ -56,8 +58,9 @@ try:
         th.card(
             f"<div class='hr-reco'><span class='hr-big' style='color:{th.BLUE}'>▲ LONG</span>"
             f"<span class='hr-big' style='font-weight:700'>1×</span><span class='hr-muted'> · {th.esc(status_de)}</span></div>"
-            f"<div class='hr-small' style='margin-top:8px'>Ziel-ISIN <code>{th.esc(str(pl['target_isin']))}</code> · "
-            f"Hebel {fmt_num(pl['leverage'], 2)}× · aktuelle Exponierung {fmt_num(exp, 2)}×</div>"
+            + ("" if no_plan else
+               f"<div class='hr-small' style='margin-top:8px'>Ziel-ISIN <code>{th.esc(str(pl['target_isin']))}</code> · "
+               f"Hebel {fmt_num(pl['leverage'], 2)}× · aktuelle Exponierung {fmt_num(exp, 2)}×</div>") +
             f"<div style='margin-top:8px'>{trade_html}</div>{stale_note}"
             f"<div class='hr-muted' style='margin-top:8px'>{th.esc(str(pl['strategy']))}. {th.esc(str(pl['note']))}</div>",
             eyebrow=("Heutiger Plan" if is_today else "Letzter Plan") + " · DEVELOPMENT",  # matches workflow.RECOMMENDATION_STAGE
