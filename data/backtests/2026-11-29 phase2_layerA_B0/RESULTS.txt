@@ -1,0 +1,46 @@
+PHASE2 Layer A + B0 results (PHASE2_PLAN body + P2-A1..A3). B overlay P&L not built.
+
+Notes (R10):
+- Weights need not sum to 1: legs inside the 2 pp no-trade band are not moved, so the remainder sits in EUR cash
+  (or is borrowed at the EUR cash rate, no spread, when drift pushes gross above 1). mean_gross per arm below.
+- Per-index windows differ by local-holiday fills (fill moves to the next local close): share of L_A months with a
+  later fill: DAX 0.0%, SPX 4.9%, FTSE 6.1%, N225 11.4%.
+
+Primary (unhedged EUR, net of TER/commission/spread, no wrapper fee), L_A 1991-02..2026-10:
+  D1             CAGR +8.37%  Sharpe +0.380  vol 20.2%  maxDD -68.4%  CVaR5 -13.64%  mean_gross 1.000  turnover/yr 0.03
+  A_EW           CAGR +8.51%  Sharpe +0.452  vol 15.3%  maxDD -58.3%  CVaR5 -9.92%  mean_gross 1.000  turnover/yr 0.13
+  A_ER           CAGR +9.05%  Sharpe +0.491  vol 15.0%  maxDD -55.7%  CVaR5 -9.73%  mean_gross 1.000  turnover/yr 0.17
+  D1_vm[A_EW]    CAGR +7.00%  Sharpe +0.353  vol 15.9%  maxDD -56.0%  CVaR5 -10.90%  mean_gross 0.764  turnover/yr 0.16
+  D1_vm[A_ER]    CAGR +6.81%  Sharpe +0.347  vol 15.5%  maxDD -54.8%  CVaR5 -10.62%  mean_gross 0.740  turnover/yr 0.16
+
+A_EW: GA1 dSharpe +0.071 [-0.094, +0.242] SE 0.085 hurdle 0.162 -> False
+   GA2 dCVaR5 vs D1_vm +0.97% [-0.19%, +2.24%]; maxDD -58.3% vs D1 -68.4% -> True
+   GA3 H0 dSharpe -0.109; S dSharpe +0.335 [-0.211, +0.892] -> False
+   GA4 points hedged +0.071, tr_shift_-1pp +0.045, wrapper_fee_0.95 +0.056 -> True
+   PASS False  provisional(GA4/H0) False
+A_ER: GA1 dSharpe +0.111 [-0.053, +0.283] SE 0.085 hurdle 0.160 -> False
+   GA2 dCVaR5 vs D1_vm +0.89% [-0.19%, +2.05%]; maxDD -55.7% vs D1 -68.4% -> True
+   GA3 H0 dSharpe +0.006; S dSharpe +0.356 [-0.216, +0.944] -> True
+   GA4 points hedged +0.102, tr_shift_-1pp +0.081, wrapper_fee_0.95 +0.095 -> True
+   PASS False  provisional(GA4/H0) False
+A_ER - A_EW dSharpe +0.040 [+0.010, +0.072]
+Choice A: D1; P2-A3 check: n/a
+Winner provisional: False; A* for Layer B: D1
+
+Sensitivities (dSharpe vs D1 over L_A, point):
+  hedged             A_EW +0.071, A_ER +0.102
+  wrapper_fee        A_EW +0.056, A_ER +0.095
+  tr_shift_-1pp      A_EW +0.045, A_ER +0.081
+  ter_x2             A_EW +0.071, A_ER +0.110
+  half_spread_15bp   A_EW +0.071, A_ER +0.110
+  n225_tr_-1pp       A_EW +0.063, A_ER +0.102
+
+B0 (pooled Spearman IC of p-0.5 vs next-window EUR excess return; joint-month 6m-block bootstrap; pass = lo > 0):
+  B1    IC +0.0563 [-0.0321, +0.1437] p1 0.101 holm 0.304  pearson +0.0357  OOS-R2 -0.0055  pairs 1524 from 1995-02
+  B2    IC +0.0224 [-0.0455, +0.0864] p1 0.258 holm 0.516  pearson +0.0121  OOS-R2 -0.0055  pairs 1526 from 1995-01
+  B3    IC +0.0234 [-0.0644, +0.1065] p1 0.307 holm 0.516  pearson +0.0550  OOS-R2 -0.0140  pairs 1146 from 1995-01
+  C3    IC +0.0028 [-0.0729, +0.0754] p1 0.489  pearson +0.0227  OOS-R2 -0.0034  pairs 1146 from 1995-01  [report-only]
+  VIX2  IC +0.0471 [-0.0389, +0.1361] p1 0.137  pearson +0.0232  OOS-R2 -0.0071  pairs 1524 from 1995-02  [report-only]
+  V2TX2 IC +0.0568 [-0.0438, +0.1566] p1 0.124  pearson +0.0541  OOS-R2 -0.0431  pairs 1096 from 2004-01  [report-only]
+  V1X2  IC +0.1187 [+0.0279, +0.2169] p1 0.006  pearson +0.1006  OOS-R2 +0.0004  pairs 804 from 2010-02  [report-only]
+B0 passes (B1-B3): none

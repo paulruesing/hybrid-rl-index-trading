@@ -1,6 +1,6 @@
 {
   "config": {
-    "plan": "PHASE2_PLAN.md body + P2-A1 + P2-A2",
+    "plan": "PHASE2_PLAN.md body + P2-A1 + P2-A2 + P2-A3",
     "universe": [
       "DAX",
       "SPX",
@@ -90,7 +90,15 @@
         "1999-01-04"
       ]
     },
-    "b_overlay_pnl": "NOT BUILT (ADR-0017 A2 pending)"
+    "b_overlay_pnl": "NOT BUILT (ADR-0017 A2 pending)",
+    "unvalidated_tr": [
+      "N225"
+    ],
+    "sensitivities_report_only": [
+      "ter_x2",
+      "half_spread_15bp",
+      "n225_tr_-1pp (P2-A3 check)"
+    ]
   },
   "git_note": "run from worktree plan/phase2",
   "data_spans": {
