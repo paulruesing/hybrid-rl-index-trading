@@ -1,8 +1,9 @@
-"""Pre-registered analysis (../PREREGISTRATION.md). Usage: python analyse.py"""
+"""DEVIATION, not pre-registered: analyse.py with c2 excluded because its window check failed (5d > 1d, Easter rows).
+Run from the repo root: python analyse_excl_c2.py"""
 import glob, json
 from pathlib import Path
 import numpy as np, pandas as pd
-CODE = Path('/private/tmp/claude-501/-Users-paulrusing-Library-Mobile-Documents-com-apple-CloudDocs-PR-iCloud-Work-Personal-Programming-Github-Repos-hybrid-rl-index-trading/7a3f9e90-fc0f-4394-a9ee-0d765a98fc6c/scratchpad/wt5')
+CODE = Path(__file__).resolve().parents[4]
 rows = []
 for f in glob.glob(str(CODE / 'data/research_models/2026-11-29_cd_asof_paired/*.json')):
     m = json.load(open(f))
