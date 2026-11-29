@@ -80,6 +80,24 @@ def _is_collapsed(instance) -> (bool, float, float):
     return (not np.isfinite(psr)) or psr < COLLAPSE_PSR_THRESHOLD, psr, vhr
 
 
+def _collapse_threshold() -> float:
+    from src.pipeline.evaluation import COLLAPSE_PSR_THRESHOLD
+    return COLLAPSE_PSR_THRESHOLD
+
+
+def _base_collapsed(instance) -> (bool, float):
+    """
+    Collapse check for a LIVE base checkpoint (same criterion as `_is_collapsed`). Unlike for a fresh bootstrap, an
+    evaluation error means "unknown" and keeps the member: production checkpoints are never dropped on a doubt.
+    """
+    from src.pipeline.evaluation import COLLAPSE_PSR_THRESHOLD
+    try:
+        psr = float(instance.prediction_std_ratio_val)
+    except Exception:
+        return False, float('nan')
+    return (np.isfinite(psr) and psr < COLLAPSE_PSR_THRESHOLD), psr
+
+
 def refresh_seed_lineages(base_pm, data_manager, data_dir: Path, presets: Sequence[str], load_manager: Callable,
                           n: int = SEED_ENSEMBLE_N, train_epochs: int = 200, patience: int = 10,
                           log: Callable = print) -> Dict[str, str]:
@@ -134,7 +152,8 @@ def refresh_seed_lineages(base_pm, data_manager, data_dir: Path, presets: Sequen
 
 
 def build_live_predictors(base_pm, data_manager, data_dir: Path, presets: Sequence[str], load_manager: Callable,
-                          n: int = SEED_ENSEMBLE_N, max_age_days: int = 30, members_out: Optional[dict] = None) -> (list, Dict[str, int]):
+                          n: int = SEED_ENSEMBLE_N, max_age_days: int = 30, members_out: Optional[dict] = None,
+                          log: Callable = print, health_out: Optional[dict] = None) -> (list, Dict[str, int]):
     """
     The env's predictor list: per preset a ``SeedEnsemblePredictor`` of the base best + each lineage's best, or the
     plain base predictor when fewer than 2 members exist or their geometry disagrees.
@@ -144,6 +163,11 @@ def build_live_predictors(base_pm, data_manager, data_dir: Path, presets: Sequen
     (predictors in ``presets`` order, {preset: n_members used}). ``max_age_days`` must be the window the base manager was
     loaded with, so base and seed members come from the same generation window. ``members_out``, if given, is filled with
     {preset: [checkpoint file paths of the members used]} for the post-refresh listing.
+
+    Every member, the base lineage included, whose PSR is below the collapse threshold is left OUT of the ensemble
+    (logged via ``log``); files are never renamed or touched. If EVERY member of a preset is collapsed, the least
+    collapsed one keeps the slot (the env's observation shape and the agent need one input per preset) and the preset is
+    marked not effective in ``health_out`` = {preset: {"psr": [...], "n_ok": k, "effective": bool}}.
     """
     pms = [load_manager(data_manager, d, max_age_days) for d in seed_lineage_dirs(data_dir, n) if d.exists()]
     predictors, sizes = [], {}
@@ -154,15 +178,35 @@ def build_live_predictors(base_pm, data_manager, data_dir: Path, presets: Sequen
         files = [_best_file(base_pm, preset)] + [_best_file(pm, preset) for pm in pms]
         members = [base] + [m for m in (_best(pm, preset) for pm in pms) if m is not None]
         files = [f for f in files if f]
+        # collapse check on EVERY member incl. the base lineage (R16b): excluded at load time only, files untouched
+        checks = [_base_collapsed(m) for m in members]
+        psrs = [c[1] for c in checks]
+        keep = [i for i, c in enumerate(checks) if not c[0]]
+        all_collapsed = not keep
+        if all_collapsed:      # the env's observation has a fixed slot per preset: keep the least-collapsed member there
+            finite = [i for i, v in enumerate(psrs) if np.isfinite(v)]
+            keep = [max(finite, key=lambda i: psrs[i])] if finite else [0]
+            log(f"All {len(members)} member(s) of {preset} collapsed (PSR {', '.join(f'{v:.3f}' for v in psrs)}): "
+                f"keeping the least-collapsed one in its slot, flagged not effective.")
+        elif len(keep) < len(members):
+            for i, (col, v) in enumerate(checks):
+                if col:
+                    log(f"{'Base lineage' if i == 0 else f'Seed lineage seed{i}'} {preset} collapsed (PSR {v:.3f} < "
+                        f"{_collapse_threshold():g}): excluded from the ensemble (checkpoint left untouched).")
+        if health_out is not None:
+            health_out[preset] = {"psr": [None if not np.isfinite(v) else round(float(v), 4) for v in psrs],
+                                  "n_ok": 0 if all_collapsed else len(keep), "effective": not all_collapsed}
+        members = [members[i] for i in keep]
+        files = [files[i] for i in keep if i < len(files)]
         if len(members) > 1:
             try:
                 predictors.append(SeedEnsemblePredictor(members))
                 sizes[preset] = len(members)
                 if members_out is not None: members_out[preset] = files
                 continue
-            except ValueError:       # geometry disagreement: refuse to blend, fall back to the base lineage
+            except ValueError:       # geometry disagreement: refuse to blend, fall back to the first healthy member
                 pass
-        predictors.append(base)
+        predictors.append(members[0])
         sizes[preset] = 1
         if members_out is not None: members_out[preset] = files[:1]
     return predictors, sizes
@@ -216,3 +260,36 @@ def finish_fine_tune(reload_base: Callable, build_env_predictors: Callable, env,
             say(members_provider())
     except Exception as e:
         say(f"Could not hand the new predictors to the env: {e!r}")
+
+
+def research_health_columns(health: Dict[str, dict]) -> dict:
+    """
+    Extra research_signal_log.csv columns: per-preset member PSR (json), and which preset categories carry signal.
+    ``c_effective`` is False when every member of a c preset collapsed; ``effective_set`` is e.g. 'c+d', 'd-only', 'c-only'
+    or 'none' (empty health -> unknown, left blank).
+    """
+    if not health:
+        return {"member_psr": "", "c_effective": "", "effective_set": ""}
+    def eff(cat):
+        ps = [h for p, h in health.items() if p.startswith(cat)]
+        return bool(ps) and any(h["effective"] for h in ps)
+    c, d = eff('c'), eff('d')
+    label = "c+d" if c and d else "d-only" if d else "c-only" if c else "none"
+    return {"member_psr": json.dumps({p: h["psr"] for p, h in health.items()}), "c_effective": c, "effective_set": label}
+
+
+def append_with_schema(path: Path, row: dict) -> None:
+    """ Append a row to a CSV; if the file's header lacks some of the row's columns, rewrite it first with them added (blank). """
+    import pandas as pd
+    path = Path(path)
+    if path.exists() and path.stat().st_size > 0:
+        old = pd.read_csv(path)
+        missing = [c for c in row if c not in old.columns]
+        if missing:
+            for c in missing: old[c] = ""
+            old.to_csv(path, index=False)
+        header = False
+        cols = list(pd.read_csv(path, nrows=0).columns)
+    else:
+        header, cols = True, list(row)
+    pd.DataFrame([row]).reindex(columns=cols).to_csv(path, mode='a', header=header, index=False)

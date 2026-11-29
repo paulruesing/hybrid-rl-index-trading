@@ -48,7 +48,16 @@ def test_heute_renders_no_data_plan_with_its_reason():
         html = " ".join(str(m.value) for m in at.markdown)
         assert not at.exception, [str(e.value)[:150] for e in at.exception]
         assert "Keine Daten" in html and "could not be fetched" in html and "Keine Trades nötig" not in html
+        assert "Keine Empfehlung" in html and "▲ LONG" not in html
 
+
+def test_telegram_headline_has_no_long_header_for_no_recommendation_statuses():
+    from src.pipeline.production_sizing import recommendation_message, no_data_plan
+    for plan in (no_data_plan("x failed"), dict(status="no_product", note="No long product"), dict(status="no_price", note="no price")):
+        m = recommendation_message("DEVELOPMENT", plan)
+        assert m.startswith("[DEVELOPMENT] Keine Empfehlung.") and plan["note"] in m and "1x long" not in m and "LONG" not in m
+    m = recommendation_message("DEVELOPMENT", dict(status="hold", note="1x long via X"))
+    assert "Recommendation: 1x long (ADR-0016 B)" in m
 
 if __name__ == "__main__":
     for n, f in list(globals().items()):

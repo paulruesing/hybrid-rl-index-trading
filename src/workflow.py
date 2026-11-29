@@ -6,9 +6,9 @@ from src.pipeline.predictors import PredictorManager, predictor_parametrisation_
 from src.pipeline.evaluation import (log_live_predictions, resolve_live_predictions,
                                      compute_live_drift_metrics, load_latest_baseline, evaluate_drift)
 from src.pipeline.rl_environments import RLTradingEnv, env_parametrisation_loop, TradeImplementor
-from src.pipeline.seed_lineages import (build_live_predictors, refresh_seed_lineages, describe_ensemble, SEED_ENSEMBLE_N,
+from src.pipeline.seed_lineages import (research_health_columns, append_with_schema, build_live_predictors, refresh_seed_lineages, describe_ensemble, SEED_ENSEMBLE_N,
                                         describe_members, note_ensemble_series_start, finish_fine_tune)
-from src.pipeline.production_sizing import one_x_long_plan, no_data_plan, PRODUCTION_STRATEGY
+from src.pipeline.production_sizing import one_x_long_plan, no_data_plan, recommendation_message, PRODUCTION_STRATEGY
 from src.pipeline.rl_agents import MultiProductAgent
 from src.pipeline.financial_products import KOCertificate, KOCertificateSet
 from src.pipeline.chatbot import WhatsAppChatbot, MailChatbot, TelegramChatbot
@@ -226,6 +226,7 @@ def native_env_series() -> dict:
 
 SEED_ENSEMBLE_SIZES: dict = {}
 SEED_ENSEMBLE_MEMBERS: dict = {}
+SEED_ENSEMBLE_HEALTH: dict = {}      # {preset: {psr, n_ok, effective}} of the live ensemble, for research_signal_log.csv
 
 
 def _build_env_predictors() -> list:
@@ -235,11 +236,12 @@ def _build_env_predictors() -> list:
     """
     global SEED_ENSEMBLE_SIZES
     try:
-        SEED_ENSEMBLE_MEMBERS.clear()
+        SEED_ENSEMBLE_MEMBERS.clear(); SEED_ENSEMBLE_HEALTH.clear()
         predictors, SEED_ENSEMBLE_SIZES = build_live_predictors(pred_manager, data_manager, DATA, _live_presets(),
                                                                 load_live_predictor_manager,
                                                                 max_age_days=PRED_MANAGER_WINDOW_DAYS,
-                                                                members_out=SEED_ENSEMBLE_MEMBERS)
+                                                                members_out=SEED_ENSEMBLE_MEMBERS, health_out=SEED_ENSEMBLE_HEALTH,
+                                                                log=lambda m: print(m, file=sys.stderr, flush=True))
         try:   # drift series note: predictor names get a '+Nseed' suffix from the first live ensemble day
             note_ensemble_series_start(PREDICTION_TRACKING / "ensemble_series_start.json", SEED_ENSEMBLE_SIZES)
         except Exception as e:
@@ -823,7 +825,8 @@ def log_research_signal(action_label: str, avg_potential: float, simulated_trade
            'avg_potential_pct': round(float(avg_potential) * 100, 4),
            'simulated_trades': json.dumps([{'isin': d['isin'], 'action': d['action'], 'amount': float(d['amount'])}
                                            for d in simulated_trades.values()])}
-    pd.DataFrame([row]).to_csv(log_path, mode='a', header=not log_path.exists(), index=False)
+    row.update(research_health_columns(SEED_ENSEMBLE_HEALTH))
+    append_with_schema(log_path, row)
 
 
 def log_production_plan(plan: dict) -> None:
@@ -1275,7 +1278,7 @@ def send_one_x_recommendation(wf_cash, wf_value, wf_shares_p_isin, wf_price_p_is
             log_production_plan(plan)
         except Exception as e:
             chatter(f"Production plan logging failed: {e!r}")
-        chatter(f"[{RECOMMENDATION_STAGE}] Recommendation: {PRODUCTION_STRATEGY}. {plan['note']}")
+        chatter(recommendation_message(RECOMMENDATION_STAGE, plan))
         if trade_str_list:
             chatter(f"[{RECOMMENDATION_STAGE}] The resulting recommended trades are:")
             for trade_str in trade_str_list:

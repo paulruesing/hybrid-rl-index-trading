@@ -278,7 +278,8 @@ def step_c(wf, rec, root: Path) -> None:
     last_row = plan_path.read_text().splitlines()[-1]
     check("c8 wikifolio scrape fails: 'no_data' plan row with reason, research signal still sent",
           err3 is None and len(plan_path.read_text().splitlines()) == n_rows + 1 and ",no_data," in last_row and "could not be fetched" in last_row
-          and any("Forschungssignal" in m for m in rec.texts(start3)), (err3 or last_row)[-200:])
+          and any("Forschungssignal" in m for m in rec.texts(start3))
+          and not any("Recommendation: 1x long" in m or "LONG 1" in m for m in rec.texts(start3)), (err3 or last_row)[-200:])
     # R14: a zero total value must not raise before the plan
     wi.scrape_portfolio_holdings_from_wikifolio = lambda d: (cash, 0.0, dict(holdings), {})
     start4, err4 = len(rec.sent), None
