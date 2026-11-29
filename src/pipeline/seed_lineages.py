@@ -31,6 +31,7 @@ from src.pipeline.seed_ensemble import SeedEnsemblePredictor
 
 SEED_ENSEMBLE_N = 3            # members per preset, as validated in #28 (3 seeds) and deployed in #51
 SEED_DIR_NAME = "saved_models_seeds"
+BOOTSTRAP_ATTEMPTS = 3          # a collapsed bootstrap is retried with a different seed (1000*s + i + 100*attempt)
 
 
 def seed_lineage_dirs(data_dir: Path, n: int = SEED_ENSEMBLE_N) -> List[Path]:
@@ -103,26 +104,29 @@ def refresh_seed_lineages(base_pm, data_manager, data_dir: Path, presets: Sequen
             key = f"seed{s}/{preset}"
             try:
                 instance = _best(pm_s, preset)
-                if instance is not None:
-                    action = "fine-tuned"
-                else:
-                    instance = _best(base_pm, preset)       # a separate instance: the live one is never mutated
-                    if instance is None:
+                bootstrap = instance is None
+                if bootstrap:
+                    if _best(base_pm, preset) is None:
                         report[key] = "skipped: no base checkpoint"; continue
-                    reinitialise_weights(instance, seed=1000 * s + i)
-                    action = "bootstrapped"
-                instance.model_save_directory = seed_dir
-                instance.verbose = False
-                before = set(seed_dir.glob("*.pt"))
-                instance.run_training(custom_n_epochs=train_epochs, custom_early_stopping_patience=patience)
-                collapsed, psr, vhr = _is_collapsed(instance)
-                if collapsed:       # a constant emitter would dilute the ensemble: park its new checkpoint(s), keep the older one
-                    for f in set(seed_dir.glob("*.pt")) - before:
+                attempts = BOOTSTRAP_ATTEMPTS if bootstrap else 1
+                for attempt in range(attempts):
+                    if bootstrap:
+                        instance = _best(base_pm, preset)       # a separate instance: the live one is never mutated
+                        reinitialise_weights(instance, seed=1000 * s + i + 100 * attempt)   # new init per attempt
+                    action = "bootstrapped" if bootstrap else "fine-tuned"
+                    instance.model_save_directory = seed_dir
+                    instance.verbose = False
+                    before = set(seed_dir.glob("*.pt"))
+                    instance.run_training(custom_n_epochs=train_epochs, custom_early_stopping_patience=patience)
+                    collapsed, psr, vhr = _is_collapsed(instance)
+                    if not collapsed:
+                        report[key] = f"{action} (attempt {attempt + 1}, ValHR {vhr:.4f}, PSR {psr:.3f})"
+                        break
+                    for f in set(seed_dir.glob("*.pt")) - before:   # a constant emitter would dilute the ensemble: park it
                         f.rename(f.with_suffix(".pt.collapsed"))
-                    report[key] = f"excluded: collapsed after {action} (PSR {psr:.3f} < 0.1, ValHR {vhr:.4f})"
-                    log(f"Seed lineage {key} {action} but collapsed (PSR {psr:.3f}); excluded.")
-                else:
-                    report[key] = f"{action} (ValHR {vhr:.4f}, PSR {psr:.3f})"
+                    log(f"Seed lineage {key} {action} attempt {attempt + 1} collapsed (PSR {psr:.3f}).")
+                    report[key] = (f"excluded: collapsed after {action}, {attempt + 1} attempt(s) "
+                                   f"(PSR {psr:.3f} < 0.1, ValHR {vhr:.4f})")
             except Exception as e:  # one failed member must not stop the others or the base fine-tune
                 report[key] = f"failed: {e!r}"
                 log(f"Seed lineage {key} failed: {e!r}")

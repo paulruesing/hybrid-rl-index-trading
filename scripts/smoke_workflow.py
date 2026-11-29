@@ -237,6 +237,10 @@ def step_c(wf, rec, root: Path) -> None:
           f"messages={sum('Forschungssignal' in m for m in msgs)}")
     check("c5 production recommendation message names 1x long (ADR-0016)",
           any("Recommendation: 1x long" in m and "[DEVELOPMENT]" in m for m in msgs), "")
+    i_rec = next((i for i, m in enumerate(msgs) if "Recommendation: 1x long" in m), None)
+    i_res = next((i for i, m in enumerate(msgs) if "Forschungssignal" in m), None)
+    check("c5b the 1x recommendation is sent BEFORE the research signal (R11b.5)",
+          i_rec is not None and i_res is not None and i_rec < i_res, f"recommendation at {i_rec}, research at {i_res}")
     plan_log = wf.PREDICTION_TRACKING / "production_plan_log.csv"
     check("c6 production_plan_log.csv has today's plan row with the strategy column",
           plan_log.exists() and "1x long" in plan_log.read_text().splitlines()[-1] and "strategy" in plan_log.read_text().splitlines()[0],

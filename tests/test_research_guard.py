@@ -27,9 +27,13 @@ def test_research_call_is_inside_try_and_failure_is_tagged():
     assert "[RESEARCH SIGNAL FAILED]" in handler and "except Exception" in ast.get_source_segment(SRC, tries[0])
 
 
-def test_plan_comes_after_the_guarded_research_block():
+def test_plan_is_sent_before_the_research_block_runs():
     pt = ast.get_source_segment(SRC, _func("predict_and_trade"))
-    assert pt.index("run_research_signal()") < pt.index("one_x_long_plan(")
+    assert pt.index("send_one_x_recommendation(") < pt.index("run_research_signal()")
+    assert "one_x_long_plan(" in ast.get_source_segment(SRC, _func("send_one_x_recommendation"))
+    # latest bar for the sizing, one bar earlier for the research step
+    seg = pt[pt.index("production recommendation FIRST"):]
+    assert seg.index("env.total_steps - 1") < seg.index("send_one_x_recommendation(") < seg.index("env.total_steps - 2") < seg.index("run_research_signal()")
 
 
 if __name__ == "__main__":
