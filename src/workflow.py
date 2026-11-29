@@ -1144,8 +1144,7 @@ def update_env_from_scrape(add_missing_isins: bool = False) -> tuple[float, floa
 
     # update environment accordingly:
     env.cash = wf_cash  # update env cash
-    for isin, shares in wf_shares_p_isin.items():  # update open positions
-        env.shares_per_product[isin] = shares
+    env.set_holdings(wf_shares_p_isin)  # replaces ALL positions: simulated, unexecuted trades must not persist (R8)
 
     # derive price deviations:
     closest_to_current_prices = env.product_set.price_frame.loc[:pd.Timestamp.now()].iloc[-1]
@@ -1213,6 +1212,9 @@ def predict_and_trade(add_missing_isins: bool = False):
     half_execution = False
     try:
         wf_cash, wf_value, wf_shares_p_isin, _ = update_env_from_scrape(add_missing_isins=add_missing_isins)
+        for isin, shares in wf_shares_p_isin.items():  # every run, not only on the first sighting
+            if shares and isin not in env.product_set.by_isin:
+                chatter(f"[UNMANAGED HOLDING] {isin}: not in product set, excluded from exposure cap. Manage manually.")
         chatter("Hey! I just fetched wikifolio's statistics and today's price data. ")
         try:  # snapshot the REAL scraped position, not env's internal simulated bookkeeping --
               # monitoring must never break trading, hence the broad except:
