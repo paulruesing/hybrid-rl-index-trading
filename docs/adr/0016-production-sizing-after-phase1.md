@@ -1,8 +1,10 @@
 # ADR-0016: Production sizing after Phase 1 (D4_cap is dominated by 1× buy-and-hold)
 
-- **Status:** Proposed (2026-11-22) — awaiting Paul
+- **Status:** Accepted (Paul, 2026-11-29): **B**. The displayed production recommendation is 1× long. The LSTM agent keeps running as a
+  research signal (logged and shown, not the recommendation), and it uses the best-known predictor config
+  from earlier research (ADR-0006, ADR-0005, FINDINGS_LEDGER).
 - **Date:** 2026-11-22
-- **Implementation state:** production is (or, once ADR-0014 ships, will be) the agent's always-long
+- **Implementation state (2026-11-29):** not yet implemented; assigned to agent-01. Before that: production is (or, once ADR-0014 ships, will be) the agent's always-long
   top-tier exposure capped at 2× (D4_cap-like). Checked 2026-11-22: `grep max_direction_exposure src/workflow.py`
   shows the cap is not yet in code.
 

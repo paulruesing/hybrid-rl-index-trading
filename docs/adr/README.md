@@ -3,7 +3,7 @@
 **Introduced 2026-11-22.** Before this, decisions lived in `RESEARCH_ROADMAP.md` ("Decisions Made",
 "Decision Issues"), in `DATA_STRATEGY_PROPOSAL.md` §10, in agenda docs and in the Status column of
 `FINDINGS_LEDGER.md`. ADR-0001 to ADR-0011 backfill the most load-bearing of those decisions, each with
-its source. ADR-0012 to ADR-0015 were the decisions open with Paul on 2026-11-22. 0012–0014 were accepted the same day; 0015 is still open.
+its source. ADR-0012 to ADR-0015 were the decisions open with Paul on 2026-11-22. 0012–0014 were accepted the same day; 0016 was accepted and 0015 deferred on 2026-11-29.
 
 ## ADRs vs the findings ledger
 
@@ -62,15 +62,15 @@ Ledger rows (#NN) and doc sections this rests on.
 | [0005](0005-nested-checkpoint-selection.md) | Nested checkpoint selection in walk-forward evaluation | Accepted | research harness only (by design) |
 | [0006](0006-returns-dropout0-predictor-config.md) | Predictor config `returns` / `dropout=0` | Accepted | in production |
 | [0007](0007-local-postgres-price-store.md) | Local Postgres price store over a cloud DB | Accepted | in production |
-| [0008](0008-repo-stays-in-icloud.md) | Repo stays in iCloud Drive, with the "keep downloaded" mitigation | Accepted, **proposed to be superseded by 0015** | in production, mitigation failing |
+| [0008](0008-repo-stays-in-icloud.md) | Repo stays in iCloud Drive, with the "keep downloaded" mitigation | Accepted (0015 deferred) | in production, mitigation failing |
 | [0009](0009-drop-synthetic-a-presets.md) | Drop the synthetic 15-min a-presets | Accepted | in production |
 | [0010](0010-equal-risk-preregistered-evaluation.md) | Pre-registered evaluation against equal-risk baselines | Accepted (in practice) | research harness only |
 | [0011](0011-no-backbone-growth.md) | No backbone growth or new architecture family for direction | Accepted | n/a (a "don't") |
 | [0012](0012-pause-or-disclaim-live-recommendations.md) | Pause or disclaim live recommendations | Accepted (B: DEVELOPMENT flag) | not implemented (agent-01) |
 | [0013](0013-approve-data-strategy-phase-0-1.md) | Approve DATA_STRATEGY Phase 0 remainder + Phase 1 (vol-targeted long base) | Accepted (amended: leverage 0 allowed, momentum in scope) | not implemented |
 | [0014](0014-exposure-cap-in-production.md) | Per-direction exposure cap 2.0 in production | Accepted (cap 2.0) | in code (opt-in, off) |
-| [0015](0015-move-repo-out-of-icloud.md) | Move the repo out of iCloud Drive | **Proposed** | not implemented |
-| [0016](0016-production-sizing-after-phase1.md) | Production sizing after Phase 1 (D4_cap dominated by 1× B&H) | **Proposed** | not implemented |
+| [0015](0015-move-repo-out-of-icloud.md) | Move the repo out of iCloud Drive | Deferred (2026-11-29) | not implemented; forced local sync instead |
+| [0016](0016-production-sizing-after-phase1.md) | Production sizing after Phase 1 (D4_cap dominated by 1× B&H) | Accepted (2026-11-29): 1× long + LSTM as research signal | in progress |
 
 ## CLAUDE.md pointer (applied by trading-chief 2026-11-22)
 

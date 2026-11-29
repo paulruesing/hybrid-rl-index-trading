@@ -1,6 +1,7 @@
 # ADR-0015: Move the repo (or at least the production checkout) out of iCloud Drive
 
-- **Status:** Proposed (2026-11-22) — awaiting Paul. Would supersede ADR-0008.
+- **Status:** Deferred (Paul, 2026-11-29). Stay in iCloud for now. Paul forces local sync of the whole folder
+  (`find . -flags +dataless` = 0 on 2026-11-29). Revisit if eviction recurs.
 - **Date:** 2026-11-22
 - **Implementation state:** not implemented. The repo, LaunchAgents' working directory and `.git` are all
   under `~/Library/Mobile Documents/com~apple~CloudDocs/…`. Checked 2026-11-22.
