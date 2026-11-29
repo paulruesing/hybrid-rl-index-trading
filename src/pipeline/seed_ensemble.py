@@ -75,6 +75,7 @@ class SeedEnsemblePredictor:
             raise ValueError(f"members disagree on use_volume_feature: {vol}.")
 
         self._members = members
+        self.last_dropped = []
         self._name = name or f"{members[0].name}+{len(members)}seed"
 
     # --- delegated geometry (identical across members by construction) ---
@@ -114,7 +115,20 @@ class SeedEnsemblePredictor:
         `(prices, dates)`; the dates are identical across members (same geometry, same input window),
         so the first member's are passed through unchanged.
         """
-        outputs = [m.predict(*args, **kwargs) for m in self._members]
+        outputs, dropped = [], []
+        for m in self._members:
+            try:
+                prices, dates = m.predict(*args, **kwargs)
+                if not np.all(np.isfinite(np.asarray(prices, dtype=float))):
+                    raise ValueError("non-finite prediction")
+                outputs.append((prices, dates))
+            except Exception as e:      # one bad member must not take the ensemble down while another is usable
+                dropped.append((getattr(m, 'name', repr(m)), repr(e)))
+        self.last_dropped = dropped
+        if dropped:
+            print(f"[WARNING] {self._name}: dropped {len(dropped)}/{len(self._members)} member(s): {dropped}", flush=True)
+        if not outputs:
+            raise RuntimeError(f"{self._name}: every member failed: {dropped}")
         prices = np.mean(np.stack([np.asarray(p) for p, _ in outputs], axis=0), axis=0)
         return prices, outputs[0][1]
 

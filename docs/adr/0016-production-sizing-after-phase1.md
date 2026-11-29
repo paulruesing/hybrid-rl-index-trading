@@ -9,7 +9,10 @@
   (`trade_log.csv`, tagged `[DEVELOPMENT]`) and logs/shows the LSTM agent as "Forschungssignal"
   (`research_signal_log.csv`, Telegram, dashboard Heute). Verified by `grep -n one_x_long_plan src/workflow.py` and
   `tests/test_production_sizing.py`. The research signal uses the live checkpoints; see the agent-01 config check
-  (gaps listed, none silently changed).
+  (gaps listed, none silently changed). Seed ensemble (research signal only, branch `feat/research-signal-best-config`): predictor
+  names in `live_predictions.csv` get a `+Nseed` suffix from the first live ensemble day, recorded once in
+  `data/prediction_tracking/ensemble_series_start.json`; the monthly drift check compares a different model series from that date
+  (do not pool the windows before and after it).
 
 ## Context
 Phase 1 (PHASE1_PLAN A1-A6, Ledger #78/#79) found no candidate that passes its pre-registered gates, so the
