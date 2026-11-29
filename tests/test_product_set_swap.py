@@ -57,6 +57,22 @@ def test_held_isin_missing_from_product_set_never_crashes(capsys=None):
     assert 'GONE' in env._warned_unmanaged_isins
 
 
+def test_set_holdings_drops_phantom_shares_and_reports_unmanaged():
+    env = _env()
+    env.shares_per_product['L25'] = 9.0            # simulated buy of an unexecuted recommendation
+    env.shares_per_product['S45'] = 4.0            # also unexecuted
+    unmanaged = env.set_holdings({'S45': 2.0, 'GONE': 3.0})   # wikifolio really holds only these
+    assert env.shares_per_product['L25'] == 0.0 and env.shares_per_product['S45'] == 2.0
+    assert unmanaged == ['GONE'] and env.shares_per_product['GONE'] == 3.0
+    assert env.set_holdings({}) == [] and (env.shares_per_product == 0).all()   # flat wikifolio -> flat env
+
+
+def test_workflow_alerts_unmanaged_holding_every_run():
+    src = (Path(__file__).resolve().parents[1] / 'src' / 'workflow.py').read_text()
+    assert '[UNMANAGED HOLDING] {isin}: not in product set, excluded from exposure cap. Manage manually.' in src
+    assert 'env.set_holdings(wf_shares_p_isin)' in src
+
+
 if __name__ == '__main__':
     for n, f in list(globals().items()):
         if n.startswith('test_'): f(); print('ok', n)

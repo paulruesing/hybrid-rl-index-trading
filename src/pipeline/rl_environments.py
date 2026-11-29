@@ -703,6 +703,21 @@ class RLTradingEnv(gym.Env):
                     for isin, shares in zip(isins, shares_to_sell):
                         trade_implementation_callback(isin=isin, amount=shares, action=type.lower())
 
+    def set_holdings(self, shares_per_isin: dict) -> list:
+        """ Replace ALL holdings with the real (scraped) ones; return held ISINs the product set does not contain.
+
+        Overwriting only the ISINs wikifolio still holds left phantom shares of simulated, never-executed
+        recommendations in the env (R8, 2026-11-29): the next day's exposure and trades were computed on positions
+        that do not exist. Call this only after a SUCCESSFUL scrape.
+        """
+        self.shares_per_product.iloc[:] = 0.0
+        unmanaged = []
+        for isin, shares in shares_per_isin.items():
+            self.shares_per_product[isin] = shares            # enlarges the index for ISINs outside the product set
+            if shares and isin not in self.product_set.by_isin: unmanaged.append(isin)
+        self._cached_open_positions_ts = None
+        return unmanaged
+
     def _managed_holdings(self) -> pd.Series:
         """ Non-zero holdings the env can value: ISINs present in the product set and its price frame.
 
