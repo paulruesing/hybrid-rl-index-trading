@@ -1,0 +1,26 @@
+runs: {'c1': {'N': 3.0, 'NV': nan, 'O': 3.0}, 'd1': {'N': 3.0, 'NV': 3.0, 'O': 3.0}, 'd2': {'N': 3.0, 'NV': 3.0, 'O': 3.0}, 'd3': {'N': 3.0, 'NV': 3.0, 'O': 3.0}}
+
+collapse rate by category x arm:
+ arm      N     NV      O
+cat                     
+c    0.875    NaN  0.708
+d    0.711  0.244  0.067
+mean dir_auc by preset x arm:
+ arm          N      NV       O
+preset                        
+c1      0.4880     NaN  0.5000
+d1      0.5392  0.5557  0.5428
+d2      0.5203  0.5021  0.5488
+d3      0.5434  0.5161  0.6364
+pooled N-O  mean -0.0314  95% CI [-0.0680, +0.0047]  (n=23 units)
+c N-O       mean -0.0121  95% CI [-0.0499, +0.0271]  (n=8 units)
+d N-O       mean -0.0417  95% CI [-0.0939, +0.0090]  (n=15 units)
+d NV-O      mean -0.0513  95% CI [-0.1048, +0.0030]  (n=15 units)
+d N-NV      mean +0.0096  95% CI [-0.0247, +0.0429]  (n=15 units)
+   c1: N-O -0.0121
+   d1: N-O -0.0036
+   d2: N-O -0.0285
+   d3: N-O -0.0929
+
+interpretable categories (collapse <=25% in both arms): {'c': np.False_, 'd': np.False_}
+DECISION (pre-registered rule): NO FLIP (production definition stays) | winning: [] | significantly worse: []
