@@ -197,6 +197,44 @@ def test_finish_fine_tune_hands_new_predictors_to_the_env_and_degrades_on_error(
     assert env2.predictor_instances == ['old'] and 'Could not hand the new predictors' in said2[0]
 
 
+def test_collapsed_base_is_excluded_at_load_time_logged_and_never_renamed():
+    with tempfile.TemporaryDirectory() as tmp:
+        ck = Path(tmp) / "base.pt"; ck.write_text("w")
+        bad = _Pred('b1', 0); bad.prediction_std_ratio_val = 0.05; bad.file_path = str(ck)
+        base = _PM({'b1': bad, 'c1': _Pred('c1'), 'd3': _Pred('d3')})
+        s1 = _PM({'b1': _Pred('b1', 1), 'c1': _Pred('c1', 1)}); s2 = _PM({'b1': _Pred('b1', 2), 'c1': _Pred('c1', 2)})
+        seeds = {'seed1': s1, 'seed2': s2}
+        for d in ('seed1', 'seed2'): (Path(tmp) / sl.SEED_DIR_NAME / d).mkdir(parents=True)
+        logs, members = [], {}
+        preds, sizes = sl.build_live_predictors(base, None, Path(tmp), ['b1', 'c1'], lambda dm, d, n: seeds[d.name],
+                                                members_out=members, log=logs.append)
+        assert sizes == {'b1': 2, 'c1': 3}                           # b1 without its collapsed base, c1 untouched
+        assert str(ck) not in members['b1'] and len(members['b1']) == 2
+        assert any('Base lineage b1 collapsed' in m and 'untouched' in m for m in logs) and len(logs) == 1
+        assert ck.exists() and ck.read_text() == "w" and [f.name for f in Path(tmp).glob("*.collapsed")] == []   # never renamed
+
+
+def test_collapsed_base_is_kept_when_it_is_the_only_member_and_one_healthy_seed_replaces_it():
+    with tempfile.TemporaryDirectory() as tmp:
+        bad = _Pred('b1', 0); bad.prediction_std_ratio_val = 0.01
+        logs = []
+        preds, sizes = sl.build_live_predictors(_PM({'b1': bad}), None, Path(tmp), ['b1'], lambda *a: None, log=logs.append)
+        assert sizes == {'b1': 1} and preds[0] is bad and 'only member' in logs[0]
+        (Path(tmp) / sl.SEED_DIR_NAME / 'seed1').mkdir(parents=True)
+        good = _Pred('b1', 1)
+        preds, sizes = sl.build_live_predictors(_PM({'b1': bad}), None, Path(tmp), ['b1'], lambda dm, d, n: _PM({'b1': good}), log=logs.append)
+        assert sizes == {'b1': 1} and preds[0] is good                # not the collapsed base
+
+
+def test_unevaluable_base_is_not_treated_as_collapsed():
+    class Broken(_Pred):
+        @property
+        def prediction_std_ratio_val(self): raise RuntimeError("no val split")
+        @prediction_std_ratio_val.setter
+        def prediction_std_ratio_val(self, v): pass
+    assert sl._base_collapsed(Broken('b1'))[0] is False
+
+
 if __name__ == '__main__':
     for n, f in list(globals().items()):
         if n.startswith('test_'): f(); print('ok', n)

@@ -80,6 +80,24 @@ def _is_collapsed(instance) -> (bool, float, float):
     return (not np.isfinite(psr)) or psr < COLLAPSE_PSR_THRESHOLD, psr, vhr
 
 
+def _collapse_threshold() -> float:
+    from src.pipeline.evaluation import COLLAPSE_PSR_THRESHOLD
+    return COLLAPSE_PSR_THRESHOLD
+
+
+def _base_collapsed(instance) -> (bool, float):
+    """
+    Collapse check for a LIVE base checkpoint (same criterion as `_is_collapsed`). Unlike for a fresh bootstrap, an
+    evaluation error means "unknown" and keeps the member: production checkpoints are never dropped on a doubt.
+    """
+    from src.pipeline.evaluation import COLLAPSE_PSR_THRESHOLD
+    try:
+        psr = float(instance.prediction_std_ratio_val)
+    except Exception:
+        return False, float('nan')
+    return (np.isfinite(psr) and psr < COLLAPSE_PSR_THRESHOLD), psr
+
+
 def refresh_seed_lineages(base_pm, data_manager, data_dir: Path, presets: Sequence[str], load_manager: Callable,
                           n: int = SEED_ENSEMBLE_N, train_epochs: int = 200, patience: int = 10,
                           log: Callable = print) -> Dict[str, str]:
@@ -134,7 +152,8 @@ def refresh_seed_lineages(base_pm, data_manager, data_dir: Path, presets: Sequen
 
 
 def build_live_predictors(base_pm, data_manager, data_dir: Path, presets: Sequence[str], load_manager: Callable,
-                          n: int = SEED_ENSEMBLE_N, max_age_days: int = 30, members_out: Optional[dict] = None) -> (list, Dict[str, int]):
+                          n: int = SEED_ENSEMBLE_N, max_age_days: int = 30, members_out: Optional[dict] = None,
+                          log: Callable = print) -> (list, Dict[str, int]):
     """
     The env's predictor list: per preset a ``SeedEnsemblePredictor`` of the base best + each lineage's best, or the
     plain base predictor when fewer than 2 members exist or their geometry disagrees.
@@ -144,6 +163,10 @@ def build_live_predictors(base_pm, data_manager, data_dir: Path, presets: Sequen
     (predictors in ``presets`` order, {preset: n_members used}). ``max_age_days`` must be the window the base manager was
     loaded with, so base and seed members come from the same generation window. ``members_out``, if given, is filled with
     {preset: [checkpoint file paths of the members used]} for the post-refresh listing.
+
+    A base checkpoint whose PSR is below the collapse threshold is left OUT of the ensemble (logged via ``log``), exactly
+    like a collapsed seed lineage, but the file is never renamed or touched. If no other member exists the base stays
+    (a preset must always have a predictor).
     """
     pms = [load_manager(data_manager, d, max_age_days) for d in seed_lineage_dirs(data_dir, n) if d.exists()]
     predictors, sizes = [], {}
@@ -154,6 +177,15 @@ def build_live_predictors(base_pm, data_manager, data_dir: Path, presets: Sequen
         files = [_best_file(base_pm, preset)] + [_best_file(pm, preset) for pm in pms]
         members = [base] + [m for m in (_best(pm, preset) for pm in pms) if m is not None]
         files = [f for f in files if f]
+        collapsed, psr = _base_collapsed(base)
+        if collapsed:
+            if len(members) > 1:
+                log(f"Base lineage {preset} collapsed (PSR {psr:.3f} < {_collapse_threshold():g}): excluded from the ensemble "
+                    f"(checkpoint left untouched).")
+                members = members[1:]
+                files = files[1:]
+            else:
+                log(f"Base lineage {preset} collapsed (PSR {psr:.3f}) but is the only member: kept.")
         if len(members) > 1:
             try:
                 predictors.append(SeedEnsemblePredictor(members))
@@ -162,7 +194,7 @@ def build_live_predictors(base_pm, data_manager, data_dir: Path, presets: Sequen
                 continue
             except ValueError:       # geometry disagreement: refuse to blend, fall back to the base lineage
                 pass
-        predictors.append(base)
+        predictors.append(members[0])       # the base, or the first healthy member when the base was excluded
         sizes[preset] = 1
         if members_out is not None: members_out[preset] = files[:1]
     return predictors, sizes

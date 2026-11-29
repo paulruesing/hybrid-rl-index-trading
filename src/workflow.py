@@ -8,7 +8,7 @@ from src.pipeline.evaluation import (log_live_predictions, resolve_live_predicti
 from src.pipeline.rl_environments import RLTradingEnv, env_parametrisation_loop, TradeImplementor
 from src.pipeline.seed_lineages import (build_live_predictors, refresh_seed_lineages, describe_ensemble, SEED_ENSEMBLE_N,
                                         describe_members, note_ensemble_series_start, finish_fine_tune)
-from src.pipeline.production_sizing import one_x_long_plan, no_data_plan, PRODUCTION_STRATEGY
+from src.pipeline.production_sizing import one_x_long_plan, no_data_plan, recommendation_message, PRODUCTION_STRATEGY
 from src.pipeline.rl_agents import MultiProductAgent
 from src.pipeline.financial_products import KOCertificate, KOCertificateSet
 from src.pipeline.chatbot import WhatsAppChatbot, MailChatbot, TelegramChatbot
@@ -239,7 +239,8 @@ def _build_env_predictors() -> list:
         predictors, SEED_ENSEMBLE_SIZES = build_live_predictors(pred_manager, data_manager, DATA, _live_presets(),
                                                                 load_live_predictor_manager,
                                                                 max_age_days=PRED_MANAGER_WINDOW_DAYS,
-                                                                members_out=SEED_ENSEMBLE_MEMBERS)
+                                                                members_out=SEED_ENSEMBLE_MEMBERS,
+                                                                log=lambda m: print(m, file=sys.stderr, flush=True))
         try:   # drift series note: predictor names get a '+Nseed' suffix from the first live ensemble day
             note_ensemble_series_start(PREDICTION_TRACKING / "ensemble_series_start.json", SEED_ENSEMBLE_SIZES)
         except Exception as e:
@@ -1275,7 +1276,7 @@ def send_one_x_recommendation(wf_cash, wf_value, wf_shares_p_isin, wf_price_p_is
             log_production_plan(plan)
         except Exception as e:
             chatter(f"Production plan logging failed: {e!r}")
-        chatter(f"[{RECOMMENDATION_STAGE}] Recommendation: {PRODUCTION_STRATEGY}. {plan['note']}")
+        chatter(recommendation_message(RECOMMENDATION_STAGE, plan))
         if trade_str_list:
             chatter(f"[{RECOMMENDATION_STAGE}] The resulting recommended trades are:")
             for trade_str in trade_str_list:

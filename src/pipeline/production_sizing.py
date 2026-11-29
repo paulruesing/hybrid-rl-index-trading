@@ -123,3 +123,13 @@ def no_data_plan(reason: str) -> dict:
     """ A plan row for runs that could not derive a recommendation (wikifolio data missing, sizing raised). """
     return dict(status='no_data', target_isin=None, leverage=np.nan, target_shares=0.0, exposure=np.nan, balance=np.nan,
                 trades=[], note=f"No 1x recommendation today: {reason}")
+
+
+NO_RECOMMENDATION_STATUSES = ('no_data', 'no_product', 'no_price')
+
+
+def recommendation_message(stage: str, plan: dict, strategy: str = PRODUCTION_STRATEGY) -> str:
+    """ Telegram headline for a plan. A plan without a recommendation must not carry the 1x long headline (R16a). """
+    if plan.get('status') in NO_RECOMMENDATION_STATUSES:
+        return f"[{stage}] Keine Empfehlung. {plan['note']}"
+    return f"[{stage}] Recommendation: {strategy}. {plan['note']}"

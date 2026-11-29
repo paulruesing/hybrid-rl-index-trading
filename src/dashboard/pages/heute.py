@@ -56,8 +56,10 @@ try:
             stale_note = (f"<div class='hr-small' style='margin-top:10px'>{th.status_dot('amber', 16)} "
                           f"Heute kein Plan. Dieser stammt vom {fmt_date(ts, True, True)} ({fmt_age(ts, now)}).</div>")
         th.card(
-            f"<div class='hr-reco'><span class='hr-big' style='color:{th.BLUE}'>▲ LONG</span>"
-            f"<span class='hr-big' style='font-weight:700'>1×</span><span class='hr-muted'> · {th.esc(status_de)}</span></div>"
+            ("<div class='hr-reco'><span class='hr-big' style='color:var(--hr-grey, #888)'>Keine Empfehlung</span>"
+             f"<span class='hr-muted'> · {th.esc(status_de)}</span></div>" if no_plan else
+             f"<div class='hr-reco'><span class='hr-big' style='color:{th.BLUE}'>▲ LONG</span>"
+             f"<span class='hr-big' style='font-weight:700'>1×</span><span class='hr-muted'> · {th.esc(status_de)}</span></div>")
             + ("" if no_plan else
                f"<div class='hr-small' style='margin-top:8px'>Ziel-ISIN <code>{th.esc(str(pl['target_isin']))}</code> · "
                f"Hebel {fmt_num(pl['leverage'], 2)}× · aktuelle Exponierung {fmt_num(exp, 2)}×</div>") +
