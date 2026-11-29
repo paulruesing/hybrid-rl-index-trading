@@ -89,6 +89,21 @@ try:
 except Exception as e:
     th.unavailable(f"Empfehlung konnte nicht geladen werden: {e}")
 
+# ------------------------------------------------------------------ 2b. research signal (ADR-0016)
+try:
+    rs = da.load_research_signal()
+    if rs.ok:
+        r_last = rs.data.iloc[-1]
+        th.card(
+            f"<div class='hr-small'><b>{th.esc(str(r_last['agent_action']))}</b> · mittleres Potenzial "
+            f"{fmt_num(r_last['avg_potential_pct'], 2)} %</div>"
+            f"<div class='hr-muted' style='margin-top:8px'>Entscheidung des LSTM-Agenten vom {fmt_date(r_last['timestamp'], True, True)}. "
+            f"Nur zur Beobachtung: die Empfehlung oben ist 1× long (ADR-0016), unabhängig von diesem Signal.</div>",
+            eyebrow="Forschungssignal · DEVELOPMENT",
+        )
+except Exception as e:
+    th.unavailable(f"Forschungssignal konnte nicht geladen werden: {e}")
+
 # ------------------------------------------------------------------ 3. per-predictor signal
 st.subheader("Signal je Modell")
 try:

@@ -6,6 +6,7 @@ from src.pipeline.predictors import PredictorManager, predictor_parametrisation_
 from src.pipeline.evaluation import (log_live_predictions, resolve_live_predictions,
                                      compute_live_drift_metrics, load_latest_baseline, evaluate_drift)
 from src.pipeline.rl_environments import RLTradingEnv, env_parametrisation_loop, TradeImplementor
+from src.pipeline.production_sizing import one_x_long_plan, PRODUCTION_STRATEGY
 from src.pipeline.rl_agents import MultiProductAgent
 from src.pipeline.financial_products import KOCertificate, KOCertificateSet
 from src.pipeline.chatbot import WhatsAppChatbot, MailChatbot, TelegramChatbot
@@ -782,6 +783,17 @@ def log_trade_recommendations(action_log: dict) -> None:
     pd.DataFrame(rows).to_csv(log_path, mode='a', header=not log_path.exists(), index=False)
 
 
+def log_research_signal(action_label: str, avg_potential: float, simulated_trades: dict) -> None:
+    """ Append the LSTM agent's decision (ADR-0016: research signal, NOT the recommendation) to research_signal_log.csv. """
+    log_path = PREDICTION_TRACKING / "research_signal_log.csv"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    row = {'signal_timestamp': datetime.now().strftime('%Y-%m-%d %H_%M_%S'), 'agent_action': action_label,
+           'avg_potential_pct': round(float(avg_potential) * 100, 4),
+           'simulated_trades': json.dumps([{'isin': d['isin'], 'action': d['action'], 'amount': float(d['amount'])}
+                                           for d in simulated_trades.values()])}
+    pd.DataFrame([row]).to_csv(log_path, mode='a', header=not log_path.exists(), index=False)
+
+
 def describe_drift_status(n_last_checks: int = 10) -> str:
     """ Formatted tail of `data/prediction_tracking/drift_checks.csv` -- read-only, mirrors describe_scrape_status. """
     log_file_path = PREDICTION_TRACKING / "drift_checks.csv"
@@ -1249,11 +1261,10 @@ def predict_and_trade(add_missing_isins: bool = False):
                                                  start_new_episode_if_finished=False,
                                                  trade_implementation_callback=trade_implementor)  # step env
 
-    try:  # persist the recommendation regardless of half_execution -- it's still today's real
-         # recommendation even if cash/holdings info was stale (monitoring must never break trading):
-        log_trade_recommendations(trade_implementor.action_log)
+    try:  # ADR-0016: the agent's decision is a RESEARCH signal; trade_log.csv holds the production recommendation
+        log_research_signal(info['Action'], avg_potential, trade_implementor.action_log)
     except Exception as e:
-        chatter(f"Trade recommendation logging failed: {e!r}")
+        chatter(f"Research signal logging failed: {e!r}")
 
     # except: (todo)
 
@@ -1268,40 +1279,46 @@ def predict_and_trade(add_missing_isins: bool = False):
     prediction_str = "\n".join(predictions_str_list)  # will be included in next str:
     explanatory_string = (f"Based on the *predictions*\n\n{prediction_str}\n\n"
                           f"-> an *average predicted potential of {avg_potential * 100:+.2f} %/"
-                          f"{env.potential_horizon_days}d*, the agent wants to *{info['Action']}*!")
+                          f"{env.potential_horizon_days}d*, the agent would *{info['Action']}* (research signal, not the recommendation).")
     # image_path, not attachment_path/subject -- those were MailChatbot-specific kwargs TelegramChatbot's
     # send_message doesn't accept (2026-07-29, switch to Telegram-only); the subject line is folded into
     # the message text instead, since Telegram messages don't have a separate subject field.
-    chatter.send_message(message=f"*TradingBot: New Prediction* [{RECOMMENDATION_STAGE}]\n\n{explanatory_string}",  # include prediction plot
+    chatter.send_message(message=f"*TradingBot: Forschungssignal* [{RECOMMENDATION_STAGE}]\n\n{explanatory_string}",  # include prediction plot
                          image_path=filemgmt.most_recent_file(PREDICTION_PLOTS, ".png", "Prediction Visualisation"))
 
     if half_execution:
         chatter("Since information about cash and holdings is outdated, I cannot derive the respective trades.")
         return
 
-    ### execute / tell how to execute action:
-    # status messages:
+    ### production recommendation (ADR-0016 B): 1x long, independent of the agent's decision
     chatter(f"Currently we have {wf_cash:.2f} EUR cash in the wikifolio ({wf_cash / wf_value * 100:.2f}%).")
-    trade_str_list = []  # describe recommended trades:
-    desk_isins = list(wf_shares_p_isin.keys())
-    for trade_dict in trade_implementor.action_log.values():
-        if trade_dict["completed"]: continue  # only uncompleted trade
-        # a freshly scraped ISIN need not be on the wikifolio trading desk yet -- this used to raise
-        # ValueError after the prediction message had already gone out (#70)
-        desk_str = (f"This is row {desk_isins.index(trade_dict['isin'])} in wikifolio's trading desk."
-                    if trade_dict['isin'] in desk_isins else
-                    "It is NOT on wikifolio's trading desk yet -- add it to the watchlist first.")
-        trade_str_list.append(
-            f"*{trade_dict['action']} {trade_dict['amount'].item() if isinstance(trade_dict['amount'], np.float16) else trade_dict['amount']} shares* of {trade_dict['isin']}. {desk_str}")
-
-    if len(trade_str_list) > 0:
-        chatter(f"[{RECOMMENDATION_STAGE}] The resulting recommended trades are:")  # send via chatbot
-        for trade_str in trade_str_list:
-            chatter(trade_str)
-            print(trade_str)
-        chatter(f"Tap the following link to conduct the trades:")
-        chatter("https://www.wikifolio.com/de/de/meine-wikifolios/trade/wfprtresen")
-    else: chatter("No trades proposed.")
+    try:
+        plan = one_x_long_plan(env.product_set, env.current_step_timestamp, wf_cash, wf_shares_p_isin)
+    except Exception as e:  # never crash the evening run over the sizing step
+        chatter(f"[{RECOMMENDATION_STAGE}] Could not derive the 1x long recommendation: {e!r}")
+        plan = None
+    if plan is not None:
+        prod = TradeImplementor()
+        trade_str_list = []
+        desk_isins = list(wf_shares_p_isin.keys())
+        for t in plan['trades']:
+            prod(isin=t['isin'], amount=t['amount'], action=t['action'])
+            desk_str = (f"This is row {desk_isins.index(t['isin'])} in wikifolio's trading desk."
+                        if t['isin'] in desk_isins else
+                        "It is NOT on wikifolio's trading desk yet -- add it to the watchlist first.")
+            trade_str_list.append(f"*{t['action']} {t['amount']:g} shares* of {t['isin']}. {desk_str}")
+        try:
+            log_trade_recommendations(prod.action_log)
+        except Exception as e:
+            chatter(f"Trade recommendation logging failed: {e!r}")
+        chatter(f"[{RECOMMENDATION_STAGE}] Recommendation: {PRODUCTION_STRATEGY}. {plan['note']}")
+        if trade_str_list:
+            chatter(f"[{RECOMMENDATION_STAGE}] The resulting recommended trades are:")
+            for trade_str in trade_str_list:
+                chatter(trade_str)
+                print(trade_str)
+            chatter("Tap the following link to conduct the trades:")
+            chatter("https://www.wikifolio.com/de/de/meine-wikifolios/trade/wfprtresen")
     chatter(f"Now the environment is at {env.current_step_timestamp}.")
 
 
@@ -1550,8 +1567,8 @@ def responsive_workflow_process(shared_input_str: multiprocessing.Array, shared_
     # First message after every (re)start: what changed in behaviour, so a restart is never silent
     # (reviewer R2 item 3, Paul-approved cap 2 per ADR-0014). A failure here must not stop the scheduler.
     try:
-        chatter(f"Workflow started. Cap {env.max_direction_exposure:g} active, trims possible "
-                f"(a direction above the cap is sold down to it; see FINDINGS_LEDGER.md #74).")
+        chatter(f"Workflow started. Recommendation: {PRODUCTION_STRATEGY} (ADR-0016). The LSTM agent runs as a research "
+                f"signal only (cap {env.max_direction_exposure:g}, FINDINGS_LEDGER.md #74).")
     except Exception as e:
         print(f"startup message failed: {e!r}", file=sys.stderr, flush=True)
 
