@@ -10,6 +10,7 @@ for these is `^SP500TR` (S&P 500 TR); `^XNDX` and `^SX5T` return nothing (checke
 
 | ticker      | index           | return_type  | currency |
 |-------------|-----------------|--------------|----------|
+| ^GDAXI      | DAX             | total_return | EUR      |
 | ^GSPC       | S&P 500         | price        | USD      |
 | ^SP500TR    | S&P 500 TR      | total_return | USD      |
 | ^NDX        | Nasdaq-100      | price        | USD      |
@@ -27,6 +28,8 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 UNIVERSE = {
+    # Added 2026-11-29 for PHASE2_PLAN (D1 and the U4 basket read every index from this one table).
+    "^GDAXI": dict(name="DAX (performance index)", return_type="total_return", currency="EUR"),
     "^GSPC": dict(name="S&P 500", return_type="price", currency="USD"),
     "^SP500TR": dict(name="S&P 500 Total Return", return_type="total_return", currency="USD"),
     "^NDX": dict(name="Nasdaq-100", return_type="price", currency="USD"),
