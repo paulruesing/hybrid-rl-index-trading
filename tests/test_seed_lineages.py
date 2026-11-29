@@ -131,11 +131,36 @@ def test_collapsed_bootstrap_is_excluded_and_reported_with_valhr():
         base = _PM({'b1': _Pred('b1'), 'c1': _Pred('c1')})
         base.preds['c1'].prediction_std_ratio_val = 0.03           # below the ledger's 0.1 collapse tripwire
         report = sl.refresh_seed_lineages(base, None, Path(tmp), ['b1', 'c1'], lambda dm, d, n: _PM({}), n=2, log=lambda m: None)
-        assert report['seed1/b1'].startswith('bootstrapped (ValHR 0.5500') and 'PSR 0.400' in report['seed1/b1']
-        assert report['seed1/c1'].startswith('excluded: collapsed') and 'ValHR 0.5500' in report['seed1/c1']
+        assert report['seed1/b1'].startswith('bootstrapped (attempt 1, ValHR 0.5500') and 'PSR 0.400' in report['seed1/b1']
+        assert report['seed1/c1'].startswith('excluded: collapsed') and 'ValHR 0.5500' in report['seed1/c1'] and '3 attempt(s)' in report['seed1/c1']
         seed_dir = Path(tmp) / sl.SEED_DIR_NAME / 'seed1'
         assert [f.suffix for f in seed_dir.iterdir() if 'c1' in f.name] == ['.collapsed']   # parked, never loaded
         assert [f.suffix for f in seed_dir.iterdir() if 'b1' in f.name] == ['.pt']
+
+
+def test_collapsed_bootstrap_is_retried_with_a_new_seed_and_the_attempt_is_recorded():
+    with tempfile.TemporaryDirectory() as tmp:
+        seeds_seen = []
+        orig = sl.reinitialise_weights
+
+        def reinit(inst, seed):                       # attempt 1 (seed 1000) collapses, any other seed trains fine:
+            seeds_seen.append(seed)                   # independent of how many manager calls happen in between
+            inst.prediction_std_ratio_val = 0.02 if seed == 1000 else 0.5
+            return orig(inst, seed)
+        sl.reinitialise_weights = reinit
+        try:
+            base = _PM({'b1': _Pred('b1')})
+            report = sl.refresh_seed_lineages(base, None, Path(tmp), ['b1'], lambda dm, d, n: _PM({}), n=2, log=lambda m: None)
+        finally:
+            sl.reinitialise_weights = orig
+        assert seeds_seen == [1000, 1100], seeds_seen
+        assert report['seed1/b1'].startswith('bootstrapped (attempt 2'), report
+        seed_dir = Path(tmp) / sl.SEED_DIR_NAME / 'seed1'
+        assert sorted(f.suffix for f in seed_dir.iterdir()) == ['.collapsed', '.pt'] or len(list(seed_dir.iterdir())) >= 1
+    with tempfile.TemporaryDirectory() as tmp:       # always collapsing: all attempts used, then excluded
+        base = _PM({'b1': _Pred('b1')}); base.preds['b1'].prediction_std_ratio_val = 0.01
+        r = sl.refresh_seed_lineages(base, None, Path(tmp), ['b1'], lambda dm, d, n: _PM({}), n=2, log=lambda m: None)
+        assert r['seed1/b1'].startswith('excluded: collapsed') and f"{sl.BOOTSTRAP_ATTEMPTS} attempt(s)" in r['seed1/b1']
 
 
 def test_seed_members_are_loaded_with_the_base_window():

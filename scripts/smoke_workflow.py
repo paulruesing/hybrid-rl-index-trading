@@ -237,6 +237,10 @@ def step_c(wf, rec, root: Path) -> None:
           f"messages={sum('Forschungssignal' in m for m in msgs)}")
     check("c5 production recommendation message names 1x long (ADR-0016)",
           any("Recommendation: 1x long" in m and "[DEVELOPMENT]" in m for m in msgs), "")
+    i_rec = next((i for i, m in enumerate(msgs) if "Recommendation: 1x long" in m), None)
+    i_res = next((i for i, m in enumerate(msgs) if "Forschungssignal" in m), None)
+    check("c5b the 1x recommendation is sent BEFORE the research signal (R11b.5)",
+          i_rec is not None and i_res is not None and i_rec < i_res, f"recommendation at {i_rec}, research at {i_res}")
     plan_log = wf.PREDICTION_TRACKING / "production_plan_log.csv"
     check("c6 production_plan_log.csv has today's plan row with the strategy column",
           plan_log.exists() and "1x long" in plan_log.read_text().splitlines()[-1] and "strategy" in plan_log.read_text().splitlines()[0],
@@ -259,6 +263,33 @@ def step_c(wf, rec, root: Path) -> None:
     finally:
         wf.agent.predict = orig_predict
     msgs2 = rec.texts(start2)
+    import selenium.common
+    plan_path = wf.PREDICTION_TRACKING / "production_plan_log.csv"
+    # R14: wikifolio scrape fails -> no_data row with the reason, research still runs
+    orig_scrape = wi.scrape_portfolio_holdings_from_wikifolio
+    n_rows = len(plan_path.read_text().splitlines())
+    wi.scrape_portfolio_holdings_from_wikifolio = lambda d: (_ for _ in ()).throw(selenium.common.WebDriverException("smoke: wikifolio down"))
+    start3, err3 = len(rec.sent), None
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            wf.predict_and_trade()
+    except BaseException:
+        err3 = traceback.format_exc()
+    last_row = plan_path.read_text().splitlines()[-1]
+    check("c8 wikifolio scrape fails: 'no_data' plan row with reason, research signal still sent",
+          err3 is None and len(plan_path.read_text().splitlines()) == n_rows + 1 and ",no_data," in last_row and "could not be fetched" in last_row
+          and any("Forschungssignal" in m for m in rec.texts(start3)), (err3 or last_row)[-200:])
+    # R14: a zero total value must not raise before the plan
+    wi.scrape_portfolio_holdings_from_wikifolio = lambda d: (cash, 0.0, dict(holdings), {})
+    start4, err4 = len(rec.sent), None
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            wf.predict_and_trade()
+    except BaseException:
+        err4 = traceback.format_exc()
+    check("c9 zero wikifolio total: no exception, plan still derived", err4 is None
+          and any("Recommendation: 1x long" in m or "Could not derive" in m for m in rec.texts(start4)), (err4 or "")[-200:])
+    wi.scrape_portfolio_holdings_from_wikifolio = orig_scrape
     check("c7 raising agent: predict_and_trade returns, failure tagged, 1x recommendation still sent",
           err2 is None and any("[RESEARCH SIGNAL FAILED]" in m for m in msgs2)
           and any("Recommendation: 1x long" in m and "[DEVELOPMENT]" in m for m in msgs2),

@@ -8,7 +8,7 @@ from src.pipeline.evaluation import (log_live_predictions, resolve_live_predicti
 from src.pipeline.rl_environments import RLTradingEnv, env_parametrisation_loop, TradeImplementor
 from src.pipeline.seed_lineages import (build_live_predictors, refresh_seed_lineages, describe_ensemble, SEED_ENSEMBLE_N,
                                         describe_members, note_ensemble_series_start, finish_fine_tune)
-from src.pipeline.production_sizing import one_x_long_plan, PRODUCTION_STRATEGY
+from src.pipeline.production_sizing import one_x_long_plan, no_data_plan, PRODUCTION_STRATEGY
 from src.pipeline.rl_agents import MultiProductAgent
 from src.pipeline.financial_products import KOCertificate, KOCertificateSet
 from src.pipeline.chatbot import WhatsAppChatbot, MailChatbot, TelegramChatbot
@@ -1242,6 +1242,49 @@ def update_env_from_scrape(add_missing_isins: bool = False) -> tuple[float, floa
     return wf_cash, wf_value, wf_shares_p_isin, wf_price_p_isin
 
 
+def send_one_x_recommendation(wf_cash, wf_value, wf_shares_p_isin, wf_price_p_isin) -> None:
+    """ Derive, log and send the production 1x long recommendation (ADR-0016). Never raises on sizing errors. """
+    ### production recommendation (ADR-0016 B): 1x long, independent of the agent's decision
+    cash_pct = f"{wf_cash / wf_value * 100:.2f}%" if wf_value else "n/a"   # a zero total must not raise before the plan
+    chatter(f"Currently we have {wf_cash:.2f} EUR cash in the wikifolio ({cash_pct}).")
+    try:
+        plan = one_x_long_plan(env.product_set, env.current_step_timestamp, wf_cash, wf_shares_p_isin,
+                               total_value=wf_value, held_prices=wf_price_p_isin)
+    except Exception as e:  # never crash the evening run over the sizing step
+        chatter(f"[{RECOMMENDATION_STAGE}] Could not derive the 1x long recommendation: {e!r}")
+        plan = None
+        try:
+            log_production_plan(no_data_plan(f"sizing failed ({e!r})"))
+        except Exception as e2:
+            chatter(f"Production plan logging failed: {e2!r}")
+    if plan is not None:
+        prod = TradeImplementor()
+        trade_str_list = []
+        desk_isins = list(wf_shares_p_isin.keys())
+        for t in plan['trades']:
+            prod(isin=t['isin'], amount=t['amount'], action=t['action'])
+            desk_str = (f"This is row {desk_isins.index(t['isin'])} in wikifolio's trading desk."
+                        if t['isin'] in desk_isins else
+                        "It is NOT on wikifolio's trading desk yet -- add it to the watchlist first.")
+            trade_str_list.append(f"*{t['action']} {t['amount']:g} shares* of {t['isin']}. {desk_str}")
+        try:
+            log_trade_recommendations(prod.action_log)
+        except Exception as e:
+            chatter(f"Trade recommendation logging failed: {e!r}")
+        try:  # every run, hold included: the dashboard shows TODAY's plan, never a stale trade
+            log_production_plan(plan)
+        except Exception as e:
+            chatter(f"Production plan logging failed: {e!r}")
+        chatter(f"[{RECOMMENDATION_STAGE}] Recommendation: {PRODUCTION_STRATEGY}. {plan['note']}")
+        if trade_str_list:
+            chatter(f"[{RECOMMENDATION_STAGE}] The resulting recommended trades are:")
+            for trade_str in trade_str_list:
+                chatter(trade_str)
+                print(trade_str)
+            chatter("Tap the following link to conduct the trades:")
+            chatter("https://www.wikifolio.com/de/de/meine-wikifolios/trade/wfprtresen")
+
+
 def run_research_signal() -> None:
     """
     The LSTM agent's decision as a RESEARCH signal (ADR-0016): predict, step the env, log, send the Telegram message.
@@ -1355,56 +1398,32 @@ def predict_and_trade(add_missing_isins: bool = False):
     chatter("Now inferring today's predictions.")
     chatter(f"Currently the environment is at {env.current_step_timestamp}.")
 
-    ### research signal (agent); a failure here must never keep the 1x recommendation from going out
+    ### production recommendation FIRST (R11b.5): nothing in the research block may delay it
+    try:  # the sizing reads prices at the latest bar; the research step below needs the env one bar earlier
+        env.current_step = env.total_steps - 1
+    except Exception:
+        pass
+    if half_execution:
+        chatter("Since information about cash and holdings is outdated, I cannot derive the respective trades.")
+        try:   # the dashboard must say WHY there is no plan today
+            log_production_plan(no_data_plan("wikifolio cash/holdings could not be fetched"))
+        except Exception as e:
+            chatter(f"Production plan logging failed: {e!r}")
+    else:
+        send_one_x_recommendation(wf_cash, wf_value, wf_shares_p_isin, wf_price_p_isin)
+
+    ### research signal (agent) afterwards; a failure here is tagged and cannot affect the recommendation already sent
+    env.current_step = env.total_steps - 2
     try:
         run_research_signal()
     except Exception as e:
         import traceback
         print(traceback.format_exc(), file=sys.stderr, flush=True)
-        chatter(f"[RESEARCH SIGNAL FAILED] {e!r} -- the 1x recommendation below is unaffected.")
-        try:  # a failure before env.step leaves the env one bar behind; the sizing reads prices at the latest bar
+        chatter(f"[RESEARCH SIGNAL FAILED] {e!r} -- the 1x recommendation above is unaffected.")
+        try:
             env.current_step = env.total_steps - 1
         except Exception:
             pass
-
-    if half_execution:
-        chatter("Since information about cash and holdings is outdated, I cannot derive the respective trades.")
-        return
-
-    ### production recommendation (ADR-0016 B): 1x long, independent of the agent's decision
-    chatter(f"Currently we have {wf_cash:.2f} EUR cash in the wikifolio ({wf_cash / wf_value * 100:.2f}%).")
-    try:
-        plan = one_x_long_plan(env.product_set, env.current_step_timestamp, wf_cash, wf_shares_p_isin,
-                               total_value=wf_value, held_prices=wf_price_p_isin)
-    except Exception as e:  # never crash the evening run over the sizing step
-        chatter(f"[{RECOMMENDATION_STAGE}] Could not derive the 1x long recommendation: {e!r}")
-        plan = None
-    if plan is not None:
-        prod = TradeImplementor()
-        trade_str_list = []
-        desk_isins = list(wf_shares_p_isin.keys())
-        for t in plan['trades']:
-            prod(isin=t['isin'], amount=t['amount'], action=t['action'])
-            desk_str = (f"This is row {desk_isins.index(t['isin'])} in wikifolio's trading desk."
-                        if t['isin'] in desk_isins else
-                        "It is NOT on wikifolio's trading desk yet -- add it to the watchlist first.")
-            trade_str_list.append(f"*{t['action']} {t['amount']:g} shares* of {t['isin']}. {desk_str}")
-        try:
-            log_trade_recommendations(prod.action_log)
-        except Exception as e:
-            chatter(f"Trade recommendation logging failed: {e!r}")
-        try:  # every run, hold included: the dashboard shows TODAY's plan, never a stale trade
-            log_production_plan(plan)
-        except Exception as e:
-            chatter(f"Production plan logging failed: {e!r}")
-        chatter(f"[{RECOMMENDATION_STAGE}] Recommendation: {PRODUCTION_STRATEGY}. {plan['note']}")
-        if trade_str_list:
-            chatter(f"[{RECOMMENDATION_STAGE}] The resulting recommended trades are:")
-            for trade_str in trade_str_list:
-                chatter(trade_str)
-                print(trade_str)
-            chatter("Tap the following link to conduct the trades:")
-            chatter("https://www.wikifolio.com/de/de/meine-wikifolios/trade/wfprtresen")
     chatter(f"Now the environment is at {env.current_step_timestamp}.")
 
 

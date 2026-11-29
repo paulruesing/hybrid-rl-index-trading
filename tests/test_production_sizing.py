@@ -107,6 +107,12 @@ def test_unpriced_first_choice_falls_through_to_next_candidate():
     assert one_x_long_plan(ps, TS0, cash=1400.0, holdings={})['status'] == 'no_price'
 
 
+def test_no_data_plan_carries_status_and_reason():
+    from src.pipeline.production_sizing import no_data_plan
+    p = no_data_plan("wikifolio cash/holdings could not be fetched")
+    assert p['status'] == 'no_data' and p['trades'] == [] and 'could not be fetched' in p['note'] and p['target_isin'] is None
+
+
 if __name__ == '__main__':
     for n, f in list(globals().items()):
         if n.startswith('test_'): f(); print('ok', n)

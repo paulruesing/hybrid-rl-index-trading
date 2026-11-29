@@ -117,3 +117,9 @@ def one_x_long_plan(product_set, ts, cash: float, holdings: Mapping[str, float],
             + ("already there, hold." if not trades else f"{len(trades)} trade(s)."))
     return dict(status=status, target_isin=target, leverage=lev, target_shares=target_shares,
                 exposure=exposure, balance=balance, trades=trades, note=note)
+
+
+def no_data_plan(reason: str) -> dict:
+    """ A plan row for runs that could not derive a recommendation (wikifolio data missing, sizing raised). """
+    return dict(status='no_data', target_isin=None, leverage=np.nan, target_shares=0.0, exposure=np.nan, balance=np.nan,
+                trades=[], note=f"No 1x recommendation today: {reason}")
