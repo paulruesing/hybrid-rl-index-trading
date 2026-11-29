@@ -29,9 +29,13 @@ class _Pred:
         self.daily_prediction_hour, self.predict_before_daily_prediction_hour = 16, None
         self.use_volume_feature, self.verbose = False, False
         self.lstm_model, self.trained, self.model_save_directory = _Net(), None, None
+        self.prediction_std_ratio_val, self.hit_rate_val = 0.4, 0.55
+        self.file_path = f"/x/2026-11-2{seed} 18_30_00 LSTM Model SR60 RW{rw} FH3 Layers3 Size64 TrainL1 ValL1 TrainHR0.5 ValHR0.55.pt"
 
     def run_training(self, custom_n_epochs=None, custom_early_stopping_patience=None):
         self.trained = (custom_n_epochs, custom_early_stopping_patience, self.model_save_directory)
+        if self.model_save_directory is not None and Path(self.model_save_directory).is_dir():
+            (Path(self.model_save_directory) / f"new_{self.name}.pt").write_text("w")      # a checkpoint was written
 
     def predict(self, *a, **k):
         return np.array([self.rolling_window_size * 1.0]), ["d"]
@@ -41,7 +45,8 @@ class _PM:
     def __init__(self, preds): self.preds = preds        # {preset: _Pred}
     def get_predictors_by_type_sorted(self, architecture, preset_type, return_instances, k_best):
         p = self.preds.get(preset_type)
-        return [p] if p is not None else []
+        if p is None: return []
+        return [p] if return_instances else [{"file_path": p.file_path}]
 
 
 def test_reinitialise_weights_changes_all_weights_and_is_seeded():
@@ -69,10 +74,10 @@ def test_refresh_bootstraps_missing_and_fine_tunes_existing_and_isolates_failure
             loaded.append(directory.name)
             return _PM({'c1': existing} if directory.name == 'seed1' else {})
         report = sl.refresh_seed_lineages(base, None, Path(tmp), ['b1', 'c1', 'd3'], load_manager, patience=10, log=lambda m: None)
-        assert report['seed1/c1'] == 'fine-tuned' and existing.trained[:2] == (200, 10)
-        assert report['seed1/b1'] == 'bootstrapped' and report['seed2/c1'] == 'bootstrapped'
-        assert all(v in ('fine-tuned', 'bootstrapped') for v in report.values()), report
-        assert report['seed1/d3'] == 'bootstrapped' and report['seed2/d3'] == 'bootstrapped'
+        assert report['seed1/c1'].startswith('fine-tuned') and existing.trained[:2] == (200, 10)
+        assert report['seed1/b1'].startswith('bootstrapped') and report['seed2/c1'].startswith('bootstrapped')
+        assert all(v.startswith(('fine-tuned', 'bootstrapped')) for v in report.values()), report
+        assert report['seed1/d3'].startswith('bootstrapped') and report['seed2/d3'].startswith('bootstrapped')
         assert (Path(tmp) / 'saved_models_seeds' / 'seed1').is_dir() and (Path(tmp) / 'saved_models_seeds' / 'seed2').is_dir()
 
 
@@ -82,7 +87,7 @@ def test_failed_member_does_not_stop_the_others():
             def run_training(self, **k): raise RuntimeError("no data")
         base = _PM({'b1': _Bad('b1'), 'c1': _Pred('c1')})
         report = sl.refresh_seed_lineages(base, None, Path(tmp), ['b1', 'c1'], lambda dm, d, n: _PM({}), log=lambda m: None)
-        assert report['seed1/b1'].startswith('failed') and report['seed1/c1'] == 'bootstrapped'
+        assert report['seed1/b1'].startswith('failed') and report['seed1/c1'].startswith('bootstrapped')
 
 
 def test_build_live_predictors_ensemble_fallback_and_geometry_refusal():
@@ -105,11 +110,66 @@ def test_no_lineages_yet_means_plain_base_predictors():
         assert sizes == {'b1': 1} and not isinstance(preds[0], SeedEnsemblePredictor)
 
 
-def test_workflow_hands_new_predictors_to_env_after_fine_tune():
-    src = (Path(__file__).resolve().parents[1] / 'src' / 'workflow.py').read_text()
-    ft = src[src.index("def fine_tune_predictors("):src.index("def parametrize_predictors")]
-    assert "refresh_seed_lineages(" in ft and "env.predictor_instances = _build_env_predictors()" in ft
-    assert "predictor_instances=_build_env_predictors()" in src
+def test_ensemble_drops_a_member_that_raises_or_returns_nan_and_survives():
+    class _Raises(_Pred):
+        def predict(self, *a, **k): raise RuntimeError("boom")
+    class _Nan(_Pred):
+        def predict(self, *a, **k): return np.array([np.nan]), ["d"]
+    good = _Pred('b1', 1, rw=42); good2 = _Pred('b1', 2, rw=42)
+    e = SeedEnsemblePredictor([good, _Raises('b1', 3, rw=42), _Nan('b1', 4, rw=42), good2])
+    prices, dates = e.predict()
+    assert prices.tolist() == [42.0] and len(e.last_dropped) == 2
+    e_all = SeedEnsemblePredictor([_Raises('b1', 3, rw=42)])
+    try:
+        e_all.predict(); assert False
+    except RuntimeError as err:
+        assert "every member failed" in str(err)
+
+
+def test_collapsed_bootstrap_is_excluded_and_reported_with_valhr():
+    with tempfile.TemporaryDirectory() as tmp:
+        base = _PM({'b1': _Pred('b1'), 'c1': _Pred('c1')})
+        base.preds['c1'].prediction_std_ratio_val = 0.03           # below the ledger's 0.1 collapse tripwire
+        report = sl.refresh_seed_lineages(base, None, Path(tmp), ['b1', 'c1'], lambda dm, d, n: _PM({}), n=2, log=lambda m: None)
+        assert report['seed1/b1'].startswith('bootstrapped (ValHR 0.5500') and 'PSR 0.400' in report['seed1/b1']
+        assert report['seed1/c1'].startswith('excluded: collapsed') and 'ValHR 0.5500' in report['seed1/c1']
+        seed_dir = Path(tmp) / sl.SEED_DIR_NAME / 'seed1'
+        assert [f.suffix for f in seed_dir.iterdir() if 'c1' in f.name] == ['.collapsed']   # parked, never loaded
+        assert [f.suffix for f in seed_dir.iterdir() if 'b1' in f.name] == ['.pt']
+
+
+def test_seed_members_are_loaded_with_the_base_window():
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / sl.SEED_DIR_NAME / 'seed1').mkdir(parents=True)
+        seen = []
+        sl.build_live_predictors(_PM({'b1': _Pred('b1')}), None, Path(tmp), ['b1'],
+                                 lambda dm, d, n: seen.append(n) or _PM({}), n=2, max_age_days=10)
+        assert seen == [10]
+
+
+def test_member_listing_has_checkpoint_names_and_dates_and_marker_is_written_once():
+    with tempfile.TemporaryDirectory() as tmp:
+        for s_ in (1, 2): (Path(tmp) / sl.SEED_DIR_NAME / f"seed{s_}").mkdir(parents=True)
+        base = _PM({'b1': _Pred('b1', 0)}); seeds = {'seed1': _PM({'b1': _Pred('b1', 1)}), 'seed2': _PM({'b1': _Pred('b1', 2)})}
+        out = {}
+        preds, sizes = sl.build_live_predictors(base, None, Path(tmp), ['b1'], lambda dm, d, n: seeds[d.name], members_out=out)
+        text = sl.describe_members(out)
+        assert text.count('(2026-11-2') == 3 and text.startswith('Ensemble members:') and 'b1:' in text
+        marker = Path(tmp) / 'ensemble_series_start.json'
+        assert sl.note_ensemble_series_start(marker, sizes) and not sl.note_ensemble_series_start(marker, sizes)
+        assert '"first_ensemble_date"' in marker.read_text()
+        assert not sl.note_ensemble_series_start(Path(tmp) / 'none.json', {'b1': 1})
+
+
+def test_finish_fine_tune_hands_new_predictors_to_the_env_and_degrades_on_error():
+    class _Env: predictor_instances = ['old']
+    env, said, calls = _Env(), [], []
+    sl.finish_fine_tune(lambda: calls.append('reload'), lambda: ['new'], env, said.append, lambda: "members listing")
+    assert calls == ['reload'] and env.predictor_instances == ['new'] and said == ['members listing']
+    env2, said2 = _Env(), []
+    def boom(): raise RuntimeError("nope")
+    sl.finish_fine_tune(lambda: None, boom, env2, said2.append)
+    assert env2.predictor_instances == ['old'] and 'Could not hand the new predictors' in said2[0]
 
 
 if __name__ == '__main__':

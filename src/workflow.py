@@ -6,7 +6,8 @@ from src.pipeline.predictors import PredictorManager, predictor_parametrisation_
 from src.pipeline.evaluation import (log_live_predictions, resolve_live_predictions,
                                      compute_live_drift_metrics, load_latest_baseline, evaluate_drift)
 from src.pipeline.rl_environments import RLTradingEnv, env_parametrisation_loop, TradeImplementor
-from src.pipeline.seed_lineages import build_live_predictors, refresh_seed_lineages, describe_ensemble, SEED_ENSEMBLE_N
+from src.pipeline.seed_lineages import (build_live_predictors, refresh_seed_lineages, describe_ensemble, SEED_ENSEMBLE_N,
+                                        describe_members, note_ensemble_series_start, finish_fine_tune)
 from src.pipeline.production_sizing import one_x_long_plan, PRODUCTION_STRATEGY
 from src.pipeline.rl_agents import MultiProductAgent
 from src.pipeline.financial_products import KOCertificate, KOCertificateSet
@@ -161,6 +162,9 @@ def _live_presets() -> list:
     return env_config_manager.get_as_type('predictors_to_include', 'list')
 
 
+PRED_MANAGER_WINDOW_DAYS = MODEL_MAX_AGE_DAYS
+
+
 def _load_pred_manager(newest_age_limit_days: int = MODEL_MAX_AGE_DAYS) -> PredictorManager:
     """
     Predictors for live inference: per preset the checkpoints younger than `newest_age_limit_days`, or - if a
@@ -169,6 +173,8 @@ def _load_pred_manager(newest_age_limit_days: int = MODEL_MAX_AGE_DAYS) -> Predi
     process. Before this, zero loaded predictors raised IndexError in the env construction below (a launchd
     crash loop; agent-02 C1: 0/28 checkpoints younger than 30 days on 2026-11-22).
     """
+    global PRED_MANAGER_WINDOW_DAYS
+    PRED_MANAGER_WINDOW_DAYS = newest_age_limit_days   # seed members are loaded with the SAME window (R11)
     return load_live_predictor_manager(data_manager, SAVED_MODELS, newest_age_limit_days)
 
 
@@ -219,6 +225,7 @@ def native_env_series() -> dict:
 
 
 SEED_ENSEMBLE_SIZES: dict = {}
+SEED_ENSEMBLE_MEMBERS: dict = {}
 
 
 def _build_env_predictors() -> list:
@@ -228,8 +235,15 @@ def _build_env_predictors() -> list:
     """
     global SEED_ENSEMBLE_SIZES
     try:
+        SEED_ENSEMBLE_MEMBERS.clear()
         predictors, SEED_ENSEMBLE_SIZES = build_live_predictors(pred_manager, data_manager, DATA, _live_presets(),
-                                                                load_live_predictor_manager)
+                                                                load_live_predictor_manager,
+                                                                max_age_days=PRED_MANAGER_WINDOW_DAYS,
+                                                                members_out=SEED_ENSEMBLE_MEMBERS)
+        try:   # drift series note: predictor names get a '+Nseed' suffix from the first live ensemble day
+            note_ensemble_series_start(PREDICTION_TRACKING / "ensemble_series_start.json", SEED_ENSEMBLE_SIZES)
+        except Exception as e:
+            print(f"ensemble series marker failed: {e!r}", file=sys.stderr, flush=True)
         return predictors
     except Exception as e:
         print(f"Seed ensemble unavailable ({e!r}); using the base checkpoints.", file=sys.stderr, flush=True)
@@ -870,21 +884,21 @@ def fine_tune_predictors(patience_tuple: [int] = (10,), presets_to_include: [str
         seed_report = refresh_seed_lineages(_load_pred_manager(newest_age_limit_days=60), data_manager, DATA,
                                             presets_to_include, load_live_predictor_manager,
                                             patience=patience_tuple[-1], log=chatter)
-        n_bad = sum(v.startswith(('failed', 'skipped')) for v in seed_report.values())
+        n_bad = sum(v.startswith(('failed', 'skipped', 'excluded')) for v in seed_report.values())
         chatter(f"Seed lineages refreshed in {(datetime.now() - t_seed).total_seconds() / 60:.1f} min: "
-                f"{len(seed_report) - n_bad} ok, {n_bad} failed/skipped" + (f" ({[k for k, v in seed_report.items() if v.startswith(('failed', 'skipped'))]})" if n_bad else "") + ".")
+                f"{len(seed_report) - n_bad} ok, {n_bad} failed/skipped" + (f" ({[k for k, v in seed_report.items() if v.startswith(('failed', 'skipped', 'excluded'))]})" if n_bad else "") + ".")
     except Exception as e:
         chatter(f"Seed lineage refresh failed: {e!r}")
 
-    # reinitialise predictor manager with small not_older_than_n_days
-    pred_manager = _load_pred_manager(newest_age_limit_days=10)
-    # the env kept the PREVIOUS predictors until the next restart (live_predictions.csv: identical names for a week
-    # after the Monday fine-tune); hand it the new generation, ensemble included
-    try:
-        env.predictor_instances = _build_env_predictors()
-        chatter(describe_ensemble(SEED_ENSEMBLE_SIZES, SEED_ENSEMBLE_N))
-    except Exception as e:
-        chatter(f"Could not hand the new predictors to the env: {e!r}")
+    # reinitialise predictor manager with small not_older_than_n_days; the env kept the PREVIOUS predictors until the
+    # next restart (live_predictions.csv: identical names for a week after the Monday fine-tune) -- hand it the new
+    # generation, ensemble included, and list the member checkpoints
+    def _reload_base():
+        global pred_manager
+        pred_manager = _load_pred_manager(newest_age_limit_days=10)
+    finish_fine_tune(_reload_base, _build_env_predictors, env, chatter,
+                     members_provider=lambda: describe_ensemble(SEED_ENSEMBLE_SIZES, SEED_ENSEMBLE_N) + "\n"
+                                              + describe_members(SEED_ENSEMBLE_MEMBERS))
     # models of last week (and some more days if fine-tuning was delayed); stale-tolerant like startup
     refresh_staleness_tag()
 

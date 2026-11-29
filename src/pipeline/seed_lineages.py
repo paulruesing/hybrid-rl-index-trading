@@ -21,6 +21,8 @@ fair re-test is open. This adds the ensemble to the research signal only; the re
 use it.
 """
 from pathlib import Path
+import json
+from datetime import datetime
 from typing import Callable, Dict, List, Optional, Sequence
 
 import numpy as np
@@ -60,6 +62,23 @@ def _best(pm, preset: str):
     return got[0] if got else None
 
 
+def _best_file(pm, preset: str) -> Optional[str]:
+    """ Checkpoint path of the member `_best` would return (for the member listing). """
+    got = pm.get_predictors_by_type_sorted(architecture='LSTM', preset_type=preset, return_instances=False, k_best=1)
+    return got[0]["file_path"] if got else None
+
+
+def _is_collapsed(instance) -> (bool, float, float):
+    """ Ledger collapse criterion (evaluation.COLLAPSE_PSR_THRESHOLD, #71): prediction std ratio on val < 0.1. """
+    from src.pipeline.evaluation import COLLAPSE_PSR_THRESHOLD
+    try:
+        psr = float(instance.prediction_std_ratio_val)
+        vhr = float(instance.hit_rate_val)
+    except Exception:
+        return True, float('nan'), float('nan')
+    return (not np.isfinite(psr)) or psr < COLLAPSE_PSR_THRESHOLD, psr, vhr
+
+
 def refresh_seed_lineages(base_pm, data_manager, data_dir: Path, presets: Sequence[str], load_manager: Callable,
                           n: int = SEED_ENSEMBLE_N, train_epochs: int = 200, patience: int = 10,
                           log: Callable = print) -> Dict[str, str]:
@@ -94,8 +113,16 @@ def refresh_seed_lineages(base_pm, data_manager, data_dir: Path, presets: Sequen
                     action = "bootstrapped"
                 instance.model_save_directory = seed_dir
                 instance.verbose = False
+                before = set(seed_dir.glob("*.pt"))
                 instance.run_training(custom_n_epochs=train_epochs, custom_early_stopping_patience=patience)
-                report[key] = action
+                collapsed, psr, vhr = _is_collapsed(instance)
+                if collapsed:       # a constant emitter would dilute the ensemble: park its new checkpoint(s), keep the older one
+                    for f in set(seed_dir.glob("*.pt")) - before:
+                        f.rename(f.with_suffix(".pt.collapsed"))
+                    report[key] = f"excluded: collapsed after {action} (PSR {psr:.3f} < 0.1, ValHR {vhr:.4f})"
+                    log(f"Seed lineage {key} {action} but collapsed (PSR {psr:.3f}); excluded.")
+                else:
+                    report[key] = f"{action} (ValHR {vhr:.4f}, PSR {psr:.3f})"
             except Exception as e:  # one failed member must not stop the others or the base fine-tune
                 report[key] = f"failed: {e!r}"
                 log(f"Seed lineage {key} failed: {e!r}")
@@ -103,34 +130,85 @@ def refresh_seed_lineages(base_pm, data_manager, data_dir: Path, presets: Sequen
 
 
 def build_live_predictors(base_pm, data_manager, data_dir: Path, presets: Sequence[str], load_manager: Callable,
-                          n: int = SEED_ENSEMBLE_N) -> (list, Dict[str, int]):
+                          n: int = SEED_ENSEMBLE_N, max_age_days: int = 30, members_out: Optional[dict] = None) -> (list, Dict[str, int]):
     """
     The env's predictor list: per preset a ``SeedEnsemblePredictor`` of the base best + each lineage's best, or the
     plain base predictor when fewer than 2 members exist or their geometry disagrees.
 
     Returns
     -------
-    (predictors in ``presets`` order, {preset: n_members used})
+    (predictors in ``presets`` order, {preset: n_members used}). ``max_age_days`` must be the window the base manager was
+    loaded with, so base and seed members come from the same generation window. ``members_out``, if given, is filled with
+    {preset: [checkpoint file paths of the members used]} for the post-refresh listing.
     """
-    pms = [load_manager(data_manager, d, 60) for d in seed_lineage_dirs(data_dir, n) if d.exists()]
+    pms = [load_manager(data_manager, d, max_age_days) for d in seed_lineage_dirs(data_dir, n) if d.exists()]
     predictors, sizes = [], {}
     for preset in presets:
         base = _best(base_pm, preset)
         if base is None:
             raise IndexError(f"no base checkpoint for preset {preset!r}")
+        files = [_best_file(base_pm, preset)] + [_best_file(pm, preset) for pm in pms]
         members = [base] + [m for m in (_best(pm, preset) for pm in pms) if m is not None]
+        files = [f for f in files if f]
         if len(members) > 1:
             try:
                 predictors.append(SeedEnsemblePredictor(members))
                 sizes[preset] = len(members)
+                if members_out is not None: members_out[preset] = files
                 continue
             except ValueError:       # geometry disagreement: refuse to blend, fall back to the base lineage
                 pass
         predictors.append(base)
         sizes[preset] = 1
+        if members_out is not None: members_out[preset] = files[:1]
     return predictors, sizes
 
 
 def describe_ensemble(sizes: Dict[str, int], n: int = SEED_ENSEMBLE_N) -> str:
     """ One-line status for Telegram / logs, e.g. 'Seed ensemble: b1 3/3, b2 3/3, d3 1/3'. """
     return "Seed ensemble: " + ", ".join(f"{p} {k}/{n}" for p, k in sizes.items())
+
+
+def describe_members(members: Dict[str, List[str]]) -> str:
+    """ Telegram listing: per preset the member checkpoint names with their dates (from the file name). """
+    from src.pipeline.processing_tools import checkpoint_date
+    lines = []
+    for preset, files in members.items():
+        parts = []
+        for f in files:
+            try: d = checkpoint_date(f).strftime('%Y-%m-%d')
+            except Exception: d = '?'
+            parts.append(f"{Path(f).name.split(' Layers')[0].replace(' LSTM Model', '')} ({d})")
+        lines.append(f"{preset}: " + "; ".join(parts))
+    return "Ensemble members:\n" + "\n".join(lines)
+
+
+def note_ensemble_series_start(path: Path, sizes: Dict[str, int], now: Optional[datetime] = None) -> bool:
+    """
+    Record, once, the date the first multi-member ensemble went live. From that date live_predictions.csv carries
+    ``...+Nseed`` predictor names (the base lineage's name was ``LSTM_<preset>_ValHR<x>``), so the monthly drift check
+    compares a DIFFERENT model series from then on; its pre-/post-ensemble windows must not be pooled. Returns True if
+    the marker was newly written.
+    """
+    path = Path(path)
+    if path.exists() or not any(k > 1 for k in sizes.values()):
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"first_ensemble_date": (now or datetime.now()).strftime('%Y-%m-%d'), "members": sizes,
+                                "note": "live_predictions.csv predictor names get a '+Nseed' suffix from this date"}, indent=1))
+    return True
+
+
+def finish_fine_tune(reload_base: Callable, build_env_predictors: Callable, env, say: Callable,
+                     members_provider: Callable = None) -> None:
+    """
+    The tail of the weekly fine-tune: reload the base manager, hand the env the NEW predictors (the env kept the old
+    ones until a restart before this), and say which members it now uses.
+    """
+    reload_base()
+    try:
+        env.predictor_instances = build_env_predictors()
+        if members_provider is not None:
+            say(members_provider())
+    except Exception as e:
+        say(f"Could not hand the new predictors to the env: {e!r}")
