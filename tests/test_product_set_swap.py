@@ -46,6 +46,17 @@ def test_buy_is_safe_even_without_reindex():
     assert env.shares_per_product['NEW45'] > 0
 
 
+def test_held_isin_missing_from_product_set_never_crashes(capsys=None):
+    env = _env(cap=2.0)
+    env.shares_per_product['GONE'] = 7.0          # wikifolio holds it, the scrape no longer lists it
+    assert env.direction_exposure('long') == 0.0   # used to KeyError in by_isin['GONE']
+    env._trim_direction_exposure('long')           # used to KeyError too
+    assert env.open_positions.empty or 'GONE' not in env.open_positions.index
+    env.take_action(_action(env, 'Buy long 4.0x - 5.0x'))   # a normal buy still works
+    assert env.shares_per_product['L45'] > 0 and env.shares_per_product['GONE'] == 7.0
+    assert 'GONE' in env._warned_unmanaged_isins
+
+
 if __name__ == '__main__':
     for n, f in list(globals().items()):
         if n.startswith('test_'): f(); print('ok', n)

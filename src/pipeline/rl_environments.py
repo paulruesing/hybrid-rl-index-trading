@@ -703,6 +703,25 @@ class RLTradingEnv(gym.Env):
                     for isin, shares in zip(isins, shares_to_sell):
                         trade_implementation_callback(isin=isin, amount=shares, action=type.lower())
 
+    def _managed_holdings(self) -> pd.Series:
+        """ Non-zero holdings the env can value: ISINs present in the product set and its price frame.
+
+        A held ISIN missing from the (daily re-scraped) product set -- e.g. a wikifolio position whose certificate
+        dropped out of the scrape -- used to raise a bare KeyError in exposure/trim/open_positions. It is now
+        skipped with one tagged warning per ISIN: the env neither trims nor sells it, and the live recommendation
+        proceeds. ``current_holding`` already ignores it (the price alignment yields NaN).
+        """
+        held = self.shares_per_product[self.shares_per_product != 0]
+        known = [i for i in held.index if i in self.product_set.by_isin and i in self.product_set.price_frame.columns]
+        unknown = [i for i in held.index if i not in known]
+        warned = self.__dict__.setdefault('_warned_unmanaged_isins', set())
+        for isin in unknown:
+            if isin not in warned:
+                warned.add(isin)
+                print(f"[WARNING][UNMANAGED HOLDING] {isin} is held ({held[isin]:g} shares) but not in the product set; "
+                      f"skipped in exposure/trim/open positions -- manage it manually on wikifolio.")
+        return held[known]
+
     def _leg_leverage(self, isin: str) -> float:
         """ Leverage of one product at the current step; inf if unknown (treated as maximally risky). """
         leverage = self.product_set.by_isin[isin].leverage_series.get(self.current_step_timestamp, np.nan)
@@ -717,7 +736,7 @@ class RLTradingEnv(gym.Env):
         balance = self.current_balance
         if balance <= 0: return 0.0
         exposure = 0.0
-        for isin, shares in self.shares_per_product[self.shares_per_product != 0].items():
+        for isin, shares in self._managed_holdings().items():
             if self.product_set.by_isin[isin].direction != direction: continue
             value = shares * self.current_prices_per_product[isin]
             if not np.isfinite(value) or value <= 0: continue
@@ -734,7 +753,7 @@ class RLTradingEnv(gym.Env):
         cap = self.max_direction_exposure
         if self.direction_exposure(direction) <= cap * (1 + self.exposure_trim_tolerance): return
         balance = self.current_balance
-        held = self.shares_per_product[self.shares_per_product != 0]
+        held = self._managed_holdings()
         legs = [(self._leg_leverage(isin), isin) for isin in held.index
                 if self.product_set.by_isin[isin].direction == direction and self.current_prices_per_product[isin] > 0]
         for leverage, isin in sorted(legs, reverse=True):
@@ -1383,7 +1402,7 @@ class RLTradingEnv(gym.Env):
             if self._cached_open_positions_ts == self.current_step_timestamp:
                 return self._cached_open_positions
 
-        open_isins = list(self.shares_per_product[self.shares_per_product != 0].index)
+        open_isins = list(self._managed_holdings().index)
         if len(open_isins) == 0:
             data_dict = {'Shares': None, 'Leverage': None, 'Price': None, 'Direction': None, '% Portfolio': None}
         else:
