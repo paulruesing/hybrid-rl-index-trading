@@ -633,6 +633,8 @@ class RLTradingEnv(gym.Env):
                 shares_to_buy = np.min([shares_to_buy, headroom_shares])
 
             # conduct purchase:
+            if isin not in self.shares_per_product.index:  # product set swapped without a re-index (legacy objects)
+                self.shares_per_product[isin] = 0.0
             self.shares_per_product[isin] += shares_to_buy
             self.cash -= shares_to_buy * price
 
@@ -1027,8 +1029,20 @@ class RLTradingEnv(gym.Env):
 
     @product_set.setter
     def product_set(self, value: KOCertificateSet):
-        """ product_set setter. """
+        """ product_set setter. Keeps ``shares_per_product`` in step with the new certificate universe.
+
+        ``shares_per_product`` is indexed by ISIN at construction. The live workflow swaps in a freshly scraped
+        set daily (``update_portfolio``); without re-indexing, buying a product that is new in the set raised a bare
+        ``KeyError(isin)`` and ``predict_and_trade`` crashed every day (2026-11-24..27). Held shares carry over;
+        ISINs that left the set stay while still held so a position is never silently dropped.
+        """
         self._product_set = value
+        old = getattr(self, 'shares_per_product', None)
+        if old is not None:
+            new_index = list(value.by_isin.keys())
+            kept_held = [i for i in old.index if i not in value.by_isin and old[i] != 0]
+            self.shares_per_product = old.reindex(new_index + kept_held, fill_value=0.0)
+            self.shares_per_product.name = 'Shares'
 
     @property
     def leverage_categories(self) -> [float]:
