@@ -232,6 +232,11 @@ def step_c(wf, rec, root: Path) -> None:
           "; ".join(m[:90] for m in msgs if "raised" in m or "failed" in m.lower())[:300])
     for m in msgs:
         print("   MSG:", m[:150].replace("\n", " | "))
+    check("c4 research signal message 'Forschungssignal' sent and logged to research_signal_log.csv",
+          any("Forschungssignal" in m for m in msgs) and (wf.PREDICTION_TRACKING / "research_signal_log.csv").exists(),
+          f"messages={sum('Forschungssignal' in m for m in msgs)}")
+    check("c5 production recommendation message names 1x long (ADR-0016)",
+          any("Recommendation: 1x long" in m and "[DEVELOPMENT]" in m for m in msgs), "")
     trades = (wf.PREDICTION_TRACKING / "trade_log.csv")
     print("   trade_log tail:", trades.read_text().splitlines()[-1][:120] if trades.exists() else "none")
     sells = [l for l in out.splitlines() if "Trimmed" in l or "sell" in l.lower()]
