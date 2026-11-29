@@ -12,7 +12,7 @@ Everything happens in a throwaway root, so nothing live can be touched or sent:
 Steps (exit code 0 only if every check passes):
   (a) import src.workflow with cwd=<root>/src: no startup hold, c1/c2/d1/d2/d3 loaded, the STALE tag matches the
       checkpoint ages, env.max_direction_exposure == 2.0;
-  (b) run `responsive_workflow_process` for 60 s: first message is "Workflow started. Cap 2 active ...", no traceback,
+  (b) run `responsive_workflow_process` for 60 s: first message is "Workflow started. Recommendation: 1x long ...", no traceback,
       the slot ledger is seeded; then `check_schedule_with_catchup` at Mon 08:00 / 16:05 / 16:15 / 16:59 / 17:35 / 18:30 with the
       real schedule dispatches each expected function exactly once; `log_execution(check_model_staleness)` works;
   (d) W1: `snapshot_wikifolio()` with the scraper stubbed writes a row and closes the browser; the Performance page
@@ -171,7 +171,7 @@ def step_b(wf, rec, root: Path) -> None:
     check("b2 no traceback in the loop output", "Traceback" not in out, out[-300:].replace("\n", " ") if "Traceback" in out else "")
     msgs = rec.texts(start_idx)
     check("b3 first message is the startup line with the cap",
-          bool(msgs) and "Workflow started. Cap 2 active, trims possible" in msgs[0], (msgs[0][:110] if msgs else "no message"))
+          bool(msgs) and "Workflow started. Recommendation: 1x long" in msgs[0], (msgs[0][:110] if msgs else "no message"))
     ledger = wf.SLOT_LEDGER_FILE
     seeded = ledger.exists() and isinstance(json.loads(ledger.read_text()), dict)
     check("b4 slot ledger seeded", seeded, f"{ledger.name}: {ledger.read_text()[:120] if ledger.exists() else 'missing'}".replace("\n", " "))
@@ -232,6 +232,15 @@ def step_c(wf, rec, root: Path) -> None:
           "; ".join(m[:90] for m in msgs if "raised" in m or "failed" in m.lower())[:300])
     for m in msgs:
         print("   MSG:", m[:150].replace("\n", " | "))
+    check("c4 research signal message 'Forschungssignal' sent and logged to research_signal_log.csv",
+          any("Forschungssignal" in m for m in msgs) and (wf.PREDICTION_TRACKING / "research_signal_log.csv").exists(),
+          f"messages={sum('Forschungssignal' in m for m in msgs)}")
+    check("c5 production recommendation message names 1x long (ADR-0016)",
+          any("Recommendation: 1x long" in m and "[DEVELOPMENT]" in m for m in msgs), "")
+    plan_log = wf.PREDICTION_TRACKING / "production_plan_log.csv"
+    check("c6 production_plan_log.csv has today's plan row with the strategy column",
+          plan_log.exists() and "1x long" in plan_log.read_text().splitlines()[-1] and "strategy" in plan_log.read_text().splitlines()[0],
+          plan_log.read_text().splitlines()[-1][:120] if plan_log.exists() else "missing")
     trades = (wf.PREDICTION_TRACKING / "trade_log.csv")
     print("   trade_log tail:", trades.read_text().splitlines()[-1][:120] if trades.exists() else "none")
     sells = [l for l in out.splitlines() if "Trimmed" in l or "sell" in l.lower()]

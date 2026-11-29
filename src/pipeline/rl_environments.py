@@ -6,7 +6,7 @@ from src.pipeline.financial_products import KOCertificate, KOCertificateSet
 from src.utils import file_management as filemgmt
 from src.pipeline.rl_agents import MultiProductAgent, MovingAverageAgent
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from itertools import product
 import gymnasium as gym
 from gymnasium import spaces
@@ -19,7 +19,7 @@ from pathlib import Path
 from tqdm import tqdm
 import matplotlib.pyplot as plt
 from typing import Literal
-from datetime import datetime
+from datetime import datetime, timedelta
 
 
 # todo: implement action execution and set "completed" to True
@@ -65,7 +65,11 @@ class TradeImplementor:
         action : Literal['buy', 'sell']
             The type of transaction to record, either 'buy' or 'sell'.
         """
-        today = datetime.today().strftime('%Y-%m-%d %H_%M_%S')
+        now = datetime.today()
+        today = now.strftime('%Y-%m-%d %H_%M_%S')
+        while today in self.action_log:  # several trades within one second used to overwrite each other (ADR-0016: sell+buy)
+            now += timedelta(seconds=1)
+            today = now.strftime('%Y-%m-%d %H_%M_%S')
         self.action_log[today] = {"isin": isin, "amount": amount, "action": action, "completed": False}
 
 

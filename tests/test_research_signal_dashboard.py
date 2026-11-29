@@ -1,0 +1,39 @@
+"""ADR-0016: dashboard reads research_signal_log.csv; Heute page renders the 'Forschungssignal' card. Run: python tests/test_research_signal_dashboard.py"""
+import sys, tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.dashboard import data_access as da
+
+
+def test_load_research_signal_parses_timestamp_and_action():
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "research_signal_log.csv"
+        f.write_text("signal_timestamp,agent_action,avg_potential_pct,simulated_trades\n"
+                     "2026-11-27 16_59_20,Buy long 4.0x - 5.0x,3.43,[]\n")
+        da.RESEARCH_SIGNAL_CSV = f
+        r = da.load_research_signal.__wrapped__() if hasattr(da.load_research_signal, "__wrapped__") else da.load_research_signal()
+        assert r.ok and r.data.iloc[-1]["agent_action"] == "Buy long 4.0x - 5.0x" and str(r.data.iloc[-1]["timestamp"]).startswith("2026-11-27 16:59")
+
+
+def test_heute_page_mentions_forschungssignal():
+    src = (Path(__file__).resolve().parents[1] / "src" / "dashboard" / "pages" / "heute.py").read_text()
+    assert "Forschungssignal" in src and "ADR-0016" in src
+
+
+def test_load_production_plan_and_heute_uses_it_not_trade_log():
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "production_plan_log.csv"
+        f.write_text("plan_timestamp,strategy,status,target_isin,leverage,exposure,balance,target_shares,trades_json,note\n"
+                     "2026-11-27 16_59_20,1x long (ADR-0016 B),hold,DE000X,1.2,1.0,10000,800,[],already there\n")
+        da.PRODUCTION_PLAN_CSV = f
+        r = da.load_production_plan.__wrapped__() if hasattr(da.load_production_plan, "__wrapped__") else da.load_production_plan()
+        assert r.ok and r.data.iloc[-1]["status"] == "hold" and r.data.iloc[-1]["strategy"].startswith("1x long")
+    src = (Path(__file__).resolve().parents[1] / "src" / "dashboard" / "pages" / "heute.py").read_text()
+    section = src[src.index("2. recommendation"):src.index("2b. research signal")]
+    assert "load_production_plan" in section and "load_trade_log" not in section
+
+
+if __name__ == "__main__":
+    for n, f in list(globals().items()):
+        if n.startswith("test_"): f(); print("ok", n)
