@@ -87,6 +87,36 @@ def test_long_rates_parse_and_lag():
     assert asof.iloc[0] == 1.6, asof
 
 
+FRENCH = """
+     Value-Weight Dollar Returns      All 4 Data Items Not Reqd
+                -- BE/ME --
+          Mkt   High
+197501   5.27   4.03
+197502  14.90  16.21
+
+     Value-Weight Local  Returns      All 4 Data Items Not Reqd
+                -- BE/ME --
+          Mkt   High
+197501  53.09  50.82
+197502 -99.99  31.09
+197503   1.50   1.00
+
+     Value-Weight Dollar Returns      All 4 Data Items Required
+          Mkt   High
+197501   9.99   9.99
+"""
+
+
+def test_french_local_block_and_missing():
+    s = ax.parse("fr_uk_wdiv_m", FRENCH)
+    assert list(s.values) == [53.09, 1.50] and s.index[1] == pd.Timestamp("1975-03-01"), s
+
+
+def test_stoxx_parse():
+    s = ax.parse("v2tx_stoxx", "Date;Symbol;Indexvalue\n04.01.1999;V2TX;18.2033\n05.01.1999;V2TX;29.6912\n")
+    assert s.index[0] == pd.Timestamp("1999-01-04") and s.iloc[1] == 29.6912
+
+
 if __name__ == "__main__":
     fns = [v for k, v in dict(globals()).items() if k.startswith("test_")]
     for f in fns:

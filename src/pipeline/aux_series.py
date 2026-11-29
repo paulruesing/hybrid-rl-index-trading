@@ -18,6 +18,15 @@ Stored raw per source in Postgres table `aux_daily` (`series_id`, `obs_date`, `v
 | `usd_per_eur_fred` | USD per 1 EUR     | 1999 ->            | FRED DEXUSEU (cross-check only) |
 | `vix_fred`         | index points      | 1990-01-02 ->      | FRED VIXCLS (Cboe VIX close, 15:15 CT = 22:15 CET) |
 | `vix_yf`           | index points      | 1990-01-02 ->      | yfinance ^VIX close (second source) |
+| `v2tx_stoxx`       | index points      | 1999-01-04 ->      | STOXX `h_v2tx.txt` (VSTOXX; sensitivity only) |
+| `v1x_stoxx`        | index points      | 2005-02-01 ->      | STOXX `h_v1x.txt` (VDAX-NEW; sensitivity only) |
+| `fr_{uk,japan,germany}_{wdiv,xdiv}_m` | % return per month | 1975-01 -> 2025-12 | Kenneth French data library, International Countries (value-weight, **local-currency** returns, "All 4 Data Items Not Reqd" block), with and without dividends. **Monthly**, stamped on the 1st of the month. |
+
+The French with-minus-without-dividend difference is the country market's monthly dividend return
+(PHASE2_PLAN P2-D3). It is a broad-market dividend series, not the FTSE 100's or Nikkei 225's own.
+**Licences:** STOXX data is STOXX copyright, and the French data is free academic data (cite it). Both stay in
+the local Postgres only and are never committed to the repo. MSCI and Nikkei TR were not stored: their terms
+forbid populating a database.
 
 FRED's DEM/USD daily series `DEXGEUS` returns an error page (checked 2026-11-29, 3 URL forms, retried);
 the Bundesbank Frankfurt fixings replace it (PHASE2_PLAN P2-A1 item 2).
@@ -53,7 +62,15 @@ SOURCES = {
     "usd_per_eur_fred": dict(kind="fred", key="DEXUSEU", unit="USD per 1 EUR", source="FRED"),
     "vix_fred": dict(kind="fred", key="VIXCLS", unit="index points", source="FRED (Cboe)"),
     "vix_yf": dict(kind="yf", key="^VIX", unit="index points", source="yfinance"),
+    "v2tx_stoxx": dict(kind="stoxx", key="h_v2tx", unit="index points", source="STOXX"),
+    "v1x_stoxx": dict(kind="stoxx", key="h_v1x", unit="index points", source="STOXX"),
 }
+_FRENCH_FILES = {"uk": "UK.Dat", "japan": "Japan.Dat", "germany": "Germany.Dat"}
+_FRENCH_ZIP = {"wdiv": "F-F_International_Countries", "xdiv": "F-F_International_Countries_Wout_Div"}
+for _c, _f in _FRENCH_FILES.items():
+    for _v, _z in _FRENCH_ZIP.items():
+        SOURCES[f"fr_{_c}_{_v}_m"] = dict(kind="french", key=f"{_z}.zip:{_f}", unit="% return per month (local ccy)",
+                                          source="Kenneth French data library")
 # (pre-1999 Bundesbank series, DEM-per-unit scale, 1999+ ECB series)
 FX_SPLICE = {"USD": ("dem_per_usd_bbk", 1.0, "usd_per_eur_ecb"),
              "GBP": ("dem_per_gbp_bbk", 1.0, "gbp_per_eur_ecb"),
@@ -76,6 +93,12 @@ def parse(series_id: str, raw: str) -> pd.Series:
     elif kind == "ecb":
         df = pd.read_csv(io.StringIO(raw))
         s = pd.Series(pd.to_numeric(df["OBS_VALUE"], errors="coerce").values, index=pd.to_datetime(df["TIME_PERIOD"]))
+    elif kind == "stoxx":
+        rows = [ln.split(";") for ln in raw.splitlines()[1:] if ln.count(";") == 2]
+        s = pd.Series(pd.to_numeric([r[2] for r in rows], errors="coerce"),
+                      index=pd.to_datetime([r[0] for r in rows], format="%d.%m.%Y"))
+    elif kind == "french":
+        return parse_french_local_monthly(raw).rename(series_id)
     elif kind == "fred":
         df = pd.read_csv(io.StringIO(raw))
         s = pd.Series(pd.to_numeric(df.iloc[:, 1], errors="coerce").values, index=pd.to_datetime(df.iloc[:, 0]))
@@ -84,6 +107,26 @@ def parse(series_id: str, raw: str) -> pd.Series:
     s = s.dropna().sort_index()
     s = s[s > 0]
     return s[~s.index.duplicated(keep="last")].rename(series_id)
+
+
+def parse_french_local_monthly(raw: str) -> pd.Series:
+    """
+    The monthly 'Mkt' column of the **Value-Weight Local Returns, All 4 Data Items Not Reqd** block of a
+    French international country file (% per month), indexed on the 1st of each month.
+
+    The file holds 8 blocks: monthly {Dollar, Local} x {Not Reqd, Required}, then the same annually. The block
+    is located by its header text, not by position, and ends at the first non-YYYYMM row.
+    """
+    lines = raw.splitlines()
+    start = next(i for i, ln in enumerate(lines) if "Value-Weight Local" in ln and "Not Reqd" in ln)
+    out = {}
+    for ln in lines[start + 3:]:
+        tok = ln.split()
+        if not tok or not (tok[0].isdigit() and len(tok[0]) == 6):
+            break
+        out[pd.Timestamp(year=int(tok[0][:4]), month=int(tok[0][4:]), day=1)] = float(tok[1])
+    s = pd.Series(out, dtype=float).sort_index()
+    return s[s > -99.0]  # -99.99 = missing
 
 
 def fetch(series_id: str, timeout: int = 120) -> pd.Series:
@@ -96,8 +139,17 @@ def fetch(series_id: str, timeout: int = 120) -> pd.Series:
         idx = (idx.tz_localize(None) if idx.tz is not None else idx).normalize()
         s = pd.Series(d["Close"].values, index=idx).dropna().sort_index()
         s = s[~s.index.duplicated(keep="last")].rename(series_id)
+    elif meta["kind"] == "french":
+        import zipfile
+        zname, member = meta["key"].split(":")
+        r = requests.get(f"https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/{zname}", timeout=timeout,
+                         headers={"User-Agent": "curl/8.7.1"})
+        r.raise_for_status()
+        with zipfile.ZipFile(io.BytesIO(r.content)) as z:  # read in memory; nothing is extracted or executed
+            s = parse(series_id, z.read(member).decode("latin-1"))
     else:
-        url = {"bbk": _BBK, "ecb": _ECB, "fred": _FRED}[meta["kind"]].format(key=meta["key"])
+        url = {"bbk": _BBK, "ecb": _ECB, "fred": _FRED,
+               "stoxx": "https://www.stoxx.com/document/Indices/Current/HistoricalData/{key}.txt"}[meta["kind"]].format(key=meta["key"])
         r = requests.get(url, timeout=timeout, headers={"User-Agent": "curl/8.7.1"})
         r.raise_for_status()
         if r.text.lstrip().lower().startswith("<!doctype html"):
@@ -178,6 +230,10 @@ def coverage_report(sources: dict[str, pd.Series], fetched_at: datetime) -> str:
     lines = [f"Aux daily series coverage report (PHASE2_PLAN P2-D1/D2), fetched_at {fetched_at.isoformat()}", ""]
     for sid, s in sources.items():
         m = SOURCES[sid]
+        if m["kind"] == "french":
+            lines.append(f"{sid:20s} {m['source']} [{m['key']}]: {s.index.min().date()} -> {s.index.max().date()}, "
+                         f"n={len(s)} months")
+            continue
         gaps = np.busday_count(s.index[:-1].values.astype("datetime64[D]"), s.index[1:].values.astype("datetime64[D]"))
         big = int((gaps > 5).sum())
         r = np.log(s).diff().abs()
@@ -202,6 +258,13 @@ def coverage_report(sources: dict[str, pd.Series], fetched_at: datetime) -> str:
         "JPY per USD, BBK cross vs FRED DEXJPUS", "1971-01-01", "1998-12-31")
     cmp(sources["usd_per_eur_ecb"], sources["usd_per_eur_fred"], "USD per EUR, ECB vs FRED DEXUSEU", "1999-01-01")
     cmp(sources["vix_fred"], sources["vix_yf"], "VIX, FRED VIXCLS vs yfinance ^VIX")
+    # French: implied annual dividend return (with - without) per country and decade
+    for c in _FRENCH_FILES:
+        d = (sources[f"fr_{c}_wdiv_m"] - sources[f"fr_{c}_xdiv_m"]).dropna()
+        dec = d.groupby((d.index.year // 10) * 10).mean() * 12
+        lines.append(f"French {c}: implied dividend return % p.a. by decade " +
+                     ", ".join(f"{k}s {v:.2f}" for k, v in dec.items()) + f"; months with diff < 0: {int((d < -0.005).sum())}")
+    cmp(sources["v2tx_stoxx"], sources["v1x_stoxx"], "VSTOXX vs VDAX-NEW (not the same index; level relation only)")
     # Splice continuity: last pre-1999 vs first ECB value per currency
     for c in FX_SPLICE:
         x = local_per_eur(c, sources)
