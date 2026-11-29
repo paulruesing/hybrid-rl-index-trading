@@ -257,10 +257,11 @@ def step_d(wf, rec, root: Path) -> None:
     wi.scrape_portfolio_holdings_from_wikifolio = lambda d: (1000.0, 5000.0, {"DE000SMOKE001": 12.0}, {"DE000SMOKE001": 3.5})
     path = wf.WIKIFOLIO_SNAPSHOTS_FILE
     start = len(rec.sent)
+    rows_before = len(pd.read_csv(path)) if path.exists() else 0  # live root may already hold daily snapshots
     wf.snapshot_wikifolio()
     allowed = wr.snapshot_allowed(datetime.now())
     rows = len(pd.read_csv(path)) if path.exists() else 0
-    check("d1 snapshot_wikifolio(): row written iff outside 16:00-17:30, browser closed", (rows == 1) == allowed and (drv.quit_called == allowed),
+    check("d1 snapshot_wikifolio(): row written iff outside 16:00-17:30, browser closed", (rows - rows_before == 1) == allowed and (drv.quit_called == allowed),
           f"allowed={allowed} rows={rows} quit={drv.quit_called} msg={rec.texts(start)[-1][-70:] if rec.texts(start) else None}")
     # two synthetic earlier days so the comparison has something to compare, then render the page headless
     # two consecutive WEEKDAYS in the past (the comparison only pairs consecutive trading days), whatever today is
