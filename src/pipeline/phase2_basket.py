@@ -204,6 +204,9 @@ def monthly_index_returns(mk: Market, indices=U4, hedged: bool = False) -> dict:
             vals = []
             for j, m in enumerate(months):
                 a, b = f.iloc[j], f.iloc[j + 1]
+                if pd.isna(a) or pd.isna(b):      # month before the index's data start: undefined, as unhedged
+                    vals.append(np.nan)
+                    continue
                 vals.append(loc.iloc[j] - cash_window_return(lc, a, b) + cash_window_return(ec, a, b))
             eur = pd.Series(vals, index=months)
         out_eur[i], out_loc[i] = eur, loc
