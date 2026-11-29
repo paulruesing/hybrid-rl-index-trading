@@ -6,6 +6,7 @@ from src.pipeline.predictors import PredictorManager, predictor_parametrisation_
 from src.pipeline.evaluation import (log_live_predictions, resolve_live_predictions,
                                      compute_live_drift_metrics, load_latest_baseline, evaluate_drift)
 from src.pipeline.rl_environments import RLTradingEnv, env_parametrisation_loop, TradeImplementor
+from src.pipeline.seed_lineages import build_live_predictors, refresh_seed_lineages, describe_ensemble, SEED_ENSEMBLE_N
 from src.pipeline.production_sizing import one_x_long_plan, PRODUCTION_STRATEGY
 from src.pipeline.rl_agents import MultiProductAgent
 from src.pipeline.financial_products import KOCertificate, KOCertificateSet
@@ -217,6 +218,26 @@ def native_env_series() -> dict:
             ('d', 'volume'): data_manager.d_interp_volume}
 
 
+SEED_ENSEMBLE_SIZES: dict = {}
+
+
+def _build_env_predictors() -> list:
+    """
+    The env's predictors: per live preset a 3-seed ensemble (FINDINGS_LEDGER #28/#51; research signal only, ADR-0016)
+    when the extra lineages exist, else the base best checkpoint. Any failure degrades to the base list.
+    """
+    global SEED_ENSEMBLE_SIZES
+    try:
+        predictors, SEED_ENSEMBLE_SIZES = build_live_predictors(pred_manager, data_manager, DATA, _live_presets(),
+                                                                load_live_predictor_manager)
+        return predictors
+    except Exception as e:
+        print(f"Seed ensemble unavailable ({e!r}); using the base checkpoints.", file=sys.stderr, flush=True)
+        SEED_ENSEMBLE_SIZES = {p: 1 for p in _live_presets()}
+        return [pred_manager.get_predictors_by_type_sorted(architecture='LSTM', preset_type=p_type,
+                                                           return_instances=True, k_best=1)[0] for p_type in _live_presets()]
+
+
 # initialise environment:
 env = RLTradingEnv(price_series=data_manager.env_interp_prices,
                    native_series=native_env_series(),
@@ -226,10 +247,7 @@ env = RLTradingEnv(price_series=data_manager.env_interp_prices,
                                                                     # AGENDA.md §8); harmless if none
                                                                     # of predictors_to_include use it.
                    price_sampling_rate_minutes=data_manager.env_sampling_rate_minutes,
-                   predictor_instances=[pred_manager.get_predictors_by_type_sorted(architecture='LSTM',
-                                                                   preset_type=p_type,
-                                                                   return_instances=True,
-                                                                   k_best=1)[0] for p_type in env_config_manager.get_as_type('predictors_to_include', 'list')],
+                   predictor_instances=_build_env_predictors(),
                    product_set=portfolio,
                    trading_quantity_per_leverage_factor=2.5,
                    sell_opposite_direction_if_no_cash=True, sell_all_opposite_products_if_no_cash=True,
@@ -845,9 +863,28 @@ def fine_tune_predictors(patience_tuple: [int] = (10,), presets_to_include: [str
                                                finetune_working_directory=WORKING_DIR_PREDICTORS,
                                                train_epochs=200, early_stopping_patience=patience, )
 
-    # reinitialise predictor manager with small not_older_than_n_days
+    # extra seed lineages (seed 1, 2) for the research-signal ensemble; one failed member never stops the rest
     global pred_manager  # modify beyond function scope
+    t_seed = datetime.now()
+    try:
+        seed_report = refresh_seed_lineages(_load_pred_manager(newest_age_limit_days=60), data_manager, DATA,
+                                            presets_to_include, load_live_predictor_manager,
+                                            patience=patience_tuple[-1], log=chatter)
+        n_bad = sum(v.startswith(('failed', 'skipped')) for v in seed_report.values())
+        chatter(f"Seed lineages refreshed in {(datetime.now() - t_seed).total_seconds() / 60:.1f} min: "
+                f"{len(seed_report) - n_bad} ok, {n_bad} failed/skipped" + (f" ({[k for k, v in seed_report.items() if v.startswith(('failed', 'skipped'))]})" if n_bad else "") + ".")
+    except Exception as e:
+        chatter(f"Seed lineage refresh failed: {e!r}")
+
+    # reinitialise predictor manager with small not_older_than_n_days
     pred_manager = _load_pred_manager(newest_age_limit_days=10)
+    # the env kept the PREVIOUS predictors until the next restart (live_predictions.csv: identical names for a week
+    # after the Monday fine-tune); hand it the new generation, ensemble included
+    try:
+        env.predictor_instances = _build_env_predictors()
+        chatter(describe_ensemble(SEED_ENSEMBLE_SIZES, SEED_ENSEMBLE_N))
+    except Exception as e:
+        chatter(f"Could not hand the new predictors to the env: {e!r}")
     # models of last week (and some more days if fine-tuning was delayed); stale-tolerant like startup
     refresh_staleness_tag()
 
@@ -1408,10 +1445,7 @@ def update_env_predictors() -> None:
     chatter(describe_env_predictors())
 
     # update:
-    preds_to_include = [pred_manager.get_predictors_by_type_sorted(architecture='LSTM',
-                                                                   preset_type=p_type,
-                                                                   return_instances=True,
-                                                                   k_best=1)[0] for p_type in env_config_manager.get_as_type('predictors_to_include', 'list')]
+    preds_to_include = _build_env_predictors()
     env.predictor_instances = preds_to_include
 
     # status message:
@@ -1603,7 +1637,8 @@ def responsive_workflow_process(shared_input_str: multiprocessing.Array, shared_
     # (reviewer R2 item 3, Paul-approved cap 2 per ADR-0014). A failure here must not stop the scheduler.
     try:
         chatter(f"Workflow started. Recommendation: {PRODUCTION_STRATEGY} (ADR-0016). The LSTM agent runs as a research "
-                f"signal only (cap {env.max_direction_exposure:g}, FINDINGS_LEDGER.md #74).")
+                f"signal only (cap {env.max_direction_exposure:g}, FINDINGS_LEDGER.md #74). "
+                f"{describe_ensemble(SEED_ENSEMBLE_SIZES, SEED_ENSEMBLE_N)}.")
     except Exception as e:
         print(f"startup message failed: {e!r}", file=sys.stderr, flush=True)
 

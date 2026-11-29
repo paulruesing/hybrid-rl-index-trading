@@ -120,6 +120,13 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--dry-run", action="store_true", help="only report presets and source checkpoints")
     ap.add_argument("--presets", nargs="+", default=list(DEFAULT_PRESETS))
+    ap.add_argument("--no-seed-lineages", action="store_true",
+                    help="skip the extra seed lineages (research-signal ensemble, FINDINGS_LEDGER #28/#51)")
+    ap.add_argument("--only-seed-lineages", action="store_true", help="refresh ONLY the extra seed lineages")
+    ap.add_argument("--seed-n", type=int, default=3, help="members per preset incl. the base lineage (default 3, #28/#51)")
+    ap.add_argument("--skip-update", action="store_true", help="skip data_manager.update() (trial runs: no network, no DB write)")
+    ap.add_argument("--seed-root", type=Path, default=DATA,
+                    help="directory holding saved_models_seeds/ (default: the data dir; use a scratch dir for trials)")
     args = ap.parse_args(argv)
 
     from src.pipeline.predictors import PredictorManager
@@ -137,8 +144,11 @@ def main(argv=None) -> int:
         return 1 if missing else 0
 
     data_manager = build_data_manager()
-    data_manager.update()
+    if not args.skip_update:
+        data_manager.update()
     pm, _ = source_manager(args.presets, data_manager=data_manager)
+    if args.only_seed_lineages:
+        return refresh_lineages(pm, data_manager, args)
     before = checkpoints()
     pm.fine_tune_predictors(architectures_to_finetune=ARCHITECTURES, types_to_finetune=args.presets,
                             finetune_working_directory=WORKING_DIR_PREDICTORS,
@@ -148,7 +158,23 @@ def main(argv=None) -> int:
         print(f"{preset}: " + (", ".join(written[preset]) if written[preset] else "NO NEW CHECKPOINT"))
     none = [p for p in args.presets if not written[p]]
     print(f"{len(args.presets) - len(none)}/{len(args.presets)} presets wrote a checkpoint.")
-    return 1 if none else 0
+    rc_seeds = 0 if args.no_seed_lineages else refresh_lineages(source_manager(args.presets, data_manager)[0], data_manager, args)
+    return 1 if none else rc_seeds
+
+
+def refresh_lineages(base_pm, data_manager, args) -> int:
+    """ Refresh the extra seed lineages (mirrors workflow.fine_tune_predictors) and print the report + wall time. """
+    import time
+    from src.pipeline.processing_tools import load_live_predictor_manager
+    from src.pipeline.seed_lineages import refresh_seed_lineages
+    t0 = time.time()
+    report = refresh_seed_lineages(base_pm, data_manager, args.seed_root, args.presets, load_live_predictor_manager,
+                                   n=args.seed_n, patience=PATIENCE)
+    for key, state in report.items():
+        print(f"{key}: {state}")
+    bad = [k for k, v in report.items() if v.startswith(("failed", "skipped"))]
+    print(f"Seed lineages: {len(report) - len(bad)}/{len(report)} ok in {(time.time() - t0) / 60:.1f} min.")
+    return 1 if bad else 0
 
 
 if __name__ == "__main__":
