@@ -1,3 +1,4 @@
+import json
 """
 Seed ensembling for the live research signal (FINDINGS_LEDGER #28/#51): lineage refresh + ensemble construction.
 Fakes only (no checkpoints, no training). Run: python tests/test_seed_lineages.py
@@ -252,7 +253,7 @@ def test_every_member_is_checked_and_all_collapsed_keeps_the_least_collapsed_in_
         assert health['d3']['effective'] is True and health['d3']['n_ok'] == 2 and health['d3']['psr'] == [0.5, 0.02, 0.6]
         assert any('All 3 member(s) of c1 collapsed' in m for m in logs) and any('seed1' in m and 'd3' in m for m in logs)
         cols = sl.research_health_columns(health)
-        assert cols['c_effective'] is False and cols['effective_set'] == 'd-only' and '"c1": [0.09, 0.07, 0.03]' in cols['member_psr']
+        assert cols['c_effective'] is False and cols['effective_set'] == 'd-only' and '"c1": {"psr": [0.09, 0.07, 0.03], "effective": false}' in cols['member_psr'] and '"d3": {"psr": [0.5, 0.02, 0.6], "effective": true}' in cols['member_psr']
         assert sl.research_health_columns({}) == {"member_psr": "", "c_effective": "", "effective_set": ""}
         assert sl.research_health_columns({'c1': {"psr": [0.5], "n_ok": 1, "effective": True}})['effective_set'] == 'c-only'
         assert sl.research_health_columns({'c1': {"psr": [0.0], "n_ok": 0, "effective": False}})['effective_set'] == 'none'
@@ -271,6 +272,59 @@ def test_research_log_gets_new_columns_without_breaking_old_rows():
         sl.append_with_schema(f, {"signal_timestamp": "x", "agent_action": "Hold", "avg_potential_pct": 0, "simulated_trades": "[]",
                                   "member_psr": "{}", "c_effective": True, "effective_set": "c+d"})
         assert len(pd.read_csv(f)) == 3
+
+
+def test_migration_keeps_na_strings_and_aborts_on_a_malformed_row_untouched():
+    import pandas as pd
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "log.csv"
+        f.write_text("signal_timestamp,agent_action,avg_potential_pct,simulated_trades\n2026-11-27 17_00_00,NA,0007,\"[1,2]\"\n")
+        new = {"signal_timestamp": "t", "agent_action": "Hold", "avg_potential_pct": 0.1, "simulated_trades": "[]", "member_psr": "{}", "c_effective": True}
+        sl.append_with_schema(f, new)
+        df = pd.read_csv(f, dtype=str, keep_default_na=False)
+        assert df.agent_action.tolist() == ["NA", "Hold"] and df.avg_potential_pct.iloc[0] == "0007" and df.simulated_trades.iloc[0] == "[1,2]"
+        g = Path(tmp) / "bad.csv"
+        g.write_text("a,b,c\n1,2,3\n4,5\n6,7,8,9\n")
+        before = g.read_bytes()
+        try: sl.append_with_schema(g, {"a": 1, "b": 2, "c": 3, "d": 4}); raise AssertionError("no abort")
+        except ValueError as e: assert "aborted" in str(e)
+        assert g.read_bytes() == before and not list(Path(tmp).glob("bad.csv.*"))
+
+
+def test_migration_is_atomic_when_the_write_fails():
+    import os
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "log.csv"; f.write_text("a,b\n1,2\n"); before = f.read_bytes()
+        real = os.replace
+        os.replace = lambda *a, **k: (_ for _ in ()).throw(OSError("disk full"))
+        try:
+            try: sl.append_with_schema(f, {"a": 1, "b": 2, "c": 3}); raise AssertionError("no error")
+            except OSError: pass
+        finally: os.replace = real
+        assert f.read_bytes() == before and [p.name for p in Path(tmp).iterdir()] == ["log.csv"]     # original intact, temp removed
+        sl.append_with_schema(f, {"a": 1, "b": 2, "c": 3})
+        assert f.read_text().splitlines() == ["a,b,c", "1,2,", "1,2,3"]
+
+
+def test_health_is_not_published_when_the_build_raises_midway_and_workflow_resets_it():
+    import ast
+    with tempfile.TemporaryDirectory() as tmp:
+        base = _PM({'b1': _Pred('b1'), 'c1': _Pred('c1')})        # d3 has no base checkpoint -> IndexError after b1, c1 were done
+        health = {'stale': {"psr": [], "n_ok": 1, "effective": True}}
+        try: sl.build_live_predictors(base, None, Path(tmp), ['b1', 'c1', 'd3'], lambda *a: None, health_out=health); raise AssertionError("no raise")
+        except IndexError: pass
+        assert health == {'stale': {"psr": [], "n_ok": 1, "effective": True}}      # untouched: nothing half-built published
+    src = (Path(__file__).resolve().parents[1] / "src" / "workflow.py").read_text()
+    fn = next(n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef) and n.name == "_build_env_predictors")
+    seg = ast.get_source_segment(src, fn); exc = seg[seg.index("except Exception as e:", seg.index("build_live_predictors")):]
+    assert "SEED_ENSEMBLE_HEALTH.clear()" in exc
+
+
+def test_member_psr_records_effectiveness_per_preset():
+    h = {'c1': {"psr": [0.02], "n_ok": 0, "effective": False}, 'c2': {"psr": [0.5], "n_ok": 1, "effective": True}}
+    cols = sl.research_health_columns(h)
+    assert json.loads(cols['member_psr']) == {'c1': {"psr": [0.02], "effective": False}, 'c2': {"psr": [0.5], "effective": True}}
+    assert cols['effective_set'] == 'c-only'
 
 
 if __name__ == '__main__':
