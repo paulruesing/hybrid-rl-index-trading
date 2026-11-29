@@ -1,0 +1,42 @@
+DEVIATION FROM THE PRE-REGISTERED ANALYSIS: c2 is EXCLUDED below. The pre-registered window check (scripts/analyse.py, c: 1 day)
+failed for c2: validation windows start 5 days apart across arms (Easter rows: interpolated holiday rows exist in O, none in as-of).
+analyse.py was left strict and unchanged; this output comes from scripts/analyse_excl_c2.py (not pre-registered).
+WITH c2 (window check ignored), same code: c N-O -0.016 [-0.044, +0.010] (16 units); pooled N-O -0.029 [-0.058, -0.0003] (31 units).
+The units are dependent (folds overlap, presets share data), so the CIs are optimistic; this is NOT "significantly worse".
+
+VERDICT (pre-registered rule): NO FLIP.
+- c is UNTESTABLE: both arms collapse (O 67-71%, N 79-88% as measured here) and AUC is ~0.50. The no-flip follows from the
+  pre-registered default, not from evidence.
+- d is "not better" because as-of collapses more (collapse N 71%, NV 24%, O 7%; reviewer R15 gives the paired N-O collapse difference
+  +0.64 [+0.44, +0.84] and NV-O +0.18 [+0.04, +0.31], not recomputed here). The AUC difference is not significant, rests on d3 and
+  folds 0-1, and the O d3 AUC of 0.636 has not been checked for artefacts.
+- The arms differ in more than the price definition: span and volume (O 2012+ with volume; N 1988+ price-only; NV 1999+ with volume).
+  This compares "production as it runs" with "as-of", not the definition in isolation.
+-------------------------------------------------------------------------------------------------------------------------------
+
+runs: {'c1': {'N': 3.0, 'NV': nan, 'O': 3.0}, 'd1': {'N': 3.0, 'NV': 3.0, 'O': 3.0}, 'd2': {'N': 3.0, 'NV': 3.0, 'O': 3.0}, 'd3': {'N': 3.0, 'NV': 3.0, 'O': 3.0}}
+
+collapse rate by category x arm:
+ arm      N     NV      O
+cat                     
+c    0.875    NaN  0.708
+d    0.711  0.244  0.067
+mean dir_auc by preset x arm:
+ arm          N      NV       O
+preset                        
+c1      0.4880     NaN  0.5000
+d1      0.5392  0.5557  0.5428
+d2      0.5203  0.5021  0.5488
+d3      0.5434  0.5161  0.6364
+pooled N-O  mean -0.0314  95% CI [-0.0680, +0.0047]  (n=23 units)
+c N-O       mean -0.0121  95% CI [-0.0499, +0.0271]  (n=8 units)
+d N-O       mean -0.0417  95% CI [-0.0939, +0.0090]  (n=15 units)
+d NV-O      mean -0.0513  95% CI [-0.1048, +0.0030]  (n=15 units)
+d N-NV      mean +0.0096  95% CI [-0.0247, +0.0429]  (n=15 units)
+   c1: N-O -0.0121
+   d1: N-O -0.0036
+   d2: N-O -0.0285
+   d3: N-O -0.0929
+
+interpretable categories (collapse <=25% in both arms): {'c': np.False_, 'd': np.False_}
+DECISION (pre-registered rule): NO FLIP (production definition stays) | winning: [] | significantly worse: []
