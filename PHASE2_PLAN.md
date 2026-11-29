@@ -331,3 +331,51 @@ overrides the body where they conflict.
 N is unchanged at 6, because B0 diagnostics and the VIX²-alone control are report-only. If B0 stops B, the
 evaluated set is A_EW and A_ER, plus B0's four signal diagnostics, which are reported with their own
 multiplicity (N = 4 signals).
+
+**Amendment P2-A2 (2026-11-29, after the P2-D1..D5 data work and the P2-D4 audit; before any result run).**
+Data looked at since P2-A1: integrity statistics only. Nothing about basket, overlay or signal-vs-return relations was
+looked at. Sources: `data/data_quality/2026-11-29_aux_series_coverage*.txt`, `2026-11-29_phase2_sources_products.md`,
+`2026-11-29_phase2_data_audit.md`. This amendment overrides the body and P2-A1 where they conflict.
+
+1. **Total return.** No free FTSE 100 or Nikkei 225 TR series exists from ≤ 1988.
+   - FTSE/N225 TR = price × the French Data Library country dividend return (local currency, with − without
+     dividends, monthly), spread over the month's local trading days. Months after 2025-12 use the last-12-month mean.
+   - Audit: French UK ex-dividend vs ^FTSE has a mean gap of +0.11 pp/yr, so FTSE counts as **validated**. French Japan
+     vs ^N225 has a gap of −0.59 pp/yr, above 0.5, so **N225 is flagged as unvalidated**.
+   - DAX and S&P are actual TR. K-data's "≥ 3 of 4" is therefore met. GA4 adds a −1 pp p.a. dividend shift on FTSE and
+     N225 together.
+2. **Timing (implemented as `phase2_basket`).**
+   - All indices sit on one settled-close grid, and the DAX is not as-of-shifted.
+   - The fill is the settled close of the first local session ≥ k. Information comes from sessions dated ≤ k − 1
+     calendar day.
+   - **Monthly rates are queried at the previous Xetra trading day.** This gives m−3 in every month. Querying at k − 1
+     calendar day, or at k − 1 weekday, gives m−2 after a weekday holiday on the 1st (65 of 442 months). The audit found
+     this and a test pins it.
+3. **Weights and vol matching** use windows m−37 .. m−2 (window m−1 ends after the information cut-off) on **total** EUR
+   returns, so no realised cash rate enters a decision. **L_A therefore starts 1991-02, and H0 = 1991-02 → 1998-12
+   (95 months).**
+4. **Costs.**
+   - The verified TERs replace the 0.20% placeholder: DAX 0.09% (DBXD), S&P 0.07% (SXR8), FTSE 0.07% (SXRW), N225 0.09%
+     (XNKY). Hedged TERs are S&P 0.20% (IBCF), N225 0.19% (XDJE) and FTSE 0.30% (placeholder; no hedged class found).
+   - Report-only sensitivities: TER × 2, and a 15 bp half-spread for FTSE/N225.
+   - **The wikifolio fee (0.95% p.a., all assets) is excluded from the primary and added to GA4** (the sign must hold
+     with it). It hits every arm alike, but a constant fee lowers a lower-vol arm's Sharpe more, so it is not neutral
+     for ΔSharpe.
+   - The financing spread for exposure above 1 (B overlays only, not built) becomes 4% p.a., which is Vontobel's verified
+     term, replacing 2.5%.
+5. **B0 (stage gate, P2-A1.4) definitions.**
+   - IC = the pooled Spearman correlation of (p − 0.5) with the next window's unhedged EUR excess return, over the
+     index × month panel of L_B (1995-01 →). Pearson is also reported. The CI is a 95% percentile interval from joint
+     whole-month circular 6-month blocks, 20k draws, seed 0. A signal **passes B0 iff lo > 0**. The one-sided bootstrap
+     p-value and a Holm adjustment across B1–B3 are reported, not gated. C3 is a control and cannot pass into P&L.
+   - OOS R²: a pooled expanding OLS trained on months ≤ m−2, with at least 60 months, against the pooled expanding mean.
+   - **B3/C3 use price-index returns** (prior calendar month to the last session ≤ k − 1, minus as-of local cash), so no
+     dividend data that would only be published later enters a signal.
+   - B1 uses the FRED VIX as of the last S&P session ≤ k − 1, so FRED's holiday prints are never selected. Its
+     cc/Parkinson variance ratio is expanding from 1962.
+6. **Sensitivities only** (no gate, not adoptable):
+   - VSTOXX and VDAX-NEW. VDAX-NEW's 2006-12-22 and 2007-12-27 prints are set to NaN, and VSTOXX's 1999-01-04 start
+     value is dropped (audit).
+   - U4 + EURO STOXX 50 (constant y 3.3% ± 1; French has no EMU series) and U4 + NDX (constant y 0.9%).
+   - W = EUNL (iShares Core MSCI World, Xetra) from 2009-09, read from yfinance at run time and not stored.
+   - §8 correction: the accumulating EURO STOXX 50 fund is SXRT, not EXW1.
