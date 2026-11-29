@@ -47,6 +47,8 @@ PREDICTION_TRACKING_DIR = DATA / "prediction_tracking"
 LIVE_PREDICTIONS_CSV = PREDICTION_TRACKING_DIR / "live_predictions.csv"
 PORTFOLIO_SNAPSHOTS_CSV = PREDICTION_TRACKING_DIR / "portfolio_snapshots.csv"
 TRADE_LOG_CSV = PREDICTION_TRACKING_DIR / "trade_log.csv"
+RESEARCH_SIGNAL_CSV = PREDICTION_TRACKING_DIR / "research_signal_log.csv"
+PRODUCTION_PLAN_CSV = PREDICTION_TRACKING_DIR / "production_plan_log.csv"
 DRIFT_CHECKS_CSV = PREDICTION_TRACKING_DIR / "drift_checks.csv"
 
 HOURLY_PRICES_DIR = DATA / "intraday_price_downloads_dax"
@@ -312,6 +314,38 @@ def load_trade_log() -> LoadResult:
         return _fail(str(e))
     except Exception as e:
         return _fail("trade_log.csv nicht lesbar.", error=str(e))
+
+
+@st.cache_data(ttl=60)
+def load_production_plan() -> LoadResult:
+    """ ADR-0016: one row per run with the 1x-long plan (hold included), strategy column, trades as JSON. """
+    try:
+        df = safe_read_csv(PRODUCTION_PLAN_CSV)
+        if df.empty:
+            return _fail("production_plan_log.csv ist leer.")
+        df["timestamp"] = pd.to_datetime(df["plan_timestamp"], format="%Y-%m-%d %H_%M_%S", errors="coerce")
+        return LoadResult(ok=True, data=df.sort_values("timestamp"), message=f"{len(df)} Pläne",
+                          source_path=PRODUCTION_PLAN_CSV, mtime=file_mtime(PRODUCTION_PLAN_CSV))
+    except FileUnavailable as e:
+        return _fail(str(e))
+    except Exception as e:
+        return _fail("production_plan_log.csv nicht lesbar.", error=str(e))
+
+
+@st.cache_data(ttl=60)
+def load_research_signal() -> LoadResult:
+    """ ADR-0016: the LSTM agent's daily decision, logged as a research signal (not the recommendation). """
+    try:
+        df = safe_read_csv(RESEARCH_SIGNAL_CSV)
+        if df.empty:
+            return _fail("research_signal_log.csv ist leer.")
+        df["timestamp"] = pd.to_datetime(df["signal_timestamp"], format="%Y-%m-%d %H_%M_%S", errors="coerce")
+        return LoadResult(ok=True, data=df.sort_values("timestamp"), message=f"{len(df)} Forschungssignale",
+                          source_path=RESEARCH_SIGNAL_CSV, mtime=file_mtime(RESEARCH_SIGNAL_CSV))
+    except FileUnavailable as e:
+        return _fail(str(e))
+    except Exception as e:
+        return _fail("research_signal_log.csv nicht lesbar.", error=str(e))
 
 
 @st.cache_data(ttl=60)
