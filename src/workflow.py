@@ -1164,10 +1164,13 @@ def update_portfolio(issue_date_offset_days: int = 50, max_runtime_minutes: floa
             'ask_price', 'leverage', 'spread_pct', 'issuer', 'features_raw', 'scrape_timestamp',
         ])   # empty -> every previously-known cert becomes carried-forward
 
+    run_id = datetime.now().strftime("%Y-%m-%d %H:%M:%S")      # one id per update_portfolio call: groups the rows of a run
     try:   # R25: keep the quoted KO spreads (PHASE3_CONCEPT: spreads were parsed but never stored); never breaks the scrape
-        _u = np.asarray(data_manager.non_etf_env_interp_prices).ravel()
+        _series = data_manager.non_etf_env_interp_prices
+        _u = np.asarray(_series).ravel()
         log_product_spreads(onvista_frame, SCRAPE_TRACKING / "product_spreads.csv",
-                            underlying_price=float(_u[-1]) if len(_u) else None, log=chatter)
+                            underlying_price=float(_u[-1]) if len(_u) else None,       # fallback only; the quote-implied level is preferred
+                            underlying_ts=_series.index[-1] if len(_u) else None, run_id=run_id, log=chatter)
     except Exception as e:
         chatter(f"Spread logging failed: {e!r}")
 
