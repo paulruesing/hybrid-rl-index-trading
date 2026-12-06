@@ -23,3 +23,5 @@ input*
 .DS_Store
 __pycache__/
 *.pyc
+# per-scrape KO spread log (grows every scrape; the Postgres table ko_spreads is the durable copy)
+data/scrape_tracking/product_spreads.csv

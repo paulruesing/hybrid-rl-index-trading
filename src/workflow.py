@@ -12,6 +12,7 @@ from src.pipeline.production_sizing import one_x_long_plan, no_data_plan, recomm
 from src.pipeline.rl_agents import MultiProductAgent
 from src.pipeline.research_cutover import (SHADOW_PRESETS, shadow_skip_note, research_presets, shadow_presets, presets_label, note_research_cutover,
                                            describe_active_presets)
+from src.pipeline.spread_log import log_product_spreads
 from src.pipeline.financial_products import KOCertificate, KOCertificateSet
 from src.pipeline.chatbot import WhatsAppChatbot, MailChatbot, TelegramChatbot
 from src.pipeline import wikifolio_record
@@ -1162,6 +1163,16 @@ def update_portfolio(issue_date_offset_days: int = 50, max_runtime_minutes: floa
             'isin', 'wkn', 'direction', 'base_price', 'ko_threshold', 'valuation_date', 'bid_price',
             'ask_price', 'leverage', 'spread_pct', 'issuer', 'features_raw', 'scrape_timestamp',
         ])   # empty -> every previously-known cert becomes carried-forward
+
+    run_id = datetime.now().strftime("%Y-%m-%d %H:%M:%S")      # one id per update_portfolio call: groups the rows of a run
+    try:   # R25: keep the quoted KO spreads (PHASE3_CONCEPT: spreads were parsed but never stored); never breaks the scrape
+        _series = data_manager.non_etf_env_interp_prices
+        _u = np.asarray(_series).ravel()
+        log_product_spreads(onvista_frame, SCRAPE_TRACKING / "product_spreads.csv",
+                            underlying_price=float(_u[-1]) if len(_u) else None,       # fallback only; the quote-implied level is preferred
+                            underlying_ts=_series.index[-1] if len(_u) else None, run_id=run_id, log=chatter)
+    except Exception as e:
+        chatter(f"Spread logging failed: {e!r}")
 
     new_portfolio, report = KOCertificateSet.from_onvista_scrape(
         onvista_frame=onvista_frame,
