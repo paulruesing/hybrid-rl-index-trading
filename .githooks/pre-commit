@@ -1,15 +1,6 @@
 #!/bin/sh
-# Privacy guard (see scripts/privacy_checks.py). Enable once per clone: git config core.hooksPath .githooks
+# Privacy guard on staged content (scripts/privacy_checks.py). Enable once per clone: git config core.hooksPath .githooks
+# core.hooksPath is repo-wide config, so every worktree uses it; a branch without .githooks/ or scripts/privacy_checks.py has no guard.
 root="$(git rev-parse --show-toplevel)"
-python3 -I - "$root" <<'PY'
-import sys
-sys.path.insert(0, sys.argv[1] + "/scripts")
-import privacy_checks as pc
-hits = pc.scan_staged(sys.argv[1])
-if hits:
-    print("pre-commit: privacy guard blocked this commit:", file=sys.stderr)
-    pc.report(hits)
-    print("Fix it (clear notebook outputs with nbstripout, unstage input/ private/ *.env, remove the address/token), or mark a\n"
-          "deliberate line with '# privacy-ok'. Bypassing with --no-verify defeats the guard.", file=sys.stderr)
-    sys.exit(1)
-PY
+[ -f "$root/scripts/privacy_checks.py" ] || exit 0
+exec python3 -I "$root/scripts/privacy_checks.py" --staged

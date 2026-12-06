@@ -21,7 +21,7 @@ def test_emails_allow_list_and_masking():
     assert pc.check_lines("a.py", [(1, "x = 'someone@example.com'"), (2, "Co-Authored-By: C <noreply@anthropic.com>"),
                                    (3, "12345+u@users.noreply.github.com")]) == []
     hits = pc.check_lines("a.py", [(7, "contact: jane.doe" + AT + "company.org")])
-    assert [(h[1], h[2]) for h in hits] == [(7, "email")] and "jane.doe" not in hits[0][3] and AT + "company.org" in hits[0][3]
+    assert [(h[1], h[2]) for h in hits] == [(7, "email")] and "jane.doe" not in hits[0][3] and "company" not in hits[0][3] and hits[0][3].endswith("j***@***")
     assert pc.check_lines("a.py", [(1, "jane" + AT + "evilexample.com")])            # suffix match must respect the dot boundary
 
 
@@ -44,9 +44,10 @@ def test_token_patterns():
 
 
 def test_paths():
-    for p in ("input/chatbot.env", "private/key.txt", "src/x/.env", "postgres.env", "input/sub/a.csv"):
+    for p in ("input/chatbot.env", "private/key.txt", "src/x/.env", "postgres.env", "input/sub/a.csv", ".env.local", "cfg/.env.prod",
+              "src/pkg/input/a.csv", "a/private/b/c.txt", "x.env"):
         assert rules(pc.check_path(p)) == ["path"], p
-    for p in ("src/input_utils.py", "docs/inputs.md", "data/private_notes.md", "envfile.txt"):
+    for p in ("src/input_utils.py", "docs/inputs.md", "data/private_notes.md", "envfile.txt", "src/input", "env.local.md"):
         assert pc.check_path(p) == [], p
 
 
@@ -67,9 +68,9 @@ def _git(d, *a): return subprocess.run(["git", *a], cwd=d, capture_output=True, 
 def _repo(tmp):
     _git(tmp, "init", "-q"); _git(tmp, "config", "user.email", "t@example.com"); _git(tmp, "config", "user.name", "t")
     (Path(tmp) / "scripts").mkdir(); (Path(tmp) / ".githooks").mkdir()
-    for f in ("scripts/privacy_checks.py", ".githooks/pre-commit"):
+    for f in ("scripts/privacy_checks.py", ".githooks/pre-commit", ".githooks/pre-push"):
         (Path(tmp) / f).write_text((ROOT / f).read_text())
-    os.chmod(Path(tmp) / ".githooks/pre-commit", 0o755)
+    [os.chmod(Path(tmp) / f".githooks/{h}", 0o755) for h in ("pre-commit", "pre-push")]
     _git(tmp, "config", "core.hooksPath", ".githooks")
     _git(tmp, "add", "-A"); r = _git(tmp, "commit", "-q", "-m", "init"); assert r.returncode == 0, r.stderr
 
@@ -113,6 +114,67 @@ def test_scan_script_exit_codes_and_repo_hook_is_versioned_and_executable():
         r = subprocess.run([sys.executable, "scripts/privacy_scan.py"], cwd=tmp, capture_output=True, text=True)
         assert r.returncode == 1 and "leak.txt:1" in r.stdout and "jane" + AT not in r.stdout
     assert os.access(ROOT / ".githooks/pre-commit", os.X_OK)
+
+
+def test_nbformat3_worksheets_are_covered():
+    nb3 = lambda outs: json.dumps({"nbformat": 3, "worksheets": [{"cells": [{"cell_type": "code", "input": "1", "outputs": outs}]}]})
+    assert pc.check_notebook("n.ipynb", nb3([])) == []
+    assert rules(pc.check_notebook("n.ipynb", nb3([{"output_type": "pyout", "text": ["x"]}]))) == ["notebook"]
+
+
+def test_non_utf8_files_are_decoded_not_skipped():
+    latin1 = ("caf\u00e9 = '" + BAD + "'\n").encode("latin-1")
+    assert rules(pc.check_file("a.py", pc._decode(latin1))) == ["email"]
+    u16 = ("x = '" + BAD + "'\n").encode("utf-16")                              # with BOM
+    assert rules(pc.check_file("a.py", pc._decode(u16))) == ["email"]
+    u16le = ("x = '" + BAD + "'\n").encode("utf-16-le")                         # no BOM
+    assert rules(pc.check_file("a.py", pc._decode(u16le))) == ["email"]
+    assert pc._decode(b"\x89PNG\r\n\x1a\n" + bytes(200)) is None                   # a real binary is skipped, not scanned
+
+
+def test_added_line_starting_with_plus_plus_is_still_scanned():
+    with tempfile.TemporaryDirectory() as tmp:
+        _repo(tmp); t = Path(tmp)
+        (t / "a.txt").write_text("one\n"); _git(tmp, "add", "-A"); _git(tmp, "commit", "-q", "-m", "a")
+        (t / "a.txt").write_text("one\n++ x = '" + BAD + "'\n+++ y\n"); _git(tmp, "add", "-A")
+        assert pc._added_lines("a.txt", Path(tmp), "--cached") == {2, 3}
+        r = _git(tmp, "commit", "-q", "-m", "b"); assert r.returncode != 0 and "[email]" in r.stderr
+
+
+def test_type_change_is_scanned():
+    with tempfile.TemporaryDirectory() as tmp:
+        _repo(tmp); t = Path(tmp)
+        (t / "ok.txt").write_text("fine\n"); _git(tmp, "add", "-A"); _git(tmp, "commit", "-q", "-m", "ok")
+        (t / "ok.txt").unlink(); os.symlink(BAD, t / "ok.txt"); _git(tmp, "add", "-A")
+        assert "T\tok.txt" in _git(tmp, "diff", "--cached", "--name-status").stdout
+        assert _git(tmp, "commit", "-q", "-m", "type").returncode != 0
+
+
+def test_hooks_do_nothing_without_the_script_and_pre_push_scans_commits_and_messages():
+    with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as rem:
+        _git(rem, "init", "-q", "--bare"); _repo(tmp); t = Path(tmp)
+        _git(tmp, "remote", "add", "origin", rem)
+        assert _git(tmp, "push", "-q", "origin", "HEAD:refs/heads/main").returncode == 0            # clean push passes
+        # a bad commit that skipped pre-commit (cherry-pick / --no-verify) is stopped at push
+        (t / "x.py").write_text("a = '" + BAD + "'\n"); _git(tmp, "add", "-A"); _git(tmp, "commit", "-q", "--no-verify", "-m", "x")
+        r = _git(tmp, "push", "origin", "HEAD:refs/heads/main")
+        assert r.returncode != 0 and "[email]" in r.stderr and "x.py" in r.stderr and "jane" + AT not in r.stderr
+        # fix the content but leave the address in the commit MESSAGE
+        (t / "x.py").write_text("a = 1\n"); _git(tmp, "add", "-A"); _git(tmp, "commit", "-q", "--amend", "--no-verify", "-m", "contact " + BAD)
+        r = _git(tmp, "push", "origin", "HEAD:refs/heads/main")
+        assert r.returncode != 0 and "message" in r.stderr
+        _git(tmp, "commit", "-q", "--amend", "--no-verify", "-m", "clean message")
+        assert _git(tmp, "push", "-q", "origin", "HEAD:refs/heads/main").returncode == 0
+        # a NEW branch is checked against commits no remote has, not the whole history
+        _git(tmp, "checkout", "-q", "-b", "feat"); (t / "y.py").write_text("b = 2\n"); _git(tmp, "add", "-A"); _git(tmp, "commit", "-q", "-m", "y")
+        assert _git(tmp, "push", "-q", "origin", "feat").returncode == 0
+        # deleting a branch is not scanned
+        assert _git(tmp, "push", "-q", "origin", ":feat").returncode == 0
+        # a branch without the script: hooks are a no-op
+        (t / "scripts" / "privacy_checks.py").unlink()
+        (t / "z.py").write_text("c = '" + BAD + "'\n"); _git(tmp, "add", "-A")
+        assert _git(tmp, "commit", "-q", "-m", "z").returncode == 0
+        assert _git(tmp, "push", "-q", "origin", "HEAD:refs/heads/other").returncode == 0
 
 
 if __name__ == "__main__":

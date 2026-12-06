@@ -1,0 +1,5 @@
+#!/bin/sh
+# Privacy guard on every commit being pushed: content and commit messages. Covers cherry-pick and merge, which skip pre-commit.
+root="$(git rev-parse --show-toplevel)"
+[ -f "$root/scripts/privacy_checks.py" ] || exit 0
+exec python3 -I "$root/scripts/privacy_checks.py" --pre-push
