@@ -179,10 +179,11 @@ def scan_commit(sha: str, root: Path = None) -> List[Hit]:
     return hits
 
 
-def scan_push(stdin_lines: Iterable[str], root: Path = None) -> List[Hit]:
+def scan_push(stdin_lines: Iterable[str], root: Path = None, remote: str = None) -> List[Hit]:
     """
     pre-push: ``<local ref> <local sha> <remote ref> <remote sha>`` per line. Scans every commit being pushed
-    (remote..local; for a new remote branch the commits no remote ref has), message and content. Cherry-pick and merge skip
+    (remote..local; for a new remote branch the commits the REMOTE BEING PUSHED TO has no ref for, ``--remotes=<name>``, so a commit that
+    only reached another remote is still scanned), message and content. Cherry-pick and merge skip
     pre-commit, so this is the guard that covers them.
     """
     root = Path(root or ".").resolve()
@@ -191,8 +192,8 @@ def scan_push(stdin_lines: Iterable[str], root: Path = None) -> List[Hit]:
     for line in stdin_lines:
         parts = line.split()
         if len(parts) < 4 or parts[1] == ZERO: continue                 # branch deletion
-        local, remote = parts[1], parts[3]
-        rng = [local, "--not", "--remotes"] if remote == ZERO else [f"{remote}..{local}"]
+        local, remote_sha = parts[1], parts[3]
+        rng = [local, "--not", f"--remotes={remote}" if remote else "--remotes"] if remote_sha == ZERO else [f"{remote_sha}..{local}"]
         for sha in _git("rev-list", *rng, root=root).decode().split():
             if sha not in seen:
                 seen.add(sha); hits += scan_commit(sha, root)
@@ -207,7 +208,7 @@ def report(hits: List[Hit], stream=sys.stderr) -> None:
 def main(argv: List[str]) -> int:
     root = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip() or ".")
     mode = argv[1] if len(argv) > 1 else "--staged"
-    hits = scan_push(sys.stdin, root) if mode == "--pre-push" else scan_staged(root)
+    hits = scan_push(sys.stdin, root, argv[2] if len(argv) > 2 else None) if mode == "--pre-push" else scan_staged(root)
     if hits:
         print(f"{'pre-push' if mode == '--pre-push' else 'pre-commit'}: privacy guard blocked this:", file=sys.stderr)
         report(hits)

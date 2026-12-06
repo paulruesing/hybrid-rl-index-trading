@@ -1,6 +1,7 @@
 #!/bin/sh
 # Privacy guard on staged content (scripts/privacy_checks.py). Enable once per clone: git config core.hooksPath .githooks
-# core.hooksPath is repo-wide config, so every worktree uses it; a branch without .githooks/ or scripts/privacy_checks.py has no guard.
-root="$(git rev-parse --show-toplevel)"
-[ -f "$root/scripts/privacy_checks.py" ] || exit 0
-exec python3 -I "$root/scripts/privacy_checks.py" --staged
+# Set core.hooksPath to the ABSOLUTE path of the main tree's .githooks: every worktree then uses it, even one on a branch with no .githooks/.
+here="$(cd "$(dirname "$0")" && pwd)"      # the script lives next to the hooks, NOT in the worktree being committed to
+checks="$here/../scripts/privacy_checks.py"
+[ -f "$checks" ] || exit 0
+exec python3 -I "$checks" --staged

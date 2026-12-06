@@ -177,6 +177,36 @@ def test_hooks_do_nothing_without_the_script_and_pre_push_scans_commits_and_mess
         assert _git(tmp, "push", "-q", "origin", "HEAD:refs/heads/other").returncode == 0
 
 
+def test_absolute_hooks_path_guards_a_worktree_whose_branch_has_no_githooks_even_with_spaces_in_the_path():
+    with tempfile.TemporaryDirectory() as base:
+        main = Path(base) / "main tree (prod)"; main.mkdir(); _repo(str(main))
+        _git(main, "config", "core.hooksPath", str(main / ".githooks"))                      # absolute, contains spaces
+        wt = Path(base) / "old history wt"
+        assert _git(main, "worktree", "add", "-q", "-b", "old", str(wt)).returncode == 0
+        assert _git(wt, "rm", "-q", "-r", ".githooks", "scripts").returncode == 0
+        assert _git(wt, "commit", "-q", "--no-verify", "-m", "branch without hooks").returncode == 0   # as an old branch would be
+        assert not (wt / ".githooks").exists() and not (wt / "scripts").exists()
+        (wt / "bad.py").write_text("a = '" + BAD + "'\n"); _git(wt, "add", "-A")
+        r = _git(wt, "commit", "-q", "-m", "bad")
+        assert r.returncode != 0 and "[email]" in r.stderr, r.stderr
+        _git(wt, "reset", "-q"); (wt / "bad.py").write_text("a = 1\n"); _git(wt, "add", "-A")
+        assert _git(wt, "commit", "-q", "-m", "good").returncode == 0
+
+
+def test_pre_push_new_branch_is_compared_with_the_remote_pushed_to_not_all_remotes():
+    with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as ra, tempfile.TemporaryDirectory() as rb:
+        for r_ in (ra, rb): _git(r_, "init", "-q", "--bare")
+        _repo(tmp); t = Path(tmp)
+        _git(tmp, "remote", "add", "a", ra); _git(tmp, "remote", "add", "b", rb)
+        (t / "x.py").write_text("a = '" + BAD + "'\n"); _git(tmp, "add", "-A"); _git(tmp, "commit", "-q", "--no-verify", "-m", "x")
+        assert _git(tmp, "push", "-q", "--no-verify", "a", "HEAD:refs/heads/main").returncode == 0      # reached remote a unguarded
+        r = _git(tmp, "push", "b", "HEAD:refs/heads/main")                                              # new branch on remote b
+        assert r.returncode != 0 and "[email]" in r.stderr, r.stderr                                    # must still be scanned
+        assert _git(tmp, "push", "-q", "--no-verify", "b", "HEAD:refs/heads/main").returncode == 0
+        (t / "y.py").write_text("b = 2\n"); _git(tmp, "add", "-A"); _git(tmp, "commit", "-q", "-m", "y")
+        assert _git(tmp, "push", "-q", "b", "HEAD:refs/heads/main").returncode == 0                     # only the new commit is scanned
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"): f(); print("ok", n)
