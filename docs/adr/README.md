@@ -74,6 +74,7 @@ Ledger rows (#NN) and doc sections this rests on.
 | [0017](0017-phase2-scope.md) | Phase 2 scope: multi-index 1× base (A) + new-information overlays (B) | Accepted (A + staged B) | run done: A not confirmed, B stopped at B0; production unchanged |
 | [0018](0018-research-direction-after-phase2.md) | Research direction after Phase 2 | Proposed | n/a (decision pending) |
 | [0019](0019-c-presets-skill.md) | Do the c presets carry skill; what to do with them | Accepted (2026-12-06): B, drop c at a dated cutover | not implemented: c1/c2 still in the research signal |
+| [0020](0020-phase3-strategy-concept.md) | Phase 3 strategy concept: right-to-play bar, TOM leverage timing, VDAX forward log, ETF base | Proposed | not implemented |
 
 ## CLAUDE.md pointer (applied by trading-chief 2026-11-22)
 
