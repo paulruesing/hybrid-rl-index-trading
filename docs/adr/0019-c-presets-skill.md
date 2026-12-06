@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (Paul, 2026-12-06): **B**, drop c1/c2 from the research signal at a dated cutover; c keeps training and logging as a shadow record.
 - **Date:** 2026-11-29
-- **Implementation state:** B is implemented on branch `feat/adr0019-drop-c` (91db99e, not merged, not deployed). Checked 2026-12-06 by grep:
+- **Implementation state:** B is merged to main (0a65587, 2026-12-06, R24 PASS-WITH-FIXES); live after the next production restart. Checked 2026-12-06 by grep:
   - Preset split in code: `SHADOW_PRESETS = ("c1", "c2")` (`src/pipeline/research_cutover.py:12`); `_live_presets()` is the configured presets minus these (`src/workflow.py:167`), so no edit of `input/env_configuration.txt` is needed. That file still has `predictors_to_include --- c1, c2, d1, d2, d3` (line 1).
   - Shadow record: `log_shadow_predictions()` (`src/workflow.py:833`) is called from `predict_and_trade` (`:1419`) and appends to `live_predictions.csv`; `fine_tune_predictors` still trains c; the seed-lineage refresh skips it (`:923`).
   - Marker and column: `note_research_cutover(...)` (`src/workflow.py:861`) writes `research_signal_cutover.json` once; `research_signal_log.csv` gets a `presets` column.
