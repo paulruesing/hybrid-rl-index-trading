@@ -20,6 +20,10 @@ brew install postgresql@16
 brew services start postgresql@16       # keeps running across reboots/logins
 createdb hybrid_rl_trading
 # then create input/postgres.env with: DATABASE_URL=postgresql+psycopg2://<macos-user>@localhost:5432/hybrid_rl_trading
+
+# Once per clone: enable the versioned privacy guard (blocks emails, notebook outputs, input/ private/ *.env, bot/ngrok tokens;
+# `# privacy-ok` marks a deliberate line; whole-tree check: python scripts/privacy_scan.py)
+git config core.hooksPath .githooks
 ```
 
 Key deps: Python 3.12, PyTorch, Gymnasium, Stable Baselines3, pandas, yfinance, alpha_vantage, selenium, Playwright, Flask, SQLAlchemy + psycopg2 (local Postgres price store).

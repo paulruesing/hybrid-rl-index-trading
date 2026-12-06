@@ -1,0 +1,120 @@
+"""Privacy guard: checks (scripts/privacy_checks.py), the scan script, and the real pre-commit hook in a throwaway repo.
+Fake secrets are assembled from parts so this file never matches its own scan; addresses use example.com."""
+import json, os, subprocess, sys, tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import privacy_checks as pc
+
+TG = "123456789" + ":" + "AAH" + "x" * 32                       # 9 digits : 35 chars
+AT = "@"
+BAD = "jane" + AT + "company.org"                                   # not allow-listed, built from parts
+BAD2 = "bob" + AT + "company.org"
+NGROK = "2" + "a" * 25 + "_" + "B" * 22
+
+
+def rules(hits): return sorted({h[2] for h in hits})
+
+
+def test_emails_allow_list_and_masking():
+    assert pc.check_lines("a.py", [(1, "x = 'someone@example.com'"), (2, "Co-Authored-By: C <noreply@anthropic.com>"),
+                                   (3, "12345+u@users.noreply.github.com")]) == []
+    hits = pc.check_lines("a.py", [(7, "contact: jane.doe" + AT + "company.org")])
+    assert [(h[1], h[2]) for h in hits] == [(7, "email")] and "jane.doe" not in hits[0][3] and AT + "company.org" in hits[0][3]
+    assert pc.check_lines("a.py", [(1, "jane" + AT + "evilexample.com")])            # suffix match must respect the dot boundary
+
+
+def test_git_author_address_is_not_allowed_by_default():
+    # the address that leaked is the author's own: it must NOT be allowed just because git config knows it
+    assert pc.check_lines("a.py", [(1, "me" + AT + "personal-domain.de")]) and not pc.email_is_allowed("me" + AT + "personal-domain.de")
+
+
+def test_escape_hatch_per_line():
+    assert pc.check_lines("a.py", [(1, "x = '" + BAD + "'  # privacy-ok")]) == []
+    assert pc.check_lines("a.py", [(1, "x = '" + BAD + "'"), (2, TG + "  # privacy-ok")])[0][1] == 1
+
+
+def test_token_patterns():
+    assert rules(pc.check_lines("c.txt", [(1, f"TOKEN={TG}")])) == ["token"]
+    assert rules(pc.check_lines("c.txt", [(1, f"authtoken: {NGROK}")])) == ["token"]
+    assert rules(pc.check_lines("c.txt", [(1, "authtoken = 'abcdefghijklmnopqrstuvwxyz0123'")])) == ["token"]  # privacy-ok: fake
+    for ok in ("12:34", "python 3.12:latest", "see 2026-12-06 10:11:12", "snake_case_identifier_that_is_long_enough_abc"):
+        assert pc.check_lines("c.txt", [(1, ok)]) == [], ok
+
+
+def test_paths():
+    for p in ("input/chatbot.env", "private/key.txt", "src/x/.env", "postgres.env", "input/sub/a.csv"):
+        assert rules(pc.check_path(p)) == ["path"], p
+    for p in ("src/input_utils.py", "docs/inputs.md", "data/private_notes.md", "envfile.txt"):
+        assert pc.check_path(p) == [], p
+
+
+def _nb(outputs): return json.dumps({"cells": [{"cell_type": "code", "source": ["1"], "outputs": outputs},
+                                               {"cell_type": "markdown", "source": ["t"]}], "nbformat": 4})
+
+
+def test_notebooks_need_empty_outputs():
+    assert pc.check_notebook("n.ipynb", _nb([])) == []
+    h = pc.check_notebook("n.ipynb", _nb([{"output_type": "stream", "text": ["x"]}]))
+    assert rules(h) == ["notebook"] and "nbstripout" in h[0][3]
+    assert rules(pc.check_notebook("n.ipynb", "{not json")) == ["notebook"]
+
+
+def _git(d, *a): return subprocess.run(["git", *a], cwd=d, capture_output=True, text=True)
+
+
+def _repo(tmp):
+    _git(tmp, "init", "-q"); _git(tmp, "config", "user.email", "t@example.com"); _git(tmp, "config", "user.name", "t")
+    (Path(tmp) / "scripts").mkdir(); (Path(tmp) / ".githooks").mkdir()
+    for f in ("scripts/privacy_checks.py", ".githooks/pre-commit"):
+        (Path(tmp) / f).write_text((ROOT / f).read_text())
+    os.chmod(Path(tmp) / ".githooks/pre-commit", 0o755)
+    _git(tmp, "config", "core.hooksPath", ".githooks")
+    _git(tmp, "add", "-A"); r = _git(tmp, "commit", "-q", "-m", "init"); assert r.returncode == 0, r.stderr
+
+
+def test_real_hook_blocks_and_allows():
+    with tempfile.TemporaryDirectory() as tmp:
+        _repo(tmp); t = Path(tmp)
+        def attempt(name, content):
+            f = t / name; f.parent.mkdir(parents=True, exist_ok=True); f.write_text(content)
+            _git(tmp, "add", "-f", name); r = _git(tmp, "commit", "-q", "-m", name)
+            if r.returncode != 0: _git(tmp, "reset", "-q"); f.unlink()
+            return r
+        assert attempt("ok.py", "a = 'x@example.com'\n").returncode == 0
+        r = attempt("bad.py", "a = '" + BAD + "'\n"); assert r.returncode != 0 and "[email]" in r.stderr and "jane" + AT not in r.stderr
+        assert attempt("tok.py", f"t = '{TG}'\n").returncode != 0
+        assert attempt("input/x.csv", "a,b\n").returncode != 0
+        assert attempt("conf.env", "A=1\n").returncode != 0
+        assert attempt("n.ipynb", _nb([{"output_type": "stream", "text": ["x"]}])).returncode != 0
+        assert attempt("clean.ipynb", _nb([])).returncode == 0
+        assert attempt("esc.py", "a = '" + BAD + "'  # privacy-ok\n").returncode == 0
+
+
+def test_hook_only_checks_added_lines_so_legacy_lines_do_not_block_unrelated_edits():
+    with tempfile.TemporaryDirectory() as tmp:
+        _repo(tmp); t = Path(tmp)
+        (t / "old.txt").write_text(BAD + "\n"); _git(tmp, "add", "-A"); _git(tmp, "commit", "-q", "--no-verify", "-m", "legacy")
+        (t / "old.txt").write_text(BAD + "\nnew harmless line\n"); _git(tmp, "add", "-A")
+        assert _git(tmp, "commit", "-q", "-m", "edit").returncode == 0
+        (t / "old.txt").write_text(BAD + "\nnew harmless line\n" + BAD2 + "\n"); _git(tmp, "add", "-A")
+        assert _git(tmp, "commit", "-q", "-m", "edit2").returncode != 0
+
+
+def test_scan_script_exit_codes_and_repo_hook_is_versioned_and_executable():
+    with tempfile.TemporaryDirectory() as tmp:
+        _repo(tmp); t = Path(tmp)
+        for f in ("scripts/privacy_scan.py",): (t / f).write_text((ROOT / f).read_text())
+        _git(tmp, "add", "-A"); _git(tmp, "commit", "-q", "-m", "scan")
+        r = subprocess.run([sys.executable, "scripts/privacy_scan.py"], cwd=tmp, capture_output=True, text=True)
+        assert r.returncode == 0 and "0 hit(s)" in r.stdout
+        (t / "leak.txt").write_text(BAD + "\n"); _git(tmp, "add", "-A"); _git(tmp, "commit", "-q", "--no-verify", "-m", "leak")
+        r = subprocess.run([sys.executable, "scripts/privacy_scan.py"], cwd=tmp, capture_output=True, text=True)
+        assert r.returncode == 1 and "leak.txt:1" in r.stdout and "jane" + AT not in r.stdout
+    assert os.access(ROOT / ".githooks/pre-commit", os.X_OK)
+
+
+if __name__ == "__main__":
+    for n, f in list(globals().items()):
+        if n.startswith("test_"): f(); print("ok", n)
