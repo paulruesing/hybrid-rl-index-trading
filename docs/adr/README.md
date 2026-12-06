@@ -72,8 +72,8 @@ Ledger rows (#NN) and doc sections this rests on.
 | [0015](0015-move-repo-out-of-icloud.md) | Move the repo out of iCloud Drive | Deferred (2026-11-29) | not implemented; forced local sync instead |
 | [0016](0016-production-sizing-after-phase1.md) | Production sizing after Phase 1 (D4_cap dominated by 1× B&H) | Accepted (2026-11-29): 1× long + LSTM as research signal | in progress |
 | [0017](0017-phase2-scope.md) | Phase 2 scope: multi-index 1× base (A) + new-information overlays (B) | Accepted (A + staged B) | run done: A not confirmed, B stopped at B0; production unchanged |
-| [0018](0018-research-direction-after-phase2.md) | Research direction after Phase 2 | Superseded by 0020 (2026-12-06) | n/a (decision pending) |
-| [0019](0019-c-presets-skill.md) | Do the c presets carry skill; what to do with them | Accepted (2026-12-06): B, drop c at a dated cutover | not implemented: c1/c2 still in the research signal |
+| [0018](0018-research-direction-after-phase2.md) | Research direction after Phase 2 | Superseded by 0020 (2026-12-06) | n/a (folded into 0020) |
+| [0019](0019-c-presets-skill.md) | Do the c presets carry skill; what to do with them | Accepted (2026-12-06): B, drop c at a dated cutover | merged to main 2026-12-06 (R24 PASS); live after the next production restart |
 | [0020](0020-phase3-strategy-concept.md) | Phase 3 strategy concept: right-to-play bar, ETF base first, one TOM timing test (odds ≈10–20%), VDAX forward log | Proposed | not implemented |
 
 ## CLAUDE.md pointer (applied by trading-chief 2026-11-22)

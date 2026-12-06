@@ -80,7 +80,10 @@ try:
             f"<div class='hr-small'><b>{th.esc(str(r_last['agent_action']))}</b> · mittleres Potenzial "
             f"{fmt_num(r_last['avg_potential_pct'], 2)} %</div>"
             f"<div class='hr-muted' style='margin-top:8px'>Entscheidung des LSTM-Agenten vom {fmt_date(r_last['timestamp'], True, True)}. "
-            f"Nur zur Beobachtung: die Empfehlung oben ist 1× long (ADR-0016), unabhängig von diesem Signal.</div>",
+            f"Nur zur Beobachtung: die Empfehlung oben ist 1× long (ADR-0016), unabhängig von diesem Signal.</div>"
+            + (f"<div class='hr-small' style='margin-top:6px'>Aktive Presets: <code>{th.esc(str(r_last['presets']))}</code> "
+               "(c1/c2 nur als Schattenprotokoll, ADR-0019)</div>"
+               if "presets" in rs.data.columns and isinstance(r_last.get("presets"), str) and r_last["presets"] else ""),
             eyebrow="Forschungssignal · DEVELOPMENT",
         )
 except Exception as e:
@@ -98,6 +101,7 @@ try:
         latest = df.sort_values("prediction_timestamp").groupby("preset_type").tail(1).set_index("preset_type")
         presets = [p for p in da.PRESET_ORDER if p in latest.index]
         in_ens = set(ens.data.get("presets", [])) if ens.ok else set(presets)
+        shadow_set = set(ens.data.get("shadow", [])) if ens.ok else set()     # ADR-0019 B: c1/c2, logged only
         newest_ts = latest["prediction_timestamp"].max()
 
         ys, xs, colors, opac, texts, hovers = [], [], [], [], [], []
@@ -106,14 +110,14 @@ try:
             chg = r["predicted_change"]
             stale = (newest_ts - r["prediction_timestamp"]) > pd.Timedelta(days=2)
             member = p in in_ens
-            ys.append(f"{p} · {da.PRESET_HORIZON_DE[p]}")
+            ys.append(f"{p} · {da.PRESET_HORIZON_DE[p]}" + (" · Schattenprotokoll" if p in shadow_set else ""))
             xs.append(chg * 100)
             colors.append(th.BLUE if chg >= 0 else th.RED)
             opac.append(1.0 if member and not stale else 0.35)
             texts.append(fmt_pct(chg, 2, signed=True))
             hovers.append(f"<b>{p}</b> ({da.PRESET_HORIZON_DE[p]})<br>erwartete Änderung {fmt_pct(chg, 2, True)}"
                           f"<br>Vorhersage vom {fmt_date(r['prediction_timestamp'], True)} ({r['source']})"
-                          f"<br>{'im Ensemble' if member else 'nicht im Ensemble'}")
+                          f"<br>{'im Ensemble' if member else 'Schattenprotokoll (nicht im Signal)' if p in shadow_set else 'nicht im Ensemble'}")
 
         n_up = sum(1 for p in presets if p in in_ens and latest.loc[p, "predicted_change"] > 0)
         n_ens = sum(1 for p in presets if p in in_ens)
@@ -122,7 +126,7 @@ try:
             f"<b>{n_up} von {n_ens}</b> Ensemble-Modellen erwarten steigende Kurse → Tendenz "
             f"<b style='color:{th.BLUE if verdict == 'steigend' else th.RED if verdict == 'fallend' else 'inherit'}'>"
             f"{verdict}</b>.<div class='hr-muted'>Letzte Vorhersage: {fmt_date(newest_ts, True, True)} "
-            f"({fmt_age(newest_ts, now)}). Blass = nicht im Ensemble oder älter als die neueste Runde.</div>",
+            f"({fmt_age(newest_ts, now)}). Blass = nicht im Ensemble (c1/c2: Schattenprotokoll) oder älter als die neueste Runde.</div>",
         )
         fig = go.Figure(go.Bar(
             x=xs, y=ys, orientation="h", marker=dict(color=colors, opacity=opac, cornerradius=4),

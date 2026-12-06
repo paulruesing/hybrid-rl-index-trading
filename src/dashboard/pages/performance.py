@@ -23,7 +23,11 @@ try:
     if not preds.ok:
         th.unavailable(preds.message)
     else:
-        df = preds.data
+        all_df = preds.data
+        ens = da.load_ensemble_config()
+        shadow = set(ens.data.get("shadow", [])) if ens.ok else set()        # ADR-0019 B: c is a shadow record, not a signal member
+        df = all_df[~all_df["preset_type"].isin(shadow)]
+        sh_res = all_df[all_df["preset_type"].isin(shadow) & all_df["resolved"]]
         res = df[df["resolved"]]
         n, k = len(res), int(res["hit"].sum())
         n_up = int((res["actual_ratio"] > 1).sum())
@@ -33,11 +37,13 @@ try:
         lo, hi = wilson_interval(k, n)
         blo, bhi = wilson_interval(n_up, n)
         th.kpi_tiles([
-            {"label": "Trefferquote Modelle", "value": fmt_pct(hr, 0) if n else "–", "sub": f"{k} von {n} richtig"},
+            {"label": "Trefferquote Modelle", "value": fmt_pct(hr, 0) if n else "–",
+             "sub": f"{k} von {n} richtig" + (f" · ohne Schatten {', '.join(sorted(shadow))}" if shadow else "")},
             {"label": "Baseline „immer steigend“", "value": fmt_pct(base, 0) if n else "–",
              "sub": f"{n_up} von {n} stiegen"},
             {"label": "Ausgewertet", "value": f"{n} / {len(df)}", "sub": "aufgelöst / geloggt"},
-        ])
+        ] + ([{"label": "Schatten (" + ", ".join(sorted(shadow)) + ")", "value": fmt_pct(sh_res["hit"].mean(), 0) if len(sh_res) else "–",
+               "sub": f"{int(sh_res['hit'].sum())} von {len(sh_res)} richtig, nur Protokoll"}] if shadow else []))
         if n:
             fig = go.Figure()
             for i, (label, val, l, h, color) in enumerate([
@@ -68,11 +74,13 @@ try:
             eyebrow="Einordnung",
         )
         with st.expander("Je Modell"):
-            g = (res.assign(up=res["actual_ratio"] > 1)
+            res_all = all_df[all_df["resolved"]]
+            g = (res_all.assign(up=res_all["actual_ratio"] > 1)
                  .groupby("preset_type").agg(n=("hit", "size"), Treffer=("hit", "sum"), gestiegen=("up", "sum")))
             g["Trefferquote"] = (g["Treffer"] / g["n"]).map(lambda v: fmt_pct(v, 0))
-            all_n = df.groupby("preset_type").size().rename("geloggt")
+            all_n = all_df.groupby("preset_type").size().rename("geloggt")
             g = g.join(all_n, how="right").fillna({"n": 0, "Treffer": 0, "gestiegen": 0})
+            g.index = [f"{i} (Schatten)" if i in shadow else i for i in g.index]
             st.dataframe(g.reset_index().rename(columns={"preset_type": "Modell", "n": "ausgewertet"}),
                          hide_index=True)
             st.caption("Geloggt wird in live_predictions.csv; bis 18.08.2026 liefen ETF-Proxy- und DAX-Vorhersagen parallel.")
@@ -295,7 +303,8 @@ with st.expander("Alle Empfehlungen (trade_log.csv)"):
 with st.expander("Drift-Überwachung (drift_checks.csv)"):
     drift = da.load_drift_checks()
     if drift.ok:
-        st.dataframe(drift.data, hide_index=True)
+        _sh = set(da.load_ensemble_config().data.get("shadow", []))
+        st.dataframe(drift.data.assign(preset_type=[f"{p} (Schatten)" if p in _sh else p for p in drift.data["preset_type"]]), hide_index=True)
         st.caption(f"Letzter Check: {drift.data['check_date'].max()} – benötigt ≥ 15 ausgewertete Vorhersagen je "
                    "Modell für ein Urteil.")
     else:

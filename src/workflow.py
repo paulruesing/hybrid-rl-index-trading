@@ -10,6 +10,8 @@ from src.pipeline.seed_lineages import (research_health_columns, append_with_sch
                                         describe_members, note_ensemble_series_start, finish_fine_tune)
 from src.pipeline.production_sizing import one_x_long_plan, no_data_plan, recommendation_message, PRODUCTION_STRATEGY
 from src.pipeline.rl_agents import MultiProductAgent
+from src.pipeline.research_cutover import (SHADOW_PRESETS, shadow_skip_note, research_presets, shadow_presets, presets_label, note_research_cutover,
+                                           describe_active_presets)
 from src.pipeline.financial_products import KOCertificate, KOCertificateSet
 from src.pipeline.chatbot import WhatsAppChatbot, MailChatbot, TelegramChatbot
 from src.pipeline import wikifolio_record
@@ -158,8 +160,18 @@ data_manager = StockPriceDataManager(ticker_symbol='DAX',
 MODEL_MAX_AGE_DAYS = 30   # checkpoints older than this are "stale": still used, but every message says so
 
 
-def _live_presets() -> list:
+def _configured_presets() -> list:
     return env_config_manager.get_as_type('predictors_to_include', 'list')
+
+
+def _live_presets() -> list:
+    """ Presets of the env / research signal: the configured ones minus the ADR-0019 B shadow presets (c1, c2). """
+    return research_presets(_configured_presets())
+
+
+def _shadow_presets() -> list:
+    """ Configured presets that are trained and logged but not part of the research signal (ADR-0019 B). """
+    return shadow_presets(_configured_presets())
 
 
 PRED_MANAGER_WINDOW_DAYS = MODEL_MAX_AGE_DAYS
@@ -532,7 +544,12 @@ def describe_best_backtests(criterion: Literal['Mean', 'Median', 'SharpeRatio'] 
     return output_str
 
 def describe_predictors_to_include():
-    intro = "Currently the best instances of the following predictor-types\n\n" + str(env_config_manager.get_as_type('predictors_to_include', 'list')) + "\n\nwill be included, if calling 'do update environment predictors'!"
+    configured = _configured_presets()
+    intro = ("Currently the best instances of the following predictor-types\n\n" + str(configured) +
+             "\n\nwill be included, if calling 'do update environment predictors'!")
+    if _shadow_presets():     # ADR-0019 B
+        intro += (f"\n\nOf these, {', '.join(_shadow_presets())} are SHADOW-ONLY: still trained and logged to live_predictions.csv, "
+                  f"but NOT part of the research signal (which uses {', '.join(_live_presets())}). Toggling them does not change the signal.")
     recommendation = "Use the 'do toggle PREDICTOR_TYPE' commands to change this."
     return intro + '\n\n' + recommendation
 
@@ -744,12 +761,12 @@ def monitor_drift():
                          'baseline_std': verdict['baseline_std'], 'below_bound': verdict['below_bound'],
                          'consecutive_below': verdict['consecutive_below']})
         if verdict['alert']:
-            chatter(f"*DRIFT ALERT* {preset_type}: live 30d hit-rate {metrics['live_hit_rate']:.1%} has "
+            chatter(f"*DRIFT ALERT* {preset_type}{' (Schatten)' if preset_type in SHADOW_PRESETS else ''}: live 30d hit-rate {metrics['live_hit_rate']:.1%} has "
                    f"been below the walk-forward lower bound {verdict['baseline_mean'] - verdict['baseline_std']:.1%} "
                    f"for {verdict['consecutive_below']} consecutive monthly checks (n={metrics['n_resolved']}). "
                    f"Per the operational schedule this triggers an architecture reassessment / walk-forward re-run.")
         elif verdict['baseline_mean'] is not None and metrics['n_resolved'] > 0:
-            chatter(f"Drift check {preset_type}: live 30d hit-rate {metrics['live_hit_rate']:.1%} vs. "
+            chatter(f"Drift check {preset_type}{' (Schatten)' if preset_type in SHADOW_PRESETS else ''}: live 30d hit-rate {metrics['live_hit_rate']:.1%} vs. "
                    f"walk-forward bound {verdict['baseline_mean'] - verdict['baseline_std']:.1%} "
                    f"(n={metrics['n_resolved']}, below_bound={verdict['below_bound']}).")
 
@@ -818,6 +835,34 @@ def log_trade_recommendations(action_log: dict) -> None:
     pd.DataFrame(rows).to_csv(log_path, mode='a', header=not log_path.exists(), index=False)
 
 
+_SHADOW_NOTE_STATE: dict = {}
+
+
+def log_shadow_predictions() -> int:
+    """
+    ADR-0019 B: log the base best checkpoint of each shadow preset (c1, c2) to live_predictions.csv with the same schema
+    and de-duplication as the env's predictors. Never raises into the trading run (the caller wraps it); a missing
+    checkpoint or an unfillable rolling window just skips that preset.
+    """
+    shadows, problems = [], {}
+    ages = preset_checkpoint_ages(pred_manager, _shadow_presets())
+    for preset in _shadow_presets():
+        got = pred_manager.get_predictors_by_type_sorted(architecture='LSTM', preset_type=preset, return_instances=True, k_best=1)
+        if got: shadows.append(got[0])
+        else: problems[preset] = "no checkpoint"
+        if ages.get(preset) is not None and ages[preset] > MODEL_MAX_AGE_DAYS:
+            problems[preset] = f"stale checkpoint ({ages[preset]}d)"
+    n = 0
+    if shadows:
+        prices = env.compute_predicted_prices(predictors=shadows)
+        for sh in shadows:
+            if sh.name not in prices: problems.setdefault(sh.preset_type, "no prediction (rolling window not fillable)")
+        n = log_live_predictions(prices, shadows, PREDICTION_TRACKING / "live_predictions.csv")
+    note = shadow_skip_note(problems, datetime.now().date(), _SHADOW_NOTE_STATE)    # at most one line a day; nothing else reports c any more
+    if note: print(note, file=sys.stderr, flush=True)
+    return n
+
+
 def log_research_signal(action_label: str, avg_potential: float, simulated_trades: dict) -> None:
     """ Append the LSTM agent's decision (ADR-0016: research signal, NOT the recommendation) to research_signal_log.csv. """
     log_path = PREDICTION_TRACKING / "research_signal_log.csv"
@@ -827,6 +872,12 @@ def log_research_signal(action_label: str, avg_potential: float, simulated_trade
            'simulated_trades': json.dumps([{'isin': d['isin'], 'action': d['action'], 'amount': float(d['amount'])}
                                            for d in simulated_trades.values()])}
     row.update(research_health_columns(SEED_ENSEMBLE_HEALTH))
+    active = _live_presets()
+    row['presets'] = presets_label(active)       # ADR-0019 B: rows before the cutover have a blank cell (they were c+d)
+    try:
+        note_research_cutover(PREDICTION_TRACKING / "research_signal_cutover.json", active, _shadow_presets())
+    except Exception as e:
+        chatter(f"Cutover marker failed: {e!r}")
     append_with_schema(log_path, row)
 
 
@@ -886,7 +937,7 @@ def fine_tune_predictors(patience_tuple: [int] = (10,), presets_to_include: [str
     t_seed = datetime.now()
     try:
         seed_report = refresh_seed_lineages(_load_pred_manager(newest_age_limit_days=60), data_manager, DATA,
-                                            presets_to_include, load_live_predictor_manager,
+                                            research_presets(presets_to_include), load_live_predictor_manager,   # not for the c shadow
                                             patience=patience_tuple[-1], log=chatter)
         n_bad = sum(v.startswith(('failed', 'skipped', 'excluded')) for v in seed_report.values())
         chatter(f"Seed lineages refreshed in {(datetime.now() - t_seed).total_seconds() / 60:.1f} min: "
@@ -901,7 +952,8 @@ def fine_tune_predictors(patience_tuple: [int] = (10,), presets_to_include: [str
         global pred_manager
         pred_manager = _load_pred_manager(newest_age_limit_days=10)
     finish_fine_tune(_reload_base, _build_env_predictors, env, chatter,
-                     members_provider=lambda: describe_ensemble(SEED_ENSEMBLE_SIZES, SEED_ENSEMBLE_N) + "\n"
+                     members_provider=lambda: describe_active_presets(_live_presets(), _shadow_presets()) + "\n"
+                                              + describe_ensemble(SEED_ENSEMBLE_SIZES, SEED_ENSEMBLE_N) + "\n"
                                               + describe_members(SEED_ENSEMBLE_MEMBERS))
     # models of last week (and some more days if fine-tuning was delayed); stale-tolerant like startup
     refresh_staleness_tag()
@@ -1380,6 +1432,11 @@ def predict_and_trade(add_missing_isins: bool = False):
                f"{' (all already logged for this timestamp)' if n_logged == 0 else ''}.")
     except Exception as e:
         chatter(f"Prediction logging failed: {e!r}")
+    try:   # ADR-0019 B: c1/c2 are no longer in the env; their predictions are still logged as a shadow record
+        n_shadow = log_shadow_predictions()
+        if n_shadow: chatter(f"Logged {n_shadow} shadow prediction(s) ({', '.join(_shadow_presets())}).")
+    except Exception as e:
+        chatter(f"Shadow prediction logging failed: {e!r}")
 
     # scrape data from wikifolio
     half_execution = False
