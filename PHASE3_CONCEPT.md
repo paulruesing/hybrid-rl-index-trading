@@ -6,6 +6,9 @@
   pre-registration (ADR-0018 B) is folded in here (§6).
 - **Literature caveat:** the citations are from memory and were not re-checked in this session. The reviewer should
   treat them as priors to verify, not as facts.
+- **Revision R23 (2026-12-06):** the reviewer passed this with 10 fixes: realistic KO rule and costs, break-evens and joint
+  odds, universe and commission marked open, a 2007+ out-of-sample condition, one D1 reference, a paired 17:00 check,
+  controls, wording of the forward check, citation notes, and the work order.
 
 ## 1. What failed, and why
 
@@ -27,96 +30,153 @@
 **Selection rule for Phase 3.** A candidate needs:
 1. A strong out-of-sample or post-publication literature record.
 2. Ex-ante-known timing, so there is no estimation and nothing to collapse.
-3. Returns concentrated in few days, so leverage is needed only briefly and financing stays small.
+3. Returns concentrated in few days, so leverage is needed only briefly and financing stays small (trading costs
+   per switch still matter; see §4).
 4. Enough independent observations in L 1990+ to reach power ≥ 0.6 at a realistic effect.
 
 ## 2. What "a right to play" means concretely
-An investor's free alternative is **D1_direct**: buying the 1× DAX ETF in their own account (TER 0.09%). A wikifolio
-charges **0.95% p.a. on all assets** (VERIFIED, P2-D5). So a 1× long inside the wikifolio *loses* to D1_direct by
-about 0.9 pp/yr by construction. That is why it is a placeholder.
+**One reference arm.** Every gate compares against **D1-in-wikifolio**: 1× DAX in the same wrapper, paying the same
+0.95% fee, so the fee cancels.
+
+**Why that is enough.** An investor's free alternative is buying the 1× DAX ETF in their own account (D1_direct,
+TER 0.09%). D1-in-wikifolio trails D1_direct by about 0.9 pp/yr by construction, which is why it is a placeholder.
+The +1.0 pp/yr CAGR threshold below is set to cover that gap, so D1_direct needs no separate test.
 
 A strategy has a right to play when **all** of the following hold:
-1. **Statistical:** its pre-registered primary test passes on data not used to choose it: a one-sided 95% lower bound > 0,
+1. **Statistical:** its pre-registered primary test passes on data not used to choose it. The two-sided 95% CI lower
+   bound must be > 0, which is one-sided α = 0.025, the same convention as the power table in §4. The test is
    multiplicity-adjusted.
-2. **Economic, net of everything** (0.95% fee, KO financing at 4% spread, spreads, 17:00 execution): its CAGR is ≥ D1_direct's,
-   so the uplift over D1-in-wikifolio is ≥ +1.0 pp/yr; **and** its Sharpe is ≥ D1_direct + 0.10; **and** its maxDD is no
-   worse than D1's by more than 3 pp.
-3. **Stability:** the point estimate is positive in both halves of the history (1990–2007, 2008–2026) and survives
-   17:00 execution (S data).
-4. **Forward:** 12 months of paper forward logging stay inside the backtest's 5th–95th percentile band before a
-   production ADR.
-
-Calibration: with D1 excess ≈ 6%/yr at 20% vol (Sharpe ≈ 0.30), +0.10 Sharpe needs roughly +4 pp/yr gross at
-modestly higher vol. An effect smaller than that cannot pay the wrapper. This kills most candidates up front (§3).
+2. **Economic, net of everything** (fee, KO financing, spreads, commission, 17:00 execution), vs D1-in-wikifolio:
+   - CAGR uplift ≥ +1.0 pp/yr;
+   - ΔSharpe ≥ +0.10;
+   - maxDD no worse by more than 3 pp;
+   - and it must also beat a constant-exposure control with the same average exposure (§4).
+3. **Out-of-sample span:** the net uplift must be positive on 2007-01→2026-11, the only span after McConnell–Xu's
+   publication. Otherwise a G1 pass is a replication, not an out-of-sample result.
+4. **Forward sanity check:** 12 months of paper logging. This checks fills, costs and logging, and that results stay
+   inside the backtest's 5th–95th percentile band. **It has no power to validate anything.**
 
 ## 3. Candidate short-list (scored 1–5; 5 is best)
+Two of the open questions condition the ranking:
+- Whether our wikifolio's universe includes ETFs is **UNVERIFIED**. P2-D5 verified that *German-language wikifolios
+  may* hold ETFs, but not this wikifolio's own setting. trading-chief is asking Paul.
+- Whether wikifolio trades carry a 0.1% commission is **OPEN** (also asked).
 
 | # | Candidate | Prior evidence | Testable with our data | Implementable on wikifolio | Power | Verdict |
 |---|---|---|---|---|---|---|
-| C1 | **Turn of month (TOM) leverage timing**: extra +1× DAX via a low-leverage KO on days −1..+3 around month end, 1× ETF otherwise | 4: Ariel 1987, Lakonishok–Smidt 1988, McConnell–Xu 2008 (30+ countries, post-publication); expect decay (McLean–Pontiff 2016) | 5: L daily 1990+ (~430 windows), never tested in this repo (grep: no TOM code or results) | 4: 12 KO round trips/yr; financing 4% × 48/252 ≈ 0.8%/yr on the extra unit; low-leverage KO ⇒ no KO risk over 5 days | 4: MDE(80%) ≈ 0.13%/day | **Recommended (primary)** |
+| C5 | **Hold the 1× base as an ETF, not a KO** | n/a (cost hygiene) | n/a | 5 **if ETFs are in our universe** | n/a | **First: the only certain gain** (TER 0.09% vs KO financing and premium). It needs its own production ADR. |
+| C1 | **Turn of month (TOM) timing** (rule in §4) | 3–4: Lakonishok–Smidt 1988 (window −1..+3); McConnell–Xu 2008 (30+ countries); Etula et al. 2020 (returns from T−3, payment-cycle mechanism). Ariel 1987 is a *first-half-of-month* effect, not TOM proper. Decay: McLean–Pontiff 2016 covers *cross-sectional* anomalies only, so decay for TOM is an analogy. | 5: L daily 1990+ (~430 windows); never tested in this repo (grep: no TOM code or results) | 3: a KO with L 3–5 and a barrier 20–33% away; both legs traded per switch; **ETF leg conditional on the universe** | 4 for G1 (full span); 0.38 for the 2007+ span; G1+G2 jointly ≈ 10–20% (§4) | **Recommended as the one test**, run on paper only after the rule, costs and universe are settled |
 | C2 | VDAX²/VRP regime, forward-only | 3: VRP predicts US returns at quarterly horizons (Bollerslev–Tauchen–Zhou 2009); our in-sample V1X2 IC +0.12 was 1 of 7, unadjusted | 2: forward only (history used up) | 4: monthly tilt | **1**: power 7–15% at 60 months (§6) | **Log only, near-free; cannot clear the bar in ≤ 5 years** |
-| C3 | Halloween / "Sell in May" tilt | 4: Bouman–Jacobsen 2002 (36/37 countries incl. Germany), Andrade et al. 2013 out-of-sample | 3: only ~36 winter/summer pairs since 1990 | 4: 2 trades/yr | 2: power ≈ 0.4 at literature effect sizes | Report-only alongside C1 (no gate, keeps C1 at N=1) |
-| C4 | Multi-index basket as the base (ADR-0018 D) | 5: diversification is theory, not an anomaly | done (#80/#81) | 4: wikifolio may hold ETFs (VERIFIED) | 1 for an edge claim | **Not an edge.** A legitimate *base* choice for risk preference; doesn't by itself earn the right to play (no CAGR uplift) |
-| C5 | Cheaper leverage via product choice | n/a (hygiene, not alpha) | n/a | 5 | n/a | **Do it regardless:** hold the 1× base as an ETF (TER 0.09%), not a KO. Permanent leverage >1× can't clear the bar at 4% financing (#79) |
-| C6 | Drawdown control / Kelly sizing | 2: no return premium; Kelly needs μ, whose estimation error is larger than the effect | done in spirit (#78/#79) | 3 | 1 | **Cannot clear the bar.** At net μ ≈ 2% and σ 20%, Kelly f* is about 0.5–1 for the levered part; any drawdown rule so far equals lower exposure |
+| C3 | Halloween / "Sell in May" tilt | 4: Bouman–Jacobsen 2002 (36/37 countries incl. Germany), Andrade et al. 2013 out-of-sample | 3: only ~36 winter/summer pairs since 1990 | 4: 2 trades/yr | 2: power ≈ 0.4 at literature effect sizes | Report-only alongside C1 (no gate, keeps C1 at N = 1) |
+| C4 | Multi-index basket as the base (ADR-0018 D) | 5: diversification is theory, not an anomaly | done (#80/#81) | 4 if ETFs are allowed | 1 for an edge claim | **Not an edge.** A risk-preference *base* choice; no CAGR uplift |
+| C6 | Drawdown control / Kelly sizing | 2: no return premium; Kelly needs μ, whose estimation error is larger than the effect | done in spirit (#78/#79) | 3 | 1 | **Cannot clear the bar.** Every drawdown rule so far equals lower exposure |
+| — | Permanent leverage >1× | — | done (#79) | — | — | **Cannot clear the bar:** financing 4% ≈ the marginal equity premium (D4_cap dominated) |
 | — | Overnight vs intraday (Cliff–Cooper–Gulen 2008) | 3 | 3 (S hourly 2012+) | **0: execution only at 17:00**, so we can't go flat intraday | — | **Not implementable** |
-| — | Pre-holiday (Ariel 1990) | 3 | 2: ~9 days/yr | 2: a KO round trip for one day | 1 | Too few days; costs eat it |
+| — | Pre-holiday (Ariel 1990) | 3 | 2: ~9 days/yr | 2: two-leg switch for one day | 1 | Too few days; costs eat it |
 | — | Options-expiry week | 2: mixed, mostly price pressure | 3 | 3 | 1 | Weak prior; drop |
 | — | Cross-asset TSMOM (Moskowitz–Ooi–Pedersen 2012) | 4 across 58 futures | 2: few ETFs, and equity trend already failed (#78/#80) | 3 | 1 | Our product set lacks the breadth the evidence relies on; drop |
 
 **Blunt summary.**
-- Only C1 combines a strong prior, untouched data, cheap implementation and adequate power.
-- C2 is a free option, not a plan.
-- C4 and C5 improve the *base*, not the edge.
-- C6, overnight, pre-holiday, options expiry and TSMOM can't clear the bar.
+- C5 is the only certain improvement, and it depends on the universe.
+- C1 is the only edge candidate worth one test, but at our costs its odds of clearing the economic bar are low (§4).
+- C2 is a free option.
+- C4 is a risk preference.
+- Everything else can't clear the bar.
 
-## 4. Recommended Phase 3: C1 turn-of-month leverage timing (pre-registration outline)
-The full PHASE3_PLAN is to be written after ADR-0020 is accepted and frozen before any data is touched.
+## 4. C1 turn-of-month timing (pre-registration outline)
+The full PHASE3_PLAN is to be written and frozen before data is touched, and only after the commission, universe
+and rule/costs questions are settled on paper.
 
-**Rule (fixed from the literature, no window search).**
-- Base: 1× DAX (ETF).
-- On the TOM window, days −1..+3 (last trading day of the month through the third Xetra trading day of the new month),
-  total exposure is 2×. The extra 1× is a DAX long KO with leverage ≤ 2 (barrier ≥ 50% away).
-- Enter at the day −2 execution and exit at the day +3 execution.
-- L (daily closes) is the primary test. S (hourly, 17:00 bar) checks execution.
+**Rule (the wikifolio cannot borrow).**
+- Capital is 1. Off-window, hold 100% in the 1× DAX ETF.
+- On the TOM window, switch a fraction w = 1/(L−1) of capital from the ETF into a DAX long KO of leverage L. Total
+  exposure is then (1−w) + L·w = 2.
+- Choose L ∈ [3, 5], with the barrier ≈ 1/L = 20–33% below spot, so a single-day KO needs about a −20% DAX day:
+  - L = 4 is primary (w = 33%);
+  - L = 3 (w = 50%) and L = 5 (w = 25%) are sensitivities.
+  - L ≤ 2 is impossible: it would need w ≥ 100%.
+- **Window:** Lakonishok–Smidt −1..+3, i.e. the returns of the last trading day of the month and the first three of
+  the next.
+  - Enter at the 17:00 execution of day −2 and exit at the 17:00 execution of day +3.
+  - That is 4 trading days held, **≈ 6 calendar days** (72 days/yr) of financing.
+- **Each switch trades both legs:** sell w of the ETF and buy w of the KO, then the reverse at exit. That is
+  4·w of capital traded per window.
+- **Without ETFs in the universe**, the base itself is a KO and the rule must be re-specified. C1 is conditional on
+  that answer.
 
-**Costs (base / stress).**
-- Financing spread 4% / 6% p.a. on the extra notional for the held days.
-- KO half-spread 10 / 25 bp per side; ETF half-spread 5 / 15 bp. Commission 0.1% as in Phase 2.
-- Wrapper fee 0.95% on all arms that live in the wikifolio. D1_direct is charged TER only.
+**Costs per year on the overlay (12 windows).** Cost = 24·w·[(c + h_ETF) + (c + h_KO)] + fin·72/365, financing on
+the extra unit.
+
+| Case | c | h_ETF | h_KO | fin | Cost pp/yr | Break-even δ, +1 pp CAGR | Break-even δ, +0.10 Sharpe |
+|---|---|---|---|---|---|---|---|
+| L=4 base | 0.10% | 5 bp | 10 bp | 4% | 3.59 | 0.125 | 0.174 |
+| L=4, no commission | 0 | 5 bp | 10 bp | 4% | 1.99 | 0.084 | 0.133 |
+| L=5 base | 0.10% | 5 bp | 10 bp | 4% | 2.89 | 0.107 | 0.156 |
+| L=3 base | 0.10% | 5 bp | 10 bp | 4% | 4.99 | 0.161 | 0.210 |
+| L=4 stress | 0.10% | 15 bp | 25 bp | 6% | 5.98 | 0.187 | 0.235 |
+
+- δ is in %/day: the TOM-day minus non-TOM-day mean excess return.
+- **The 0.1% commission is OPEN**; trading-chief is asking Paul. It is the single largest cost item.
+- **Spreads are UNVERIFIED.** Our scraper parses `spread_pct` (`web_interaction.py:122`) but stores it nowhere: not
+  in the portfolio CSVs and not in Postgres. Persisting it for a few weeks is a cheap prerequisite.
+- **Model behind the break-evens** (stated, not fitted):
+  - DAX daily σ 1.4%; overall excess 6%/yr; TOM days f = 48/252.
+  - Vol drag of the extra unit ½·3·48·σ² = 1.41 pp/yr. The overlay vol is 27.9% vs D1's 22.2%, and D1's Sharpe is 0.27.
+  - With the reviewer's 5.6 pp/yr cost, this model gives 0.18 / 0.23. The reviewer's 0.13 / 0.20 used a different
+    drag convention. Either way, G2 needs δ well above the US literature level once costs are included.
 
 **Gates.**
-- **G1 (signal, primary, N = 1):** δ = mean daily DAX excess return on TOM days minus non-TOM days, L 1990-01→2026-11.
-  Year-block (12-month) circular bootstrap, 20k draws, seed 0. Pass iff the 95% lower bound is > 0.
-- **G2 (economics, net):** overlay vs D1-in-wikifolio CAGR uplift ≥ +1.0 pp/yr, ΔSharpe ≥ +0.10 (point), maxDD not
-  worse by > 3 pp, at base costs. Uplift still > 0 at stress costs.
-- **G3 (stability):** δ point estimate > 0 in 1990–2007 and in 2008–2026.
-- **G4 (execution):** in S (2012+), δ with 17:00 fills is ≥ 50% of the close-based δ (point).
+- **G1 (signal, primary, N = 1):** δ on L 1990-01→2026-11, using closes. Year-block (12-month) circular bootstrap,
+  20k draws, seed 0. Pass iff the two-sided 95% CI lower bound is > 0.
+- **G2 (economics, net, L = 4, base costs, vs D1-in-wikifolio):**
+  - CAGR uplift ≥ +1.0 pp/yr, ΔSharpe ≥ +0.10 and maxDD not worse by more than 3 pp;
+  - **and** ΔSharpe > 0 vs the **constant 1.19× control**: the same average exposure 1 + 48/252, held all year via
+    the same ETF+KO construction and paying full-year financing on 0.19. This rules out "it's just more equity".
+  - The uplift must stay > 0 at stress costs.
+- **G3 (out-of-sample span):** the net uplift point estimate is > 0 on 2007-01→2026-11. G1's power on that span
+  alone is 0.38 at δ = 0.10, so it is a point condition, not a test. If G3 fails, a G1 pass is recorded only as
+  "replication of the published effect", with no right to play.
+- **G4 (execution, S 2012+ hourly):** for every switch, the paired difference d = (17:00 fill − Xetra close)/close is
+  signed by trade direction. The mean per-window penalty is added to costs; G2 must still hold after it.
+  Report the mean, the 95% CI and the share of positive d.
 
-**Power (from SE, not from the data).**
-- Daily sd ≈ 1.4% gives SE(δ) ≈ 0.045%/day: ~1,730 TOM days vs ~7,370 others, with ×1.2 for vol clustering.
-- Power at one-sided 2.5%:
+**Controls (report-only).**
+- **Random-window placebo:** 10,000 draws of 4-day windows, one per month, at random positions excluding −3..+3.
+  Report the percentile of the real δ in that distribution. A G1 pass with a placebo percentile < 95 is flagged to
+  the reviewer.
+- **"1× on TOM days, 0.75× otherwise":** needs no KO. Compare it against a static mix with the same average exposure
+  (≈0.80×). It shows whether the TOM effect is worth keeping even without leverage.
+- **Etula window T−3..+3**, report-only, so C1 stays at N = 1.
 
-  | δ (%/day) | 0.06 | 0.08 | 0.10 | 0.12 | 0.15 |
-  |---|---|---|---|---|---|
-  | Power | 0.27 | 0.43 | 0.61 | 0.76 | 0.92 |
+**Power and honest odds.**
+- SE(δ) ≈ 0.045%/day: about 1,730 TOM days vs 7,370 others, with ×1.2 for vol clustering. For 2007+ only it is
+  0.061%/day.
 
-- MDE(80%) = 0.126%/day.
-- The US literature level is ≈ 0.10–0.15%/day. With typical post-publication decay, the DAX value could be 0.06–0.10.
-- **Honest odds:** roughly 40–60% that G1 passes if the effect survives in the DAX at all. G2 needs δ ≳ 0.10.
+  | True δ (%/day) | 0.06 | 0.10 | 0.15 |
+  |---|---|---|---|
+  | G1 power, full span | 0.27 | 0.61 | 0.92 |
+  | G1 power, 2007+ only | 0.17 | 0.38 | 0.70 |
+  | P(G1 pass and δ̂ ≥ +0.10 Sharpe break-even), L=4 base | 0.01 | 0.05 | 0.30 |
+  | P(G1 pass and δ̂ ≥ +1 pp CAGR break-even), L=4 base | 0.07 | 0.29 | 0.71 |
+
+- The US literature level is about 0.10–0.15%/day, and the DAX value after decay is plausibly 0.06–0.10.
+- **The honest joint odds for G1 + G2 are roughly 10–20%.** They are higher if the commission turns out to be 0.
+- The likeliest outcome is "the effect is there, but it does not pay our costs".
 
 **Kill rules.**
-- G1 fails ⇒ TOM is closed for good. No window variants and no re-tests on L (that would be p-hacking).
-- G1 passes, G2 fails ⇒ record "real but not tradeable at our costs" and close it for the wikifolio.
-- All pass ⇒ 12 months of paper forward. A forward net uplift below the backtest's 5th percentile of 12-month windows ⇒ stop.
-- Only then write a production ADR (reviewer plus Paul).
+- G1 fails ⇒ TOM is closed. No window variants and no re-tests on L.
+- G1 passes but G2 or G3 fails ⇒ record "real/replicated but not tradeable at our costs" and close it for this wrapper.
+- All pass ⇒ the 12-month forward sanity check (§2.4), then a production ADR (reviewer plus Paul).
 
-**Compute.** A few minutes. Cost is about 2–3 agent-days for the plan, build, review and run.
+**Cost.** About 1 agent-day for the plan and run, after the open questions (commission, universe, spreads) are
+settled on paper. Compute takes minutes.
 
-## 5. Base hygiene (independent of C1)
-- Hold the 1× base as a DAX ETF in the wikifolio, not a 1× KO. Product: P2-D5's Xetra 1× DAX ETF.
-- This is a cost fix with no research needed, but it is a production change: it needs its own ADR plus reviewer.
-- C4 (basket base) remains Paul's risk-preference choice, as in ADR-0018 D.
+## 5. Order of work
+1. **C5 (ETF base)** first, if the universe allows ETFs. It is the only certain gain, with its own production ADR.
+2. **Settle the open inputs:** the commission and the universe (Paul), and KO spreads (persist `spread_pct` for a few weeks).
+3. **C1 test**, about 1 agent-day, only after step 2.
+4. **C2 VDAX logger**, which can be built at any time.
+5. **C4 (basket base)** remains Paul's risk-preference choice, as in ADR-0018 D.
 
 ## 6. VDAX²/VRP forward pre-registration (ADR-0018 B, folded in)
 

@@ -1,6 +1,6 @@
 # ADR-0020: Phase 3 strategy concept (from placeholder 1× long to a right to play)
 
-- **Status:** Proposed (trading-agent-02, 2026-12-06) for Paul via trading-chief. The reviewer challenges it first.
+- **Status:** Proposed (trading-agent-02, 2026-12-06; revised after R23 PASS-WITH-FIXES) for Paul via trading-chief.
 - **Date:** 2026-12-06
 - **Implementation state:** nothing implemented. Checked 2026-12-06 on origin/main 5dcb22c:
   - There is no TOM, Halloween or VDAX-forward code or result: `grep -rni "turn_of_month|halloween|vdax_forward"` over src/,
@@ -14,48 +14,61 @@ by about 0.9 pp/yr (the 0.95% fee). Phases 1–2 failed for three reasons (PHASE
 - **Costs** for permanent leverage.
 - **Power** for the multi-index basket and VRP.
 
-The concept doc defines a *right to play* (§2):
-- a pre-registered statistical pass;
-- net CAGR ≥ D1_direct (≥ +1.0 pp/yr over D1 in the wikifolio);
-- Sharpe ≥ D1_direct + 0.10;
-- maxDD no worse than D1 by more than 3 pp;
-- stability in both halves of the history;
-- 12 months of paper forward.
+The concept doc defines a *right to play* (§2). Every gate is measured against one reference, D1-in-wikifolio:
+- a pre-registered pass, with the two-sided 95% lower bound > 0;
+- net CAGR uplift ≥ +1.0 pp/yr, which also covers the 0.9 pp/yr gap to a direct ETF;
+- ΔSharpe ≥ +0.10;
+- maxDD no worse by more than 3 pp;
+- beating a constant-exposure control;
+- a positive net uplift on 2007+;
+- a 12-month forward *sanity check*.
 
-It scores 10 candidates (§3).
+It scores 11 candidates (§3). Two inputs are open, and trading-chief is asking Paul:
+- whether our wikifolio's universe includes ETFs (UNVERIFIED);
+- whether trades carry a 0.1% commission.
+
+KO spreads are unverified: the scraper parses `spread_pct` but does not store it.
 
 ## Options
-- **A. Phase 3 = turn-of-month leverage timing (C1), pre-registered** (§4).
-  - The rule is fixed from the literature: 2× on days −1..+3, otherwise 1× ETF.
-  - Gates: G1 signal (N = 1, year-block bootstrap), G2 net economics, G3 halves, G4 17:00 execution.
-  - Power: 0.61 at δ = 0.10%/day (MDE 0.126).
-  - Kill: G1 fail closes TOM for good.
-  - Cost: about 2–3 agent-days. The data is untouched for this hypothesis.
-- **B. VDAX²/VRP forward log only** (ADR-0018 B, §6).
-  - Pre-registration and logger spec are frozen here.
-  - Power is 7–15% at 60 months, so it cannot clear the bar alone.
-- **C. Base hygiene:** hold the 1× base as an ETF instead of a KO (§5). This is a cost fix, not an edge, and needs its own production ADR.
+- **C. ETF base** (§3 C5). Hold the 1× base as an ETF, not a KO.
+  - It is the only certain gain, conditional on ETFs being in the universe.
+  - It needs its own production ADR.
+- **A. One pre-registered test of turn-of-month timing (C1)** (§4).
+  - Rule: ETF base; on days −1..+3, switch w = 1/(L−1) into a DAX KO with L = 4 (3–5), giving 2× total exposure.
+    Both legs are traded per switch. Financing runs ≈ 6 calendar days per window.
+  - Base cost 3.6 pp/yr (2.0 without commission). Break-even δ is 0.125 for +1 pp CAGR and 0.174 for +0.10 Sharpe
+    (0.084 / 0.133 without commission).
+  - Gates:
+    - G1: signal, N = 1.
+    - G2: net economics, including vs a constant 1.19× control.
+    - G3: positive on 2007+.
+    - G4: paired 17:00-minus-close per switch.
+  - Report-only: a random-window placebo, a no-KO "1× on TOM, 0.75× otherwise" arm and the Etula T−3 window.
+  - **Honest joint odds of G1 + G2: about 10–20%.**
+  - Cost: about 1 agent-day, run only after the commission, universe and spreads are settled.
+- **B. VDAX²/VRP forward log** (§6). Pre-registration and logger spec are frozen. Power 7–15% at 60 months.
 - **D. Basket base as a risk preference** (ADR-0018 D). Not an edge.
-- **E. Stop:** accept that no candidate is worth testing and keep the placeholder.
+- **E. Stop:** keep the placeholder, or advise D1_direct outside the wikifolio.
 
 ## Recommendation
-**A + B + C.**
-- A is the only candidate with a strong prior, untested data, a cheap implementation and adequate power.
-- B costs almost nothing once built.
-- C removes a cost that every arm pays.
-- D stays Paul's risk-preference call.
-- E is premature while A is untested.
+**C first, if the universe allows it; then A once its inputs are settled; plus B.**
+- C is the only certain improvement.
+- A is the one edge test worth running. It is cheap (≈1 agent-day), but **the odds that it earns a right to play are
+  low (≈10–20%)**. The likeliest outcome is "the effect is real but doesn't pay our costs".
+- B is nearly free.
+- D stays Paul's call.
 
-The concept doc spells out why the rest fail (§3):
-- Kelly and drawdown control, permanent leverage, overnight effects (not implementable at 17:00), pre-holiday,
-  options expiry and cross-asset TSMOM are **not** worth testing.
+If A fails, no tested edge exists for this wrapper. The honest choices are then E, or C + D as a risk preference.
 
-Honest odds: about 40–60% that A's G1 passes if the effect survives on the DAX at all. G2 needs a larger effect.
-If A fails, the conclusion is that no tested edge exists for this wrapper. The rational options then are D1_direct
-outside the wikifolio, or a basket base as a risk choice.
+Not worth testing (§3): Kelly and drawdown control, permanent leverage, overnight effects (not implementable at
+17:00), pre-holiday, options expiry and cross-asset TSMOM.
 
 ## Consequences
-- If accepted: a PHASE3_PLAN for A is written and frozen before data is read. Agent-01 builds the VDAX logger after reviewer PASS.
+- If accepted, the sequence is:
+  - a production ADR for C, if ETFs are allowed;
+  - spreads persisted and Paul's answers recorded;
+  - then a PHASE3_PLAN for A, frozen before data is read;
+  - agent-01 builds the VDAX logger after reviewer PASS.
 - ADR-0018 is answered by this: B is folded in, and A/D are reframed. trading-chief updates its status.
 - The right-to-play bar (§2) becomes the standing adoption bar for any future strategy.
 
