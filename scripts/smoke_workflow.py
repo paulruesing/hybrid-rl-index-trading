@@ -224,7 +224,8 @@ def step_c(wf, rec, root: Path) -> None:
     msgs = rec.texts(start)
     check("c2 '[DEVELOPMENT]' in the messages", any("[DEVELOPMENT]" in m for m in msgs), f"{len(msgs)} messages")
     last_bar = str(wf.data_manager.env_interp_prices.index[-1].date())
-    stale_expected = (datetime.now().date() - datetime.fromisoformat(last_bar).date()).days > 3
+    import numpy as np   # same weekday rule as processing_tools.data_staleness_tag (more than 1 weekday old), not calendar days
+    stale_expected = int(np.busday_count(datetime.fromisoformat(last_bar).date(), datetime.now().date())) > 1
     has_tag = bool(msgs) and all(f"STALE DATA (last bar {last_bar})" in m.split("]")[0] for m in msgs)   # in EVERY message
     check("c2b STALE DATA tag present iff the newest bar is stale", has_tag == stale_expected,
           f"last_bar={last_bar} tag_present={has_tag}")
