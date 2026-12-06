@@ -311,6 +311,15 @@ def test_cap2_dry_run_has_no_trims_for_an_empty_book():
     assert max(r[2] for r in res) <= 2.0 + 1e-9 and max(r[3] for r in res) <= 2.0 + 1e-9
 
 
+def test_staleness_tag_pins_a_sunday_and_smoke_c2b_uses_the_same_weekday_rule():
+    from datetime import datetime
+    sunday = datetime(2026, 12, 6, 12, 0)
+    assert pt.data_staleness_tag(datetime(2026, 12, 3).date(), now=sunday).startswith("STALE DATA")   # Thu bar: 2 weekdays
+    assert pt.data_staleness_tag(datetime(2026, 12, 4).date(), now=sunday) == ""                       # Fri bar: 1 weekday
+    smoke = (Path(__file__).resolve().parents[1] / "scripts" / "smoke_workflow.py").read_text()
+    seg = smoke[smoke.index("stale_expected ="): smoke.index("has_tag =")]
+    assert "busday_count" in seg and "> 1" in seg and ".days > 3" not in seg
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     failed = 0

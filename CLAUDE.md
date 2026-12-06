@@ -20,6 +20,12 @@ brew install postgresql@16
 brew services start postgresql@16       # keeps running across reboots/logins
 createdb hybrid_rl_trading
 # then create input/postgres.env with: DATABASE_URL=postgresql+psycopg2://<macos-user>@localhost:5432/hybrid_rl_trading
+
+# Once per clone: enable the versioned privacy guard: pre-commit (staged) and pre-push (every pushed commit + message, which covers
+# cherry-pick/merge). Blocks emails, notebook outputs, input/ private/ *.env, bot/ngrok tokens; `# privacy-ok` marks a deliberate line;
+# whole-tree check: python scripts/privacy_scan.py. core.hooksPath is repo-wide, so every worktree shares it: set it to the ABSOLUTE
+# path of the main tree's .githooks (the hooks find scripts/ next to themselves), which also guards worktrees on branches without .githooks/.
+git config core.hooksPath "$(pwd)/.githooks"   # run in the main tree
 ```
 
 Key deps: Python 3.12, PyTorch, Gymnasium, Stable Baselines3, pandas, yfinance, alpha_vantage, selenium, Playwright, Flask, SQLAlchemy + psycopg2 (local Postgres price store).

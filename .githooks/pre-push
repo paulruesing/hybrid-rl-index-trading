@@ -1,0 +1,6 @@
+#!/bin/sh
+# Privacy guard on every commit being pushed: content and commit messages. Covers cherry-pick and merge, which skip pre-commit.
+here="$(cd "$(dirname "$0")" && pwd)"      # the script lives next to the hooks, NOT in the worktree being committed to
+checks="$here/../scripts/privacy_checks.py"
+[ -f "$checks" ] || exit 0
+exec python3 -I "$checks" --pre-push "$1"
