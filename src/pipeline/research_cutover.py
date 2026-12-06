@@ -47,3 +47,19 @@ def note_research_cutover(path: Path, research: Sequence[str], shadow: Sequence[
 def describe_active_presets(research: Sequence[str], shadow: Sequence[str]) -> str:
     """ One line for Telegram / member listings. """
     return f"Research presets: {', '.join(research) or 'none'}" + (f" (shadow, logged only: {', '.join(shadow)})" if shadow else "")
+
+
+def shadow_skip_note(problems: Dict[str, str], today, state: dict) -> Optional[str]:
+    """
+    The one line a day that says the c shadow record skipped a preset (missing/stale checkpoint, unfillable window). From the
+    cutover on, nothing else reports c (not the staleness tag, not the startup hold, not the dashboard model check).
+    Returns the line the first time per ``today`` for a given set of problems, else None; ``state`` is the caller's memory.
+    """
+    if not problems:
+        state.pop("last", None)
+        return None
+    key = (str(today), tuple(sorted(problems.items())))
+    if state.get("last") == key:
+        return None
+    state["last"] = key
+    return "[shadow skipped] " + "; ".join(f"{p}: {why}" for p, why in sorted(problems.items())) + f" ({today}; c is shadow-only, ADR-0019)"

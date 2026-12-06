@@ -7,6 +7,8 @@
   - Shadow record: `log_shadow_predictions()` (`src/workflow.py:833`) is called from `predict_and_trade` (`:1419`) and appends to `live_predictions.csv`; `fine_tune_predictors` still trains c; the seed-lineage refresh skips it (`:923`).
   - Marker and column: `note_research_cutover(...)` (`src/workflow.py:861`) writes `research_signal_cutover.json` once; `research_signal_log.csv` gets a `presets` column.
   - Tests: `tests/test_adr0019_drop_c.py`; smoke check c6b.
+  - **Consequence, accepted:** from the cutover a missing or stale c checkpoint is no longer reported: not by the staleness tag, the startup hold or the dashboard model check (they use the research presets). The shadow logger prints one `[shadow skipped]` line a day (`shadow_skip_note`, `src/pipeline/research_cutover.py`) when c1/c2 have no checkpoint, a stale one (> `MODEL_MAX_AGE_DAYS`) or an unfillable window.
+  - Dashboard: the member list comes from `research_signal_cutover.json` (else the newest `presets` cell, else the config), so Heute and Modelle count d1-d3 and show c as "Schattenprotokoll"; the Performance hit-rate tile excludes c and reports it separately; c drift alerts are labelled "(Schatten)"; `describe_predictors_to_include` says c is shadow-only.
   - Unchanged on this branch: c/d use `cd_price_definition='interpolated_intraday'` (`src/workflow.py:157`); the base-member collapse check, per-member PSR and `c_effective` (agent-01's R16) are on main (`src/pipeline/seed_lineages.py:88`, `:183`, `:268`); production sizing does not use c (ADR-0016).
 
 ## Context

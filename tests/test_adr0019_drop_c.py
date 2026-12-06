@@ -134,6 +134,98 @@ def test_heute_card_shows_active_presets():
         assert "Aktive Presets" in html and "d1+d2+d3" in html and "ADR-0019" in html
 
 
+
+def _write(d, name, text):
+    f = Path(d) / name; f.write_text(text); return f
+
+
+def _live_preds(path, rows):
+    cols = "prediction_timestamp,predictor_name,preset_type,architecture,reference_price,predicted_price,predicted_ratio,target_timestamp,resolved,actual_price,actual_ratio,hit,sq_error_scaled\n"
+    lines = [f"{ts},LSTM_{p},{p},LSTMPredictor,25000,{25000 * ratio},{ratio},{tgt},{res},{25000 * act if res else ''},{act if res else ''},{hit if res else ''},"
+             for ts, p, ratio, tgt, res, act, hit in rows]
+    path.write_text(cols + "\n".join(lines) + "\n")
+
+
+def _point_dashboard(d, marker=True, presets_in_log=None):
+    from src.dashboard import data_access as da
+    da.ENV_CONFIGURATION = _write(d, "env_configuration.txt", "predictors_to_include --- c1, c2, d1, d2, d3\npotential_steps --- .04, .15, .7\n")
+    da.RESEARCH_CUTOVER_JSON = Path(d) / "research_signal_cutover.json"
+    if marker:
+        da.RESEARCH_CUTOVER_JSON.write_text(json.dumps({"research_presets": ["d1", "d2", "d3"], "shadow_presets": ["c1", "c2"]}))
+    da.RESEARCH_SIGNAL_CSV = Path(d) / "research_signal_log.csv"
+    if presets_in_log is not None:
+        da.RESEARCH_SIGNAL_CSV.write_text("signal_timestamp,agent_action,avg_potential_pct,simulated_trades,presets\n"
+                                          f"2026-12-04 17_00_00,Hold,0.1,[],\n2026-12-07 17_00_00,Hold,0.2,[],{presets_in_log}\n")
+    for fn in (da.load_ensemble_config, da.load_live_predictions, da.load_research_signal):
+        try: fn.clear()
+        except Exception: pass
+    return da
+
+
+def test_dashboard_ensemble_config_takes_members_from_marker_then_log_then_config():
+    with tempfile.TemporaryDirectory() as d:
+        da = _point_dashboard(d, marker=True)
+        e = da.load_ensemble_config().data
+        assert e["presets"] == ["d1", "d2", "d3"] and e["shadow"] == ["c1", "c2"] and e["split_source"] == "marker"
+    with tempfile.TemporaryDirectory() as d:
+        da = _point_dashboard(d, marker=False, presets_in_log="d1+d2+d3")
+        e = da.load_ensemble_config().data
+        assert e["presets"] == ["d1", "d2", "d3"] and e["shadow"] == ["c1", "c2"] and e["split_source"] == "log"
+    with tempfile.TemporaryDirectory() as d:                               # before the cutover: all configured presets are members
+        da = _point_dashboard(d, marker=False)
+        e = da.load_ensemble_config().data
+        assert e["presets"] == ["c1", "c2", "d1", "d2", "d3"] and e["shadow"] == [] and e["split_source"] == "config"
+
+
+def test_heute_signal_je_modell_counts_three_members_and_labels_c_as_shadow():
+    from streamlit.testing.v1 import AppTest
+    with tempfile.TemporaryDirectory() as d:
+        da = _point_dashboard(d, marker=True)
+        now = pd.Timestamp.now().normalize().strftime("%Y-%m-%d %H:%M:%S"); tgt = (pd.Timestamp.now() + pd.Timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
+        da.LIVE_PREDICTIONS_CSV = Path(d) / "live_predictions.csv"
+        _live_preds(da.LIVE_PREDICTIONS_CSV, [(now, p, 1.01, tgt, False, 0, False) for p in ("c1", "c2", "d1", "d2", "d3")])
+        at = AppTest.from_file(str(ROOT / "src" / "dashboard" / "pages" / "heute.py"), default_timeout=120).run()
+        html = " ".join(str(m.value) for m in at.markdown)
+        assert not at.exception, [str(e.value)[:150] for e in at.exception]
+        assert "<b>3 von 3</b> Ensemble-Modellen" in html and "Schattenprotokoll" in html          # not "5 von 5"
+
+
+def test_performance_tile_excludes_shadow_c_and_shows_it_separately():
+    from streamlit.testing.v1 import AppTest
+    with tempfile.TemporaryDirectory() as d:
+        da = _point_dashboard(d, marker=True)
+        old = (pd.Timestamp.now() - pd.Timedelta(days=20)).strftime("%Y-%m-%d %H:%M:%S"); tgt = (pd.Timestamp.now() - pd.Timedelta(days=5)).strftime("%Y-%m-%d %H:%M:%S")
+        rows = [(old, "c1", 1.01, tgt, True, 1.02, True), (old, "c2", 1.01, tgt, True, 1.02, True),
+                (old, "d1", 1.01, tgt, True, 0.99, False), (old, "d2", 1.01, tgt, True, 1.02, True)]
+        da.LIVE_PREDICTIONS_CSV = Path(d) / "live_predictions.csv"; _live_preds(da.LIVE_PREDICTIONS_CSV, rows)
+        at = AppTest.from_file(str(ROOT / "src" / "dashboard" / "pages" / "performance.py"), default_timeout=120).run()
+        html = " ".join(str(m.value) for m in at.markdown)
+        assert not at.exception, [str(e.value)[:150] for e in at.exception]
+        assert "1 von 2 richtig" in html and "ohne Schatten c1, c2" in html                      # research presets only
+        assert "Schatten (c1, c2)" in html and "2 von 2 richtig, nur Protokoll" in html            # c reported separately
+
+
+def test_shadow_skip_note_is_one_line_a_day_and_silent_when_fine():
+    st_ = {}
+    day1, day2 = datetime(2026, 12, 7).date(), datetime(2026, 12, 8).date()
+    assert rc.shadow_skip_note({}, day1, st_) is None
+    n = rc.shadow_skip_note({"c1": "no checkpoint"}, day1, st_)
+    assert n.startswith("[shadow skipped]") and "c1: no checkpoint" in n and "2026-12-07" in n
+    assert rc.shadow_skip_note({"c1": "no checkpoint"}, day1, st_) is None            # same day, same problem: once
+    assert rc.shadow_skip_note({"c1": "no checkpoint"}, day2, st_) is not None         # next day: again
+    assert rc.shadow_skip_note({"c1": "no checkpoint", "c2": "stale checkpoint (40d)"}, day2, st_) is not None   # a new problem
+
+
+def test_workflow_labels_shadow_drift_alerts_describe_text_and_skip_note():
+    src = _src("src/workflow.py"); tree = ast.parse(src)
+    md = ast.get_source_segment(src, _func(tree, "monitor_drift"))
+    assert md.count("(Schatten)") == 2 and "SHADOW_PRESETS" in md                       # alert and the plain drift-check line
+    dp = ast.get_source_segment(src, _func(tree, "describe_predictors_to_include"))
+    assert "SHADOW-ONLY" in dp and "_shadow_presets()" in dp
+    ls = ast.get_source_segment(src, _func(tree, "log_shadow_predictions"))
+    assert "shadow_skip_note(" in ls and "stale checkpoint" in ls and "no checkpoint" in ls and "not fillable" in ls
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"): f(); print("ok", n)

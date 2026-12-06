@@ -23,6 +23,7 @@ try:
     else:
         df = ck.data
         in_ens = set(ens.data.get("presets", []))
+        shadow_set = set(ens.data.get("shadow", []))
         newest = df.sort_values("trained").groupby("preset").tail(1).set_index("preset")
         presets = [p for p in da.PRESET_ORDER if p in newest.index] + \
                   [p for p in newest.index if p not in da.PRESET_ORDER]
@@ -54,7 +55,7 @@ try:
                 f"<div style='padding:9px 0;border-top:1px solid rgba(137,135,129,0.18)'>"
                 f"<div class='hr-row'><div>{th.status_dot(status, 18)} <b>{p}</b> "
                 f"<span class='hr-muted'>· {da.PRESET_HORIZON_DE.get(p, '')}"
-                f"{' · im Ensemble' if member else ' · nicht im Ensemble'}</span></div>"
+                f"{' · im Ensemble' if member else ' · Schattenprotokoll' if p in shadow_set else ' · nicht im Ensemble'}</span></div>"
                 f"<div><b>{fmt_pct(hr, 1)}</b> <span class='hr-muted'>ValHR</span></div></div>"
                 f"<div style='height:6px;border-radius:3px;background:rgba(137,135,129,0.18);margin:6px 0 4px 0;"
                 f"position:relative'><div style='width:{bar_w:.0f}%;height:6px;border-radius:3px;"

@@ -48,6 +48,7 @@ LIVE_PREDICTIONS_CSV = PREDICTION_TRACKING_DIR / "live_predictions.csv"
 PORTFOLIO_SNAPSHOTS_CSV = PREDICTION_TRACKING_DIR / "portfolio_snapshots.csv"
 TRADE_LOG_CSV = PREDICTION_TRACKING_DIR / "trade_log.csv"
 RESEARCH_SIGNAL_CSV = PREDICTION_TRACKING_DIR / "research_signal_log.csv"
+RESEARCH_CUTOVER_JSON = PREDICTION_TRACKING_DIR / "research_signal_cutover.json"
 PRODUCTION_PLAN_CSV = PREDICTION_TRACKING_DIR / "production_plan_log.csv"
 DRIFT_CHECKS_CSV = PREDICTION_TRACKING_DIR / "drift_checks.csv"
 
@@ -96,6 +97,27 @@ def _fail(message: str, data=None, error: Optional[str] = None) -> LoadResult:
 
 
 ###################### Configuration / scheduler ######################
+def _research_split(configured: list) -> tuple:
+    """
+    (research presets, shadow presets, source). ADR-0019 B: from ``research_signal_cutover.json`` if it exists, else from the newest
+    non-blank ``presets`` cell of research_signal_log.csv, else (before the cutover) the configured presets with no shadow.
+    """
+    try:
+        j = json.loads(safe_read_text(RESEARCH_CUTOVER_JSON))
+        return [p.lower() for p in j["research_presets"]], [p.lower() for p in j.get("shadow_presets", [])], "marker"
+    except Exception:
+        pass
+    try:
+        df = safe_read_csv(RESEARCH_SIGNAL_CSV, dtype=str, keep_default_na=False)
+        cells = [c for c in df["presets"].tolist() if c] if "presets" in df.columns else []
+        if cells:
+            research = [p.lower() for p in cells[-1].split("+") if p]
+            return research, [p for p in configured if p not in research], "log"
+    except Exception:
+        pass
+    return list(configured), [], "config"
+
+
 @st.cache_data(ttl=60)
 def load_ensemble_config() -> LoadResult:
     """``input/env_configuration.txt``: which presets feed the live ensemble, and the thresholds."""
@@ -107,8 +129,11 @@ def load_ensemble_config() -> LoadResult:
                 key, val = [s.strip() for s in line.split("---", 1)]
                 cfg[key] = [v.strip() for v in val.split(",") if v.strip()]
         presets = [p.lower() for p in cfg.get("predictors_to_include", [])]
-        return LoadResult(ok=True, data={"presets": presets, "potential_steps": cfg.get("potential_steps", [])},
-                          message=f"Ensemble: {', '.join(presets)}", source_path=ENV_CONFIGURATION,
+        research, shadow, source = _research_split(presets)      # ADR-0019 B: the config still lists c1, c2; the signal does not
+        return LoadResult(ok=True, data={"presets": research, "shadow": shadow, "split_source": source,
+                                         "configured": presets, "potential_steps": cfg.get("potential_steps", [])},
+                          message=f"Ensemble: {', '.join(research)}" + (f" (Schatten: {', '.join(shadow)})" if shadow else ""),
+                          source_path=ENV_CONFIGURATION,
                           mtime=file_mtime(ENV_CONFIGURATION))
     except FileUnavailable as e:
         return _fail(str(e), data={"presets": [], "potential_steps": []})

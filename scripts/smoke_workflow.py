@@ -354,6 +354,14 @@ def step_d(wf, rec, root: Path) -> None:
     check("d2 Performance page renders without exception", not at.exception, "; ".join(str(e.value)[:150] for e in at.exception))
     check("d3 card 'Empfohlen vs. tatsächlich gehalten' present with a table", "Empfohlen vs. tatsächlich gehalten" in subs
           and any("umgesetzt" in str(df.value) for df in at.dataframe), f"subheaders={subs[:6]}")
+    # ADR-0019 B: Heute "Signal je Modell" counts the research presets (d1-d3), not the configured c1, c2 (R24 item 3)
+    at2 = AppTest.from_file(str(root / "src" / "dashboard" / "pages" / "heute.py"), default_timeout=180).run()
+    html = " ".join(str(m.value) for m in at2.markdown)
+    import re as _re
+    m_ = _re.search(r"<b>(\d+) von (\d+)</b> Ensemble-Modellen", html)
+    check("d4 Heute 'Signal je Modell' counts 3 ensemble members (d1-d3), c is Schattenprotokoll",
+          not at2.exception and m_ is not None and m_.group(2) == "3" and "Schattenprotokoll" in html,
+          f"match={m_.group(0) if m_ else None} exc={[str(e.value)[:100] for e in at2.exception]}")
 
 
 def main() -> int:

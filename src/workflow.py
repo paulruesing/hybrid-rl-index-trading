@@ -10,7 +10,7 @@ from src.pipeline.seed_lineages import (research_health_columns, append_with_sch
                                         describe_members, note_ensemble_series_start, finish_fine_tune)
 from src.pipeline.production_sizing import one_x_long_plan, no_data_plan, recommendation_message, PRODUCTION_STRATEGY
 from src.pipeline.rl_agents import MultiProductAgent
-from src.pipeline.research_cutover import (research_presets, shadow_presets, presets_label, note_research_cutover,
+from src.pipeline.research_cutover import (SHADOW_PRESETS, shadow_skip_note, research_presets, shadow_presets, presets_label, note_research_cutover,
                                            describe_active_presets)
 from src.pipeline.financial_products import KOCertificate, KOCertificateSet
 from src.pipeline.chatbot import WhatsAppChatbot, MailChatbot, TelegramChatbot
@@ -544,7 +544,12 @@ def describe_best_backtests(criterion: Literal['Mean', 'Median', 'SharpeRatio'] 
     return output_str
 
 def describe_predictors_to_include():
-    intro = "Currently the best instances of the following predictor-types\n\n" + str(env_config_manager.get_as_type('predictors_to_include', 'list')) + "\n\nwill be included, if calling 'do update environment predictors'!"
+    configured = _configured_presets()
+    intro = ("Currently the best instances of the following predictor-types\n\n" + str(configured) +
+             "\n\nwill be included, if calling 'do update environment predictors'!")
+    if _shadow_presets():     # ADR-0019 B
+        intro += (f"\n\nOf these, {', '.join(_shadow_presets())} are SHADOW-ONLY: still trained and logged to live_predictions.csv, "
+                  f"but NOT part of the research signal (which uses {', '.join(_live_presets())}). Toggling them does not change the signal.")
     recommendation = "Use the 'do toggle PREDICTOR_TYPE' commands to change this."
     return intro + '\n\n' + recommendation
 
@@ -756,12 +761,12 @@ def monitor_drift():
                          'baseline_std': verdict['baseline_std'], 'below_bound': verdict['below_bound'],
                          'consecutive_below': verdict['consecutive_below']})
         if verdict['alert']:
-            chatter(f"*DRIFT ALERT* {preset_type}: live 30d hit-rate {metrics['live_hit_rate']:.1%} has "
+            chatter(f"*DRIFT ALERT* {preset_type}{' (Schatten)' if preset_type in SHADOW_PRESETS else ''}: live 30d hit-rate {metrics['live_hit_rate']:.1%} has "
                    f"been below the walk-forward lower bound {verdict['baseline_mean'] - verdict['baseline_std']:.1%} "
                    f"for {verdict['consecutive_below']} consecutive monthly checks (n={metrics['n_resolved']}). "
                    f"Per the operational schedule this triggers an architecture reassessment / walk-forward re-run.")
         elif verdict['baseline_mean'] is not None and metrics['n_resolved'] > 0:
-            chatter(f"Drift check {preset_type}: live 30d hit-rate {metrics['live_hit_rate']:.1%} vs. "
+            chatter(f"Drift check {preset_type}{' (Schatten)' if preset_type in SHADOW_PRESETS else ''}: live 30d hit-rate {metrics['live_hit_rate']:.1%} vs. "
                    f"walk-forward bound {verdict['baseline_mean'] - verdict['baseline_std']:.1%} "
                    f"(n={metrics['n_resolved']}, below_bound={verdict['below_bound']}).")
 
@@ -830,20 +835,32 @@ def log_trade_recommendations(action_log: dict) -> None:
     pd.DataFrame(rows).to_csv(log_path, mode='a', header=not log_path.exists(), index=False)
 
 
+_SHADOW_NOTE_STATE: dict = {}
+
+
 def log_shadow_predictions() -> int:
     """
     ADR-0019 B: log the base best checkpoint of each shadow preset (c1, c2) to live_predictions.csv with the same schema
     and de-duplication as the env's predictors. Never raises into the trading run (the caller wraps it); a missing
     checkpoint or an unfillable rolling window just skips that preset.
     """
-    shadows = []
+    shadows, problems = [], {}
+    ages = preset_checkpoint_ages(pred_manager, _shadow_presets())
     for preset in _shadow_presets():
         got = pred_manager.get_predictors_by_type_sorted(architecture='LSTM', preset_type=preset, return_instances=True, k_best=1)
         if got: shadows.append(got[0])
-    if not shadows:
-        return 0
-    prices = env.compute_predicted_prices(predictors=shadows)
-    return log_live_predictions(prices, shadows, PREDICTION_TRACKING / "live_predictions.csv")
+        else: problems[preset] = "no checkpoint"
+        if ages.get(preset) is not None and ages[preset] > MODEL_MAX_AGE_DAYS:
+            problems[preset] = f"stale checkpoint ({ages[preset]}d)"
+    n = 0
+    if shadows:
+        prices = env.compute_predicted_prices(predictors=shadows)
+        for sh in shadows:
+            if sh.name not in prices: problems.setdefault(sh.preset_type, "no prediction (rolling window not fillable)")
+        n = log_live_predictions(prices, shadows, PREDICTION_TRACKING / "live_predictions.csv")
+    note = shadow_skip_note(problems, datetime.now().date(), _SHADOW_NOTE_STATE)    # at most one line a day; nothing else reports c any more
+    if note: print(note, file=sys.stderr, flush=True)
+    return n
 
 
 def log_research_signal(action_label: str, avg_potential: float, simulated_trades: dict) -> None:
