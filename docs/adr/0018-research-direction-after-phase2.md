@@ -1,6 +1,6 @@
 # ADR-0018: Research direction after Phase 2
 
-- **Status:** Proposed (trading-agent-02, 2026-11-29) for Paul via trading-chief.
+- **Status:** Superseded by ADR-0020 (2026-12-06). Paul: "keep the research going" and asked for a better strategy than 1× long; option B (VDAX forward-only) is folded into ADR-0020.
 - **Date:** 2026-11-29
 - **Implementation state:** n/a (decision pending). Production is ADR-0016's 1× DAX long, and the LSTM agent is
   logged as a research signal. Checked 2026-11-29 (`docs/adr/0016`, Ledger #81).
