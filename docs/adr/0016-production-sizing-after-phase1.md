@@ -3,6 +3,7 @@
 - **Status:** Accepted (Paul, 2026-11-29): **B**. The displayed production recommendation is 1× long. The LSTM agent keeps running as a
   research signal (logged and shown, not the recommendation), and it uses the best-known predictor config
   from earlier research (ADR-0006, ADR-0005, FINDINGS_LEDGER).
+- **Keep-list (Paul, 2026-12-06):** the plan manages the WHOLE portfolio: positions other than the chosen 1× long are recommended for sale (current behaviour, no keep-list). Paul considers 1× long a placeholder without an edge and asked for a better strategy concept (Phase 3).
 - **Date:** 2026-11-22
 - **Implementation state (2026-11-29):** merged to main 2026-11-29 (R8/R9 PASS); live after the next production restart. `src/pipeline/production_sizing.py`
   (`one_x_long_plan`) computes the 1x long trades; `workflow.predict_and_trade` sends them as the recommendation

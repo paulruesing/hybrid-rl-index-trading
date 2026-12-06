@@ -1,6 +1,6 @@
 # ADR-0019: Do the c presets carry skill; what to do with them
 
-- **Status:** Proposed (trading-agent-02, 2026-11-29) for Paul via trading-chief.
+- **Status:** Accepted (Paul, 2026-12-06): **B**, drop c1/c2 from the research signal at a dated cutover; c keeps training and logging as a shadow record.
 - **Date:** 2026-11-29
 - **Implementation state:** c1/c2 are in the research signal. Checked 2026-11-29 on main 2caecda:
   - `input/env_configuration.txt`: `predictors_to_include --- c1, c2, d1, d2, d3`.
