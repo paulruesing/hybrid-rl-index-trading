@@ -80,7 +80,10 @@ try:
             f"<div class='hr-small'><b>{th.esc(str(r_last['agent_action']))}</b> · mittleres Potenzial "
             f"{fmt_num(r_last['avg_potential_pct'], 2)} %</div>"
             f"<div class='hr-muted' style='margin-top:8px'>Entscheidung des LSTM-Agenten vom {fmt_date(r_last['timestamp'], True, True)}. "
-            f"Nur zur Beobachtung: die Empfehlung oben ist 1× long (ADR-0016), unabhängig von diesem Signal.</div>",
+            f"Nur zur Beobachtung: die Empfehlung oben ist 1× long (ADR-0016), unabhängig von diesem Signal.</div>"
+            + (f"<div class='hr-small' style='margin-top:6px'>Aktive Presets: <code>{th.esc(str(r_last['presets']))}</code> "
+               "(c1/c2 nur als Schattenprotokoll, ADR-0019)</div>"
+               if "presets" in rs.data.columns and isinstance(r_last.get("presets"), str) and r_last["presets"] else ""),
             eyebrow="Forschungssignal · DEVELOPMENT",
         )
 except Exception as e:

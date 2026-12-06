@@ -120,8 +120,8 @@ def step_a(wf, rec) -> None:
     missing = pt.missing_predictor_presets(wf.pred_manager, LIVE_PRESETS)
     check("a2 c1,c2,d1,d2,d3 all loaded", not missing, f"missing={missing}")
     n_inst = len(wf.env.predictor_instances)
-    check("a3 env built with 5 predictor instances", n_inst == 5, f"n={n_inst}")
-    ages = pt.preset_checkpoint_ages(wf.pred_manager, LIVE_PRESETS)
+    check("a3 env built with 3 predictor instances (ADR-0019 B: d1-d3; c is shadow-logged)", n_inst == 3, f"n={n_inst}")
+    ages = pt.preset_checkpoint_ages(wf.pred_manager, [p for p in LIVE_PRESETS if p.startswith('d')])   # the staleness tag covers the research presets
     expected_tag = pt.staleness_tag(ages, wf.MODEL_MAX_AGE_DAYS)
     newest = max(pt.checkpoint_date(f) for f in wf.SAVED_MODELS.glob("**/*.pt"))
     # independent expectation: ages of the newest generation = days since the newest checkpoint file date
@@ -211,6 +211,8 @@ def step_c(wf, rec, root: Path) -> None:
     wi.scrape_portfolio_holdings_from_wikifolio = lambda driver: (cash, value, dict(holdings), {})
     wf.data_manager.update = lambda *a, **k: None          # no downloads, no Postgres writes
     wf.log_intraday_download_result = lambda dm: None
+    _lp0 = pd.read_csv(wf.PREDICTION_TRACKING / "live_predictions.csv")
+    c_rows_before = int(_lp0["preset_type"].isin(["c1", "c2"]).sum())
     start = len(rec.sent)
     buf = io.StringIO()
     err = None
@@ -246,6 +248,16 @@ def step_c(wf, rec, root: Path) -> None:
     check("c6 production_plan_log.csv has today's plan row with the strategy column",
           plan_log.exists() and "1x long" in plan_log.read_text().splitlines()[-1] and "strategy" in plan_log.read_text().splitlines()[0],
           plan_log.read_text().splitlines()[-1][:120] if plan_log.exists() else "missing")
+    # ADR-0019 B: research signal = d1-d3; c1/c2 only as a shadow record in live_predictions.csv; cutover marker; presets column
+    import pandas as _pd
+    lp = _pd.read_csv(wf.PREDICTION_TRACKING / "live_predictions.csv")
+    rs = _pd.read_csv(wf.PREDICTION_TRACKING / "research_signal_log.csv", dtype=str, keep_default_na=False)
+    env_presets = sorted({p.preset_type for p in wf.env.predictor_instances})
+    check("c6b ADR-0019: env d1-d3 only, presets column d1+d2+d3, cutover marker, c shadow rows logged",
+          env_presets == ["d1", "d2", "d3"] and rs["presets"].iloc[-1] == "d1+d2+d3"
+          and (wf.PREDICTION_TRACKING / "research_signal_cutover.json").exists()
+          and int(lp["preset_type"].isin(["c1", "c2"]).sum()) > c_rows_before,
+          f"env={env_presets} presets={rs['presets'].iloc[-1] if 'presets' in rs.columns else 'n/a'} c rows {c_rows_before}->{int(lp['preset_type'].isin(['c1','c2']).sum())}")
     trades = (wf.PREDICTION_TRACKING / "trade_log.csv")
     print("   trade_log tail:", trades.read_text().splitlines()[-1][:120] if trades.exists() else "none")
     sells = [l for l in out.splitlines() if "Trimmed" in l or "sell" in l.lower()]

@@ -1311,9 +1311,10 @@ class RLTradingEnv(gym.Env):
             potential_array = np.append(potential_array, [potential])
         return potential_array
 
-    def compute_predicted_prices(self, custom_timestamp: pd.Timestamp = None) -> dict:
+    def compute_predicted_prices(self, custom_timestamp: pd.Timestamp = None, predictors: list = None) -> dict:
         """
-        Compute predicted prices for each predictor instance.
+        Compute predicted prices for each predictor instance (or for `predictors`, if given: ADR-0019 shadow logging of presets
+        that are not part of the observation).
 
         This method iterates over all predictor instances associated with the object
         and computes predicted prices based on their specific prediction logic. The
@@ -1338,7 +1339,7 @@ class RLTradingEnv(gym.Env):
             2. A pandas Series with the predicted prices as data and respective dates as the index.
         """
         pred_feature_target_dict = {}
-        for predictor in self.predictor_instances:
+        for predictor in (self.predictor_instances if predictors is None else predictors):
             # widened (backward-compatibly) to also catch a ValueError raised by predictor.predict()
             # itself -- not just get_predictor_input -- so a ReplayPredictor's tail-truncation gap
             # (WALKFORWARD_RETRAIN_BENCHMARK_AGENDA.md §4.2) is handled uniformly with rolling-window

@@ -268,7 +268,7 @@ def finish_fine_tune(reload_base: Callable, build_env_predictors: Callable, env,
 def research_health_columns(health: Dict[str, dict]) -> dict:
     """
     Extra research_signal_log.csv columns: per-preset member PSR (json), and which preset categories carry signal.
-    ``c_effective`` is False when every member of a c preset collapsed; ``effective_set`` is e.g. 'c+d', 'd-only', 'c-only'
+    ``c_effective`` is False when every member of a c preset collapsed, and blank when no c preset is in the signal (ADR-0019 B); ``effective_set`` is e.g. 'c+d', 'd-only', 'c-only'
     or 'none' (empty health -> unknown, left blank).
     """
     if not health:
@@ -278,7 +278,7 @@ def research_health_columns(health: Dict[str, dict]) -> dict:
         return bool(ps) and any(h["effective"] for h in ps)
     c, d = eff('c'), eff('d')
     label = "c+d" if c and d else "d-only" if d else "c-only" if c else "none"
-    return {"member_psr": json.dumps({p: {"psr": h["psr"], "effective": h["effective"]} for p, h in health.items()}), "c_effective": c, "effective_set": label}
+    return {"member_psr": json.dumps({p: {"psr": h["psr"], "effective": h["effective"]} for p, h in health.items()}), "c_effective": c if any(p.startswith('c') for p in health) else "", "effective_set": label}
 
 
 def append_with_schema(path: Path, row: dict) -> None:
