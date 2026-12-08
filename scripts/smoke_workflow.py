@@ -211,6 +211,25 @@ def step_c(wf, rec, root: Path) -> None:
     wi.scrape_portfolio_holdings_from_wikifolio = lambda driver: (cash, value, dict(holdings), {})
     wf.data_manager.update = lambda *a, **k: None          # no downloads, no Postgres writes
     wf.log_intraday_download_result = lambda dm: None
+    # c6b anchor: the timestamp log_shadow_predictions writes is the one env.compute_predicted_prices returns for the shadow predictors
+    # (predictor_input.index.max()), so take it from the env at that call, never from the CSV (the env's timestamp is only known
+    # inside the run). Self-test: at that call, delete the c1/c2 rows at that timestamp from this smoke's copy of
+    # live_predictions.csv, so log_live_predictions must write them back (after a same-day production run they would otherwise
+    # already exist and the check would be vacuous).
+    shadow_ts, removed = set(), [0]
+    lp_path = wf.PREDICTION_TRACKING / "live_predictions.csv"
+    _orig_cpp = wf.env.compute_predicted_prices
+    def _spy_cpp(*a, **k):
+        res = _orig_cpp(*a, **k)
+        if k.get("predictors") is not None and any(getattr(q, "preset_type", "") in ("c1", "c2") for q in k["predictors"]):
+            ts = {str(inp.index.max()) for inp, _ in res.values()}
+            shadow_ts.update(ts)
+            _lp = pd.read_csv(lp_path)
+            drop = _lp["prediction_timestamp"].astype(str).isin(ts) & _lp["preset_type"].isin(["c1", "c2"])
+            removed[0] += int(drop.sum())
+            _lp[~drop].to_csv(lp_path, index=False)
+        return res
+    wf.env.compute_predicted_prices = _spy_cpp
     start = len(rec.sent)
     buf = io.StringIO()
     err = None
@@ -219,6 +238,7 @@ def step_c(wf, rec, root: Path) -> None:
             wf.predict_and_trade()
     except BaseException:
         err = traceback.format_exc()
+    wf.env.compute_predicted_prices = _orig_cpp
     out = buf.getvalue()
     check("c1 predict_and_trade returned without exception", err is None, (err or "")[-400:].replace("\n", " "))
     msgs = rec.texts(start)
@@ -251,15 +271,12 @@ def step_c(wf, rec, root: Path) -> None:
     lp = _pd.read_csv(wf.PREDICTION_TRACKING / "live_predictions.csv")
     rs = _pd.read_csv(wf.PREDICTION_TRACKING / "research_signal_log.csv", dtype=str, keep_default_na=False)
     env_presets = sorted({p.preset_type for p in wf.env.predictor_instances})
-    # The shadow rows dedup on (timestamp, name), so after a same-day production run the count does not grow. Assert instead that
-    # c1 and c2 rows exist at the env's current prediction timestamp (the newest timestamp of the env's own d rows).
-    env_ts = lp.loc[lp["preset_type"].isin(env_presets), "prediction_timestamp"].max()
-    c_at_ts = set(lp.loc[(lp["prediction_timestamp"] == env_ts) & lp["preset_type"].isin(["c1", "c2"]), "preset_type"])
     check("c6b ADR-0019: env d1-d3 only, presets column d1+d2+d3, cutover marker, c shadow rows logged",
           env_presets == ["d1", "d2", "d3"] and rs["presets"].iloc[-1] == "d1+d2+d3"
           and (wf.PREDICTION_TRACKING / "research_signal_cutover.json").exists()
-          and c_at_ts == {"c1", "c2"},
-          f"env={env_presets} presets={rs['presets'].iloc[-1] if 'presets' in rs.columns else 'n/a'} c presets at {env_ts}: {sorted(c_at_ts)}")
+          and bool(shadow_ts) and all(set(lp.loc[lp["prediction_timestamp"].astype(str) == t, "preset_type"]) >= {"c1", "c2"} for t in shadow_ts),
+          f"env={env_presets} presets={rs['presets'].iloc[-1] if 'presets' in rs.columns else 'n/a'} shadow prediction timestamps={sorted(shadow_ts)} "
+          f"c presets there={ {t: sorted(set(lp.loc[(lp['prediction_timestamp'].astype(str) == t) & lp['preset_type'].isin(['c1','c2']), 'preset_type'])) for t in shadow_ts} } (self-test removed {removed[0]} c rows before the write)")
     trades = (wf.PREDICTION_TRACKING / "trade_log.csv")
     print("   trade_log tail:", trades.read_text().splitlines()[-1][:120] if trades.exists() else "none")
     sells = [l for l in out.splitlines() if "Trimmed" in l or "sell" in l.lower()]
