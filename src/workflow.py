@@ -1428,15 +1428,17 @@ def predict_and_trade(add_missing_isins: bool = False):
     ### scrape and update price data
     # update interpolated data with scraping. Bounded (R29): a hung download must not eat the 16:59 slot; on expiry the
     # run continues on the stored series and the data-staleness tag says so.
+    update_timeout_note = None
     try:
         run_with_wall_clock_cap(lambda: data_manager.update(force_include_scraped=True), DATA_UPDATE_CAP_S, "data_manager.update")
     except WallClockExceeded as e:
-        chatter(f"Price update timed out ({e}); continuing with the stored price series -- check the staleness tag.")
+        update_timeout_note = f"Price update timed out ({e}); continuing with the stored price series -- check the staleness tag."
     log_intraday_download_result(data_manager)  # Phase 3.1 (agenda §6.3)
     env.price_series = data_manager.env_interp_prices
     # Every message of this run says so if the price feed is frozen (#62: 7 weeks unnoticed; smoke run 2026-11-22:
     # a recommendation was built on 4-week-old bars with only the model-age tag).
     chatter.message_tags['data'] = data_staleness_tag(env.price_series.index[-1], datetime.now())
+    if update_timeout_note: chatter(update_timeout_note)   # after the tag, so the message carries it
     env.volume_series = data_manager.env_interp_volume  # was never refreshed after startup (found 2026-10-24)
     env.native_series = native_env_series()
     portfolio.update_all_price_series(data_manager.non_etf_env_interp_prices)
