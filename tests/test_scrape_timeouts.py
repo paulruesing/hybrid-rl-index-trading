@@ -222,6 +222,29 @@ def test_timeout_tag_and_unused_process_comment_are_in_place():
     assert "quit_open_drivers() quits EVERY open" in src[:src.index("def responsive_separated_workflow_process")][-700:]
 
 
+# ------------------------------------------------------------------ R31
+def test_every_http_call_in_chatbot_has_a_timeout():
+    src = (ROOT / "src/pipeline/chatbot.py").read_text()
+    calls = [n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+             and n.func.attr in ("get", "post", "put", "delete") and getattr(n.func.value, "id", "") == "requests"]
+    assert len(calls) >= 6
+    assert all(any(k.arg == "timeout" for k in c.keywords) for c in calls), [c.lineno for c in calls if not any(k.arg == "timeout" for k in c.keywords)]
+
+
+def test_fine_tune_price_update_is_capped_with_the_same_lock_and_degrades():
+    body = _func_source(ROOT / "src/workflow.py", "fine_tune_predictors")
+    assert "run_with_wall_clock_cap(lambda: data_manager.update(), FINE_TUNE_UPDATE_CAP_S" in body
+    assert "except (WallClockExceeded, UpdateBusy)" in body
+    assert "data_manager.update()\n" not in body.replace("lambda: data_manager.update()", "")      # no bare call left
+    assert "FINE_TUNE_UPDATE_CAP_S =" in (ROOT / "src/workflow.py").read_text()
+
+
+def test_login_has_no_driver_executable_path_parameter():
+    import inspect
+    assert "driver_executable_path" not in inspect.signature(wi.login_to_wikifolio).parameters
+    assert "Service()" in _func_source(ROOT / "src/pipeline/web_interaction.py", "login_to_wikifolio")
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"): f(); print("ok", n)

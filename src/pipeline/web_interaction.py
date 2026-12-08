@@ -919,7 +919,7 @@ def _click_if_present(driver, locator, timeout: float = 5) -> bool:
 
 
 def login_to_wikifolio(username: str, password: str, wikifolio_id: str = "wfprtresen",
-                       driver_executable_path="", page_load_timeout_s: Optional[float] = 45,
+                       page_load_timeout_s: Optional[float] = 45,
                        command_timeout_s: Optional[float] = 60) -> webdriver.Chrome:
     """
     Logs into the specified Wikifolio account and navigates to the desired page.
@@ -937,9 +937,6 @@ def login_to_wikifolio(username: str, password: str, wikifolio_id: str = "wfprtr
     wikifolio_id : str, optional
         The ID of the target Wikifolio page to be accessed after login.
         Defaults to "wfprtresen".
-    driver_executable_path : str, optional
-        Path to the ChromeDriver executable. If not provided, Selenium will use the default
-        configured executable.
     page_load_timeout_s : float, optional
         Page-load timeout for this session (default 45 s; Selenium's own default is unbounded, which let a hung login
         block the 16:59 chain for an hour on 2026-12-07). None keeps Selenium's unbounded default.
@@ -958,7 +955,7 @@ def login_to_wikifolio(username: str, password: str, wikifolio_id: str = "wfprtr
     """
     url = f"https://www.wikifolio.com/de/de/meine-wikifolios/trade/{wikifolio_id.lower()}"
 
-    service = Service(executable_path=driver_executable_path)
+    service = Service()   # Selenium Manager picks the driver matching the installed Chrome (input/chromedriver was never used here)
     driver = webdriver.Chrome(service=service, options=get_driver_options())  # opens window, do not close!
     del _OPEN_DRIVERS[:-4]            # bounded; normally-closed sessions are not tracked further
     _OPEN_DRIVERS.append(driver)

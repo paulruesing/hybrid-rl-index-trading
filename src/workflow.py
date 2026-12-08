@@ -918,8 +918,12 @@ def describe_drift_status(n_last_checks: int = 10) -> str:
 @timed_callback_decorator(callback=chatter)
 @retry_decorator(on_error_callback=chatter)
 def fine_tune_predictors(patience_tuple: [int] = (10,), presets_to_include: [str] = ("b1", "b2", "c1", "c2", "d1", "d2", "d3")):
-    # reinitialise predictor manager with larger not_older_than_n_days
-    data_manager.update()
+    # reinitialise predictor manager with larger not_older_than_n_days. Capped (R31) with the same lock as the 16:59
+    # update: a hung download must not stall the weekly fine-tune; on expiry it trains on the stored series.
+    try:
+        run_with_wall_clock_cap(lambda: data_manager.update(), FINE_TUNE_UPDATE_CAP_S, "data_manager.update (fine-tune)")
+    except (WallClockExceeded, UpdateBusy) as e:
+        chatter(f"Price update before fine-tuning timed out or is still busy ({e}); fine-tuning on the stored price series.")
     log_intraday_download_result(data_manager)  # Phase 3.1 (agenda §6.3)
     # models of the last two months; per preset the newest generation if none is that young. Fine-tuning must
     # still work after a missed cycle (FINDINGS_LEDGER.md #75): without the fallback the 60-day window empties
@@ -1275,6 +1279,7 @@ def ensure_leverage_coverage() -> None:
                f"bucket(s): {', '.join(added)}.")
 
 
+FINE_TUNE_UPDATE_CAP_S = 1200   # same as below but for the Saturday fine-tune (no 16:59 slot to protect, so more patient)
 DATA_UPDATE_CAP_S = 600   # hard cap for the 16:59 price download (Alpha Vantage / yfinance / dukascopy)
 WIKIFOLIO_CAP_S = 600   # hard wall-clock cap per wikifolio browser job (2026-12-07: an unbounded login blocked 16:59 for 60 min)
 
