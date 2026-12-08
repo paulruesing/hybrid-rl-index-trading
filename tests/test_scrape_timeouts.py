@@ -176,7 +176,50 @@ def test_holdings_table_is_found_by_content_with_the_legacy_xpath_as_fallback():
 def test_the_price_download_in_predict_and_trade_is_capped_and_degrades_to_the_stored_series():
     body = _func_source(ROOT / "src/workflow.py", "predict_and_trade")
     assert "run_with_wall_clock_cap(lambda: data_manager.update(force_include_scraped=True), DATA_UPDATE_CAP_S" in body
-    assert "except WallClockExceeded" in body            # smoke c8c runs the hang for real
+    assert "except (WallClockExceeded, UpdateBusy)" in body            # smoke c8c runs the hang for real
+
+
+def test_update_is_serialised_and_an_orphan_stops_before_the_interpolated_store():
+    import threading
+    from src.pipeline import preprocessing as pp
+    from src.utils.function_decorators import run_with_wall_clock_cap
+
+    class DM:       # the minimum update() touches
+        downloaded_data_time_range = interp_data_time_range = (0, 0)
+        intraday_download_dir = daily_download_dir = None
+        include_scraped_downloads = False
+        stored = []
+        release = threading.Event()
+
+        def download_new_data(self):
+            self.release.wait(5)
+        def update_interpolated_data(self):
+            self.stored.append(1)
+    DM._update_locked = pp.StockPriceDataManager._update_locked
+    dm = DM()
+    upd = lambda: pp.StockPriceDataManager.update(dm)
+    try:
+        run_with_wall_clock_cap(upd, 0.2, "update")
+        raise AssertionError("expected the cap")
+    except WallClockExceeded:
+        pass
+    try:                                    # a second update beside the live orphan
+        upd()
+        raise AssertionError("expected UpdateBusy")
+    except pp.UpdateBusy:
+        pass
+    dm.release.set(); time.sleep(0.5)       # the orphan wakes up, is cancelled, never writes
+    assert dm.stored == []
+    upd()                                   # the lock was released by the orphan's finally
+    assert dm.stored == [1]
+
+
+def test_timeout_tag_and_unused_process_comment_are_in_place():
+    body = _func_source(ROOT / "src/workflow.py", "predict_and_trade")
+    assert "PRICE UPDATE TIMED OUT" in body and "except (WallClockExceeded, UpdateBusy)" in body
+    assert body.index("message_tags['data'] =") < body.index("chatter(update_timeout_note)")
+    src = (ROOT / "src/workflow.py").read_text()
+    assert "quit_open_drivers() quits EVERY open" in src[:src.index("def responsive_separated_workflow_process")][-700:]
 
 
 if __name__ == "__main__":

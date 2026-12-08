@@ -8,11 +8,12 @@ from pathlib import Path
 from typing import Literal, Union, Tuple
 from tqdm import tqdm
 import time
+import threading
 from alpha_vantage.timeseries import TimeSeries
 
 import src.utils.file_management as filemgmt
 import src.pipeline.web_interaction as webinteraction
-from src.utils.function_decorators import retry_decorator
+from src.utils.function_decorators import retry_decorator, raise_if_cancelled
 
 
 class Normaliser():
@@ -920,6 +921,19 @@ class StockPriceDataManager:
 
     def update(self, force_include_scraped: bool = None):
         """
+        Serialised (R30): a second update while a previous one is still running -- e.g. an orphan whose wall-clock cap
+        expired -- raises :class:`UpdateBusy` instead of racing it on the interpolated store. The orphan itself stops
+        at its next ``raise_if_cancelled`` (before each download phase and before ``update_interpolated_data``).
+        """
+        if not _UPDATE_LOCK.acquire(blocking=False):
+            raise UpdateBusy("a previous data_manager.update is still running (orphan after a wall-clock cap)")
+        try:
+            self._update_locked(force_include_scraped)
+        finally:
+            _UPDATE_LOCK.release()
+
+    def _update_locked(self, force_include_scraped: bool = None):
+        """
         Updates the downloaded and interpolated data time ranges.
 
         If `force_include_scraped` is provided, it temporarily overwrites the global
@@ -932,6 +946,7 @@ class StockPriceDataManager:
             `include_scraped_downloads` to control whether scraped data
             should be included during processing.
         """
+        raise_if_cancelled("data_manager.update")
         print(
             f"Downloaded data ranged from\t{self.downloaded_data_time_range[0]} to {self.downloaded_data_time_range[1]}")
         self.download_new_data()
@@ -948,6 +963,7 @@ class StockPriceDataManager:
             except Exception as e:
                 print(f"WARNING: intraday archive refresh failed: {e!r}")
                 intraday_result = repr(e)
+        raise_if_cancelled("data_manager.update")
         self._last_intraday_update_result = intraday_result   # read by workflow.py's logging step (§6.3)
 
         # 2026-10-24 -- daily-history refresh, independently caught like the intraday one:
@@ -960,16 +976,25 @@ class StockPriceDataManager:
                 print(f"WARNING: daily history refresh failed: {e!r}")
                 daily_result = repr(e)
         self._last_daily_update_result = daily_result
+        raise_if_cancelled("data_manager.update")      # an orphan must never touch the interpolated store
 
         # if provided, overwrite include_scraped_downloads temporarily
         if force_include_scraped is not None:
             old_include_scraped = self.include_scraped_downloads; self.include_scraped_downloads = force_include_scraped
         print(f"\nInterpolated data ranged from\t{self.interp_data_time_range[0]} to {self.interp_data_time_range[1]}")
+        raise_if_cancelled("data_manager.update")
         self.update_interpolated_data()
         print(f"now ranges from\t\t\t\t\t{self.interp_data_time_range[0]} to {self.interp_data_time_range[1]}")
 
         # reset custom_include_scraped
         if force_include_scraped is not None: self.include_scraped_downloads = old_include_scraped
+
+
+class UpdateBusy(RuntimeError):
+    """ ``StockPriceDataManager.update`` is already running (see its docstring). """
+
+
+_UPDATE_LOCK = threading.Lock()
 
 
 @retry_decorator(exceptions=(Exception,), retries=4, delay=60)

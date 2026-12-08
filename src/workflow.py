@@ -16,6 +16,7 @@ from src.pipeline.spread_log import log_product_spreads
 from src.pipeline.financial_products import KOCertificate, KOCertificateSet
 from src.pipeline.chatbot import WhatsAppChatbot, MailChatbot, TelegramChatbot
 from src.pipeline import wikifolio_record
+from src.pipeline.preprocessing import UpdateBusy
 from src.utils.function_decorators import (retry_decorator, timed_callback_decorator, wall_clock_cap_decorator,
                                            run_with_wall_clock_cap, raise_if_cancelled, WallClockExceeded)
 import src.pipeline.web_interaction as webinteraction
@@ -1431,14 +1432,16 @@ def predict_and_trade(add_missing_isins: bool = False):
     update_timeout_note = None
     try:
         run_with_wall_clock_cap(lambda: data_manager.update(force_include_scraped=True), DATA_UPDATE_CAP_S, "data_manager.update")
-    except WallClockExceeded as e:
+    except (WallClockExceeded, UpdateBusy) as e:   # UpdateBusy: an orphan from an earlier capped update is still running
         update_timeout_note = f"Price update timed out ({e}); continuing with the stored price series -- check the staleness tag."
     log_intraday_download_result(data_manager)  # Phase 3.1 (agenda §6.3)
     env.price_series = data_manager.env_interp_prices
     # Every message of this run says so if the price feed is frozen (#62: 7 weeks unnoticed; smoke run 2026-11-22:
     # a recommendation was built on 4-week-old bars with only the model-age tag).
     chatter.message_tags['data'] = data_staleness_tag(env.price_series.index[-1], datetime.now())
-    if update_timeout_note: chatter(update_timeout_note)   # after the tag, so the message carries it
+    if update_timeout_note:   # every message of this run must say the feed was not refreshed, even if the stored bar looks fresh
+        chatter.message_tags['data'] = chatter.message_tags['data'] or f"PRICE UPDATE TIMED OUT (last bar {env.price_series.index[-1].date().isoformat()})"
+        chatter(update_timeout_note)   # after the tag, so the message carries it
     env.volume_series = data_manager.env_interp_volume  # was never refreshed after startup (found 2026-10-24)
     env.native_series = native_env_series()
     portfolio.update_all_price_series(data_manager.non_etf_env_interp_prices)
@@ -1976,6 +1979,9 @@ if __name__ == "__main__":
 ####### FUNCTION GRAVEYARD #######
 """
 # todo: consider changing the structure -> chatbot as separate thread (restricted resources) and scheduler as main
+# UNUSED. Unsafe together with the wall-clock caps (R29/R30): webinteraction.quit_open_drivers() quits EVERY open
+# wikifolio session, and the scheduler thread here may run a browser job next to the chatbot thread's. Re-check the cap
+# and cancel logic (function_decorators.run_with_wall_clock_cap) before ever wiring this process up.
 def responsive_separated_workflow_process(shared_input_str, shared_output_str, input_lock, output_lock, chatbot_input_event, response_ready_event):
     ############# SCHEDULER THREAD ##############
     def execute_scheduled_functions():
