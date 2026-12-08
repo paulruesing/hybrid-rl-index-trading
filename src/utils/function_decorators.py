@@ -1,7 +1,7 @@
 import time
 from functools import wraps
 from threading import Thread, Event
-from selenium.common.exceptions import WebDriverException
+from selenium.common.exceptions import TimeoutException, WebDriverException
 
 def timed_callback_decorator(callback: callable = print, interval_minutes=5):
     """
@@ -107,4 +107,44 @@ def retry_decorator(exceptions=(ValueError, AttributeError, IndexError, WebDrive
 
         return wrapper
 
+    return decorator
+
+class WallClockExceeded(TimeoutException):
+    """ A call ran past its hard wall-clock cap. A selenium TimeoutException so existing ``except WebDriverException``
+    handlers (e.g. predict_and_trade's "Failed to fetch data from wikifolio.com") treat it as a failed fetch. """
+
+
+def run_with_wall_clock_cap(func: callable, seconds: float, label: str = "call"):
+    """
+    Run ``func()`` in a daemon worker thread and wait at most ``seconds``; raise :class:`WallClockExceeded` if it is
+    still running. Backstop for browser automation: a hung chromedriver must never block the 16:59 chain (2026-12-07:
+    an unbounded login held ``predict_and_trade`` for 60 min). The abandoned worker is not killed (Python cannot);
+    it is a daemon thread and any per-command timeout inside ``func`` ends it eventually. Exceptions raised by
+    ``func`` propagate unchanged.
+    """
+    box = {}
+
+    def _run():
+        try:
+            box['value'] = func()
+        except BaseException as e:      # propagate to the caller thread
+            box['error'] = e
+
+    worker = Thread(target=_run, name=f"cap-{label}", daemon=True)
+    worker.start()
+    worker.join(seconds)
+    if worker.is_alive():
+        raise WallClockExceeded(f"{label} exceeded its {seconds:.0f} s wall-clock cap")
+    if 'error' in box:
+        raise box['error']
+    return box.get('value')
+
+
+def wall_clock_cap_decorator(seconds: float):
+    """ Decorator form of :func:`run_with_wall_clock_cap`. Place it OUTSIDE ``retry_decorator`` so a cap hit is not retried. """
+    def decorator(func):
+        @wraps(func)
+        def wrapper(*args, **kwargs):
+            return run_with_wall_clock_cap(lambda: func(*args, **kwargs), seconds, func.__name__)
+        return wrapper
     return decorator

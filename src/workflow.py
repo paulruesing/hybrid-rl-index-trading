@@ -16,7 +16,8 @@ from src.pipeline.spread_log import log_product_spreads
 from src.pipeline.financial_products import KOCertificate, KOCertificateSet
 from src.pipeline.chatbot import WhatsAppChatbot, MailChatbot, TelegramChatbot
 from src.pipeline import wikifolio_record
-from src.utils.function_decorators import retry_decorator, timed_callback_decorator
+from src.utils.function_decorators import (retry_decorator, timed_callback_decorator, wall_clock_cap_decorator,
+                                           run_with_wall_clock_cap)
 import src.pipeline.web_interaction as webinteraction
 import src.utils.file_management as filemgmt
 from src.utils.chatbot_app import create_app
@@ -808,11 +809,11 @@ def snapshot_wikifolio() -> None:
               f"{WIKIFOLIO_SNAPSHOT_STATE_FILE.name} to re-enable.")
         return
     try:
-        row = wikifolio_record.take_snapshot(
+        row = run_with_wall_clock_cap(lambda: wikifolio_record.take_snapshot(
             WIKIFOLIO_SNAPSHOTS_FILE,
             login=lambda: webinteraction.login_to_wikifolio(WIKIFOLIO_USER_KEY[0], WIKIFOLIO_USER_KEY[1],
-                                                            page_load_timeout_s=45),
-            scrape=webinteraction.scrape_portfolio_holdings_from_wikifolio)
+                                                            page_load_timeout_s=45, command_timeout_s=60),
+            scrape=webinteraction.scrape_portfolio_holdings_from_wikifolio), WIKIFOLIO_CAP_S, "snapshot_wikifolio")
     except Exception as e:
         if guard.record_failure():
             chatter(f"Wikifolio snapshots DISABLED after {guard.max_failures} consecutive failures (last: {e!r}). "
@@ -938,7 +939,7 @@ def fine_tune_predictors(patience_tuple: [int] = (10,), presets_to_include: [str
     t_seed = datetime.now()
     try:
         seed_report = refresh_seed_lineages(_load_pred_manager(newest_age_limit_days=60), data_manager, DATA,
-                                            research_presets(presets_to_include), load_live_predictor_manager,   # not for the c shadow
+                                            [p for p in _live_presets() if p in presets_to_include], load_live_predictor_manager,   # live research presets only: not the b/c fine-tune list
                                             patience=patience_tuple[-1], log=chatter)
         n_bad = sum(v.startswith(('failed', 'skipped', 'excluded')) for v in seed_report.values())
         chatter(f"Seed lineages refreshed in {(datetime.now() - t_seed).total_seconds() / 60:.1f} min: "
@@ -1250,7 +1251,8 @@ def ensure_leverage_coverage() -> None:
         if time.time() > deadline:
             raise webinteraction.ScrapeDeadlineExceeded("deadline passed before the next wikifolio add")
         if not driver_holder:
-            driver_holder.append(webinteraction.login_to_wikifolio(WIKIFOLIO_USER_KEY[0], WIKIFOLIO_USER_KEY[1]))
+            driver_holder.append(webinteraction.login_to_wikifolio(WIKIFOLIO_USER_KEY[0], WIKIFOLIO_USER_KEY[1],
+                                                                          page_load_timeout_s=45, command_timeout_s=60))
         webinteraction.add_products_to_wikifolio(driver_holder[0], [isin])
 
     try:
@@ -1271,7 +1273,11 @@ def ensure_leverage_coverage() -> None:
                f"bucket(s): {', '.join(added)}.")
 
 
+WIKIFOLIO_CAP_S = 600   # hard wall-clock cap per wikifolio browser job (2026-12-07: an unbounded login blocked 16:59 for 60 min)
+
+
 @timed_callback_decorator(callback=chatter)
+@wall_clock_cap_decorator(WIKIFOLIO_CAP_S)   # outside the retry: a cap hit is not retried
 @retry_decorator(on_error_callback=chatter)
 def update_env_from_scrape(add_missing_isins: bool = False) -> tuple[float, float, dict[str, float], dict[str, float]]:
     # set env where one more step can be executed:
@@ -1279,7 +1285,8 @@ def update_env_from_scrape(add_missing_isins: bool = False) -> tuple[float, floa
     #chatter(f"Environment now is at {env.current_step_timestamp} from {env.step_timestamp_list[-1]}")
 
     ### scrape and update portfolio data:
-    driver = webinteraction.login_to_wikifolio(WIKIFOLIO_USER_KEY[0], WIKIFOLIO_USER_KEY[1])
+    driver = webinteraction.login_to_wikifolio(WIKIFOLIO_USER_KEY[0], WIKIFOLIO_USER_KEY[1],
+                                                page_load_timeout_s=45, command_timeout_s=60)
     wf_cash, wf_value, wf_shares_p_isin, wf_price_p_isin = webinteraction.scrape_portfolio_holdings_from_wikifolio(
         driver)
 
@@ -1462,7 +1469,7 @@ def predict_and_trade(add_missing_isins: bool = False):
             log_portfolio_snapshot(wf_cash, wf_value, wf_shares_p_isin)
         except Exception as e:
             chatter(f"Portfolio snapshot logging failed: {e!r}")
-    except (urllib3.exceptions.ReadTimeoutError, selenium.common.WebDriverException):
+    except (urllib3.exceptions.HTTPError, selenium.common.WebDriverException):   # HTTPError covers MaxRetryError (hung chromedriver GET/DELETE: 4 x 60 s) and ReadTimeoutError
         chatter("Failed to fetch data from wikifolio.com...")
         half_execution = True
 

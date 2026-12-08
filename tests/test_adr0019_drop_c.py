@@ -93,7 +93,7 @@ def test_workflow_wiring_live_presets_exclude_shadow_and_shadow_logging_is_guard
     lr = ast.get_source_segment(src, _func(tree, "log_research_signal"))
     assert "'presets'" in lr and "note_research_cutover(" in lr
     ft = ast.get_source_segment(src, _func(tree, "fine_tune_predictors"))
-    assert "research_presets(presets_to_include)" in ft and "types_to_finetune=presets_to_include" in ft     # c still trains, no c seed lineages
+    assert "_live_presets() if p in presets_to_include" in ft and "types_to_finetune=presets_to_include" in ft     # c still trains; seed lineages only for live research presets (R27: not b, not c)
     assert "describe_active_presets(" in ft                                                                # member listing names the active presets
 
 

@@ -1,0 +1,112 @@
+"""R27 (2026-12-08): wikifolio login bounded + redesigned-page locators, wall-clock caps, seed bootstrap scope."""
+import ast
+import re
+import sys
+import time
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from selenium.common.exceptions import WebDriverException
+
+from src.pipeline import web_interaction as wi
+from src.utils.function_decorators import (WallClockExceeded, run_with_wall_clock_cap, wall_clock_cap_decorator,
+                                           retry_decorator)
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _func_source(path: Path, name: str) -> str:
+    src = path.read_text()
+    for node in ast.walk(ast.parse(src)):
+        if isinstance(node, ast.FunctionDef) and node.name == name:
+            return ast.get_source_segment(src, node)
+    raise AssertionError(name)
+
+
+def test_cap_returns_value_and_propagates_errors():
+    assert run_with_wall_clock_cap(lambda: 7, 5) == 7
+    try:
+        run_with_wall_clock_cap(lambda: (_ for _ in ()).throw(KeyError("k")), 5)
+        raise AssertionError("expected KeyError")
+    except KeyError:
+        pass
+
+
+def test_cap_raises_a_webdriver_exception_when_the_call_hangs():
+    t = time.time()
+    try:
+        run_with_wall_clock_cap(lambda: time.sleep(5), 0.3, "login")
+        raise AssertionError("expected WallClockExceeded")
+    except WallClockExceeded as e:
+        assert isinstance(e, WebDriverException)        # predict_and_trade's except clause catches it
+        assert "login" in str(e)
+    assert time.time() - t < 2
+
+
+def test_cap_outside_retry_is_not_retried():
+    calls = []
+
+    @wall_clock_cap_decorator(0.3)
+    @retry_decorator(on_error_callback=lambda m: None, retries=2, delay=0)
+    def hang():
+        calls.append(1)
+        time.sleep(3)
+
+    try:
+        hang()
+        raise AssertionError("expected WallClockExceeded")
+    except WallClockExceeded:
+        pass
+    assert len(calls) == 1
+
+
+def test_update_env_from_scrape_and_snapshot_are_capped():
+    src = (ROOT / "src/workflow.py").read_text()
+    m = re.search(r"((?:@\w+[^\n]*\n)+)def update_env_from_scrape", src)
+    decos = m.group(1)
+    assert decos.index("wall_clock_cap_decorator") < decos.index("retry_decorator")   # cap outside the retry
+    assert "run_with_wall_clock_cap(" in _func_source(ROOT / "src/workflow.py", "snapshot_wikifolio")
+
+
+def test_every_workflow_login_passes_both_timeouts():
+    src = (ROOT / "src/workflow.py").read_text()
+    calls = re.findall(r"login_to_wikifolio\((.*?)\)\)?\n", src, flags=re.S)
+    bodies = [m.group(0) for m in re.finditer(r"webinteraction\.login_to_wikifolio\(.*?command_timeout_s=\d+\)", src, flags=re.S)]
+    assert src.count("webinteraction.login_to_wikifolio(") == 3 == len(bodies)
+    assert all("page_load_timeout_s=" in b for b in bodies)
+
+
+def test_login_does_not_use_the_removed_absolute_xpaths():
+    body = _func_source(ROOT / "src/pipeline/web_interaction.py", "login_to_wikifolio")
+    assert "/html/body" not in body                     # the 2026-12 redesign removed them (all timed out)
+    assert "login-email" in body and "login-password" in body and "CybotCookiebot" in body
+
+
+def test_seed_bootstrap_is_limited_to_live_research_presets():
+    body = _func_source(ROOT / "src/workflow.py", "fine_tune_predictors")
+    call = body[body.index("refresh_seed_lineages("):][:400]
+    assert "_live_presets()" in call
+    assert "research_presets(presets_to_include)" not in call      # b1/b2 are in the fine-tune list, not live
+
+
+def test_seed_bootstrap_scope_values():
+    from src.pipeline.research_cutover import research_presets
+    configured = ["c1", "c2", "d1", "d2", "d3"]
+    fine_tune = ["b1", "b2", "c1", "c2", "d1", "d2", "d3"]
+    live = research_presets(configured)
+    assert [p for p in live if p in fine_tune] == ["d1", "d2", "d3"]
+    assert research_presets(fine_tune) == ["b1", "b2", "d1", "d2", "d3"]    # the old (buggy) scope
+
+
+def test_predict_and_trade_catches_urllib3_http_errors_from_a_hung_scrape():
+    import urllib3
+    assert issubclass(urllib3.exceptions.MaxRetryError, urllib3.exceptions.HTTPError)
+    body = _func_source(ROOT / "src/workflow.py", "predict_and_trade")
+    assert "except (urllib3.exceptions.HTTPError, selenium.common.WebDriverException)" in body   # smoke c8b runs it for real
+
+
+if __name__ == "__main__":
+    for n, f in list(globals().items()):
+        if n.startswith("test_"): f(); print("ok", n)

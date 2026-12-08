@@ -888,8 +888,18 @@ def wait_for_then_locate_element(driver: webdriver.Chrome, xpath: str = None, id
         raise ValueError("Either xpath or id must be provided!")
 
 
+def _click_if_present(driver, locator, timeout: float = 5) -> bool:
+    """ Click ``locator`` if it becomes clickable within ``timeout`` s; False (no error) when it never shows up. """
+    try:
+        WebDriverWait(driver, timeout).until(EC.element_to_be_clickable(locator)).click()
+        return True
+    except TimeoutException:
+        return False
+
+
 def login_to_wikifolio(username: str, password: str, wikifolio_id: str = "wfprtresen",
-                       driver_executable_path="", page_load_timeout_s: Optional[float] = None) -> webdriver.Chrome:
+                       driver_executable_path="", page_load_timeout_s: Optional[float] = 45,
+                       command_timeout_s: Optional[float] = 60) -> webdriver.Chrome:
     """
     Logs into the specified Wikifolio account and navigates to the desired page.
 
@@ -910,8 +920,10 @@ def login_to_wikifolio(username: str, password: str, wikifolio_id: str = "wfprtr
         Path to the ChromeDriver executable. If not provided, Selenium will use the default
         configured executable.
     page_load_timeout_s : float, optional
-        Explicit page-load timeout for this session (Selenium's default is unbounded). None keeps that default,
-        so existing callers are unchanged. The daily snapshot passes 45 (reviewer R6, 2026-11-22).
+        Page-load timeout for this session (default 45 s; Selenium's own default is unbounded, which let a hung login
+        block the 16:59 chain for an hour on 2026-12-07). None keeps Selenium's unbounded default.
+    command_timeout_s : float, optional
+        Timeout for every single chromedriver HTTP command (default 60 s); None keeps Selenium's default.
 
     Returns
     -------
@@ -928,45 +940,32 @@ def login_to_wikifolio(username: str, password: str, wikifolio_id: str = "wfprtr
     service = Service(executable_path=driver_executable_path)
     driver = webdriver.Chrome(service=service, options=get_driver_options())  # opens window, do not close!
     try:
+        if command_timeout_s is not None:       # a hung chromedriver command now raises instead of blocking for good
+            driver.command_executor.set_timeout(command_timeout_s)
         if page_load_timeout_s is not None:
             driver.set_page_load_timeout(page_load_timeout_s)
         driver.get(url)
 
-        # Set zoom to 50% (zoom out) to prevent display size issues
-        driver.execute_script("document.body.style.zoom='50%'")
+        # The 2026-12 wikifolio redesign (found 2026-12-08, FINDINGS_LEDGER): a Cookiebot dialog, then a Chakra login
+        # modal ("Mit E-Mail Adresse einloggen"), then a region confirmation ("Einverstanden") that resets the modal
+        # to its first screen, then the form (#login-email / #login-password / submit "Log in"). The old absolute
+        # XPaths no longer exist and timed out for ~30 s each. Locate by id / visible text, every dialog optional.
+        time.sleep(2)
+        _click_if_present(driver, (By.ID, "CybotCookiebotDialogBodyButtonDecline"), timeout=8)   # decline = fewest cookies
 
-        # cookie button -- found 2026-07-27: this popup only appears on a fresh browser profile/session
-        # (not once a cookie-consent choice is already recorded), so a hard-required wait_for_then_locate_element
-        # here would time out and abort the whole login on an already-consented session. Optional, not mandatory:
-        try:
-            cookie_button = wait_for_then_locate_element(driver, "/html/body/div[1]/div/div[4]/div[1]/div/div[2]/button[2]", timeout=5)
-            safe_click_element(driver, cookie_button)
-        except TimeoutException:
-            pass  # already consented / popup didn't appear this session -- not an error
-
-        # region button (appears after mouse movement) -- same conditional-popup reasoning as the cookie
-        # button above; also optional.
-        time.sleep(1)
-        actions = webdriver.ActionChains(driver)
-        actions.move_by_offset(10, 5).perform()  # moves mouse 10px right, 5px down from current position
-        try:
-            region_button = wait_for_then_locate_element(driver, "/html/body/div[7]/div[3]/div/section/footer/div/button", timeout=5)
-            safe_click_element(driver, region_button)
-        except TimeoutException:
-            pass
-
-        # login query button:
-        login_query_button = wait_for_then_locate_element(driver, "/html/body/div[5]/div[3]/div/section/div/div[1]/button")
-        safe_click_element(driver, login_query_button)
-
-        # input login data:
-        wait_for_then_locate_element(driver, "/html/body/div[5]/div[3]/div/section/div/form/div/div[1]/input").send_keys(
-            username)
-        wait_for_then_locate_element(driver, "/html/body/div[5]/div[3]/div/section/div/form/div/div[2]/input").send_keys(
-            password)
-        # submit:
-        submit_button = wait_for_then_locate_element(driver, "/html/body/div[5]/div[3]/div/section/div/form/div/button")
-        safe_click_element(driver, submit_button)
+        email_login = (By.XPATH, "//button[normalize-space()='Mit E-Mail Adresse einloggen']")
+        region_ok = (By.XPATH, "//button[normalize-space()='Einverstanden']")
+        email_field = (By.ID, "login-email")
+        for _ in range(3):                      # open the form; the region dialog may reset the modal once
+            if driver.find_elements(*email_field):
+                break
+            _click_if_present(driver, email_login, timeout=10)
+            _click_if_present(driver, region_ok, timeout=3)
+        email_el = WebDriverWait(driver, 15).until(EC.visibility_of_element_located(email_field))
+        email_el.send_keys(username)
+        driver.find_element(By.ID, "login-password").send_keys(password)
+        safe_click_element(driver, driver.find_element(
+            By.XPATH, "//form[.//input[@id='login-password']]//button[@type='submit'][normalize-space()='Log in']"))
 
         # Wait for the post-login redirect to actually land on the target page -- found 2026-07-28, live:
         # this function used to return immediately after the submit click, but wikifolio's own redirect
