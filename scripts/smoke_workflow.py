@@ -323,7 +323,7 @@ def step_c(wf, rec, root: Path) -> None:
         wf.data_manager.update, wf.DATA_UPDATE_CAP_S = orig_update, orig_cap
     msgs3c = rec.texts(start3c)
     tag = "PRICE UPDATE TIMED OUT"
-    rec_msgs = [m for m in msgs3c if "TradingBot:" in m and "Forschungssignal" not in m]
+    rec_msgs = [m for m in msgs3c if "Recommendation:" in m or "Keine Empfehlung" in m]
     res_msgs = [m for m in msgs3c if "Forschungssignal" in m]
     check("c8c hung price download: capped, run continues, a plan row is written, "
           "recommendation + research messages carry the PRICE UPDATE TIMED OUT / stale tag",
