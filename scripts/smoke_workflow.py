@@ -293,6 +293,20 @@ def step_c(wf, rec, root: Path) -> None:
           err3 is None and len(plan_path.read_text().splitlines()) == n_rows + 1 and ",no_data," in last_row and "could not be fetched" in last_row
           and any("Forschungssignal" in m for m in rec.texts(start3))
           and not any("Recommendation: 1x long" in m or "LONG 1" in m for m in rec.texts(start3)), (err3 or last_row)[-200:])
+    # R28: a hung chromedriver surfaces as urllib3 MaxRetryError (not a WebDriverException): same no_data outcome
+    import urllib3
+    wi.scrape_portfolio_holdings_from_wikifolio = lambda d: (_ for _ in ()).throw(
+        urllib3.exceptions.MaxRetryError(None, "http://localhost:1234/session/x", "smoke: read timed out"))
+    n_rows_b, start3b, err3b = len(plan_path.read_text().splitlines()), len(rec.sent), None
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            wf.predict_and_trade()
+    except BaseException:
+        err3b = traceback.format_exc()
+    last_row_b = plan_path.read_text().splitlines()[-1]
+    check("c8b MaxRetryError from the scrape: 'no_data' plan row, research signal still sent, nothing escapes",
+          err3b is None and len(plan_path.read_text().splitlines()) == n_rows_b + 1 and ",no_data," in last_row_b
+          and any("Forschungssignal" in m for m in rec.texts(start3b)), (err3b or last_row_b)[-200:])
     # R14: a zero total value must not raise before the plan
     wi.scrape_portfolio_holdings_from_wikifolio = lambda d: (cash, 0.0, dict(holdings), {})
     start4, err4 = len(rec.sent), None

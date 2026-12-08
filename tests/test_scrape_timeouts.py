@@ -100,6 +100,13 @@ def test_seed_bootstrap_scope_values():
     assert research_presets(fine_tune) == ["b1", "b2", "d1", "d2", "d3"]    # the old (buggy) scope
 
 
+def test_predict_and_trade_catches_urllib3_http_errors_from_a_hung_scrape():
+    import urllib3
+    assert issubclass(urllib3.exceptions.MaxRetryError, urllib3.exceptions.HTTPError)
+    body = _func_source(ROOT / "src/workflow.py", "predict_and_trade")
+    assert "except (urllib3.exceptions.HTTPError, selenium.common.WebDriverException)" in body   # smoke c8b runs it for real
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"): f(); print("ok", n)

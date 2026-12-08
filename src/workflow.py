@@ -1469,7 +1469,7 @@ def predict_and_trade(add_missing_isins: bool = False):
             log_portfolio_snapshot(wf_cash, wf_value, wf_shares_p_isin)
         except Exception as e:
             chatter(f"Portfolio snapshot logging failed: {e!r}")
-    except (urllib3.exceptions.ReadTimeoutError, selenium.common.WebDriverException):
+    except (urllib3.exceptions.HTTPError, selenium.common.WebDriverException):   # HTTPError covers MaxRetryError (hung chromedriver GET/DELETE: 4 x 60 s) and ReadTimeoutError
         chatter("Failed to fetch data from wikifolio.com...")
         half_execution = True
 
