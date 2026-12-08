@@ -915,6 +915,21 @@ def describe_drift_status(n_last_checks: int = 10) -> str:
 
 ###################### WORKFLOW FUNCTIONS ######################
 # SATURDAYS
+
+def fine_tune_gate_after_failed_update(last_bar, now: datetime, error) -> tuple:
+    """
+    Decision when the price update before the weekly fine-tune timed out or was busy (R32): ``(skip, message)``.
+    The message always carries the last bar date and the staleness tag; if the feed is stale beyond the normal one
+    weekday (tag non-empty) the fine-tune is SKIPPED (alert) instead of training on a frozen feed.
+    """
+    tag = data_staleness_tag(last_bar, now)
+    last = last_bar.date().isoformat() if hasattr(last_bar, "date") else str(last_bar)
+    base = f"Price update before fine-tuning timed out or is still busy ({error}); last bar {last}"
+    if tag:
+        return True, f"{base}, {tag}. Fine-tuning SKIPPED: not training on a frozen price feed. Check the data download."
+    return False, f"{base}, data not stale; fine-tuning on the stored price series."
+
+
 @timed_callback_decorator(callback=chatter)
 @retry_decorator(on_error_callback=chatter)
 def fine_tune_predictors(patience_tuple: [int] = (10,), presets_to_include: [str] = ("b1", "b2", "c1", "c2", "d1", "d2", "d3")):
@@ -923,7 +938,10 @@ def fine_tune_predictors(patience_tuple: [int] = (10,), presets_to_include: [str
     try:
         run_with_wall_clock_cap(lambda: data_manager.update(), FINE_TUNE_UPDATE_CAP_S, "data_manager.update (fine-tune)")
     except (WallClockExceeded, UpdateBusy) as e:
-        chatter(f"Price update before fine-tuning timed out or is still busy ({e}); fine-tuning on the stored price series.")
+        skip, note = fine_tune_gate_after_failed_update(data_manager.env_interp_prices.index[-1], datetime.now(), e)
+        chatter(note)
+        if skip:   # R32: never train on a frozen feed
+            return
     log_intraday_download_result(data_manager)  # Phase 3.1 (agenda §6.3)
     # models of the last two months; per preset the newest generation if none is that young. Fine-tuning must
     # still work after a missed cycle (FINDINGS_LEDGER.md #75): without the fallback the 60-day window empties

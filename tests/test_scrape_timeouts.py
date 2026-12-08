@@ -245,6 +245,26 @@ def test_login_has_no_driver_executable_path_parameter():
     assert "Service()" in _func_source(ROOT / "src/pipeline/web_interaction.py", "login_to_wikifolio")
 
 
+def test_fine_tune_is_skipped_on_a_stale_feed_after_a_failed_update_and_runs_on_a_fresh_one():
+    from datetime import datetime
+    import pandas as pd
+    import importlib.util
+    src = (ROOT / "src/workflow.py").read_text()
+    # the pure gate, executed without importing the whole workflow
+    ns = {"datetime": datetime}
+    from src.pipeline.processing_tools import data_staleness_tag
+    ns["data_staleness_tag"] = data_staleness_tag
+    exec(_func_source(ROOT / "src/workflow.py", "fine_tune_gate_after_failed_update"), ns)
+    gate = ns["fine_tune_gate_after_failed_update"]
+    sat = datetime(2026, 12, 12, 18, 30)
+    skip, msg = gate(pd.Timestamp("2026-12-11 16:00"), sat, "cap")             # Friday bar on a Saturday: normal
+    assert skip is False and "2026-12-11" in msg and "not stale" in msg
+    skip, msg = gate(pd.Timestamp("2026-12-04 16:00"), sat, "cap")             # a week old: frozen
+    assert skip is True and "STALE DATA (last bar 2026-12-04)" in msg and "SKIPPED" in msg and "2026-12-04" in msg
+    body = _func_source(ROOT / "src/workflow.py", "fine_tune_predictors")
+    assert "fine_tune_gate_after_failed_update(" in body and "if skip:" in body and "return" in body[body.index("if skip:"):][:120]
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"): f(); print("ok", n)
