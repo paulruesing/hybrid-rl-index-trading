@@ -17,7 +17,7 @@ from src.pipeline.financial_products import KOCertificate, KOCertificateSet
 from src.pipeline.chatbot import WhatsAppChatbot, MailChatbot, TelegramChatbot
 from src.pipeline import wikifolio_record
 from src.utils.function_decorators import (retry_decorator, timed_callback_decorator, wall_clock_cap_decorator,
-                                           run_with_wall_clock_cap)
+                                           run_with_wall_clock_cap, raise_if_cancelled, WallClockExceeded)
 import src.pipeline.web_interaction as webinteraction
 import src.utils.file_management as filemgmt
 from src.utils.chatbot_app import create_app
@@ -813,7 +813,8 @@ def snapshot_wikifolio() -> None:
             WIKIFOLIO_SNAPSHOTS_FILE,
             login=lambda: webinteraction.login_to_wikifolio(WIKIFOLIO_USER_KEY[0], WIKIFOLIO_USER_KEY[1],
                                                             page_load_timeout_s=45, command_timeout_s=60),
-            scrape=webinteraction.scrape_portfolio_holdings_from_wikifolio), WIKIFOLIO_CAP_S, "snapshot_wikifolio")
+            scrape=webinteraction.scrape_portfolio_holdings_from_wikifolio), WIKIFOLIO_CAP_S, "snapshot_wikifolio",
+            on_timeout=webinteraction.quit_open_drivers)
     except Exception as e:
         if guard.record_failure():
             chatter(f"Wikifolio snapshots DISABLED after {guard.max_failures} consecutive failures (last: {e!r}). "
@@ -1273,11 +1274,12 @@ def ensure_leverage_coverage() -> None:
                f"bucket(s): {', '.join(added)}.")
 
 
+DATA_UPDATE_CAP_S = 600   # hard cap for the 16:59 price download (Alpha Vantage / yfinance / dukascopy)
 WIKIFOLIO_CAP_S = 600   # hard wall-clock cap per wikifolio browser job (2026-12-07: an unbounded login blocked 16:59 for 60 min)
 
 
 @timed_callback_decorator(callback=chatter)
-@wall_clock_cap_decorator(WIKIFOLIO_CAP_S)   # outside the retry: a cap hit is not retried
+@wall_clock_cap_decorator(WIKIFOLIO_CAP_S, on_timeout=webinteraction.quit_open_drivers)   # outside the retry: a cap hit is not retried
 @retry_decorator(on_error_callback=chatter)
 def update_env_from_scrape(add_missing_isins: bool = False) -> tuple[float, float, dict[str, float], dict[str, float]]:
     # set env where one more step can be executed:
@@ -1287,33 +1289,42 @@ def update_env_from_scrape(add_missing_isins: bool = False) -> tuple[float, floa
     ### scrape and update portfolio data:
     driver = webinteraction.login_to_wikifolio(WIKIFOLIO_USER_KEY[0], WIKIFOLIO_USER_KEY[1],
                                                 page_load_timeout_s=45, command_timeout_s=60)
-    wf_cash, wf_value, wf_shares_p_isin, wf_price_p_isin = webinteraction.scrape_portfolio_holdings_from_wikifolio(
-        driver)
+    try:
+        wf_cash, wf_value, wf_shares_p_isin, wf_price_p_isin = webinteraction.scrape_portfolio_holdings_from_wikifolio(
+            driver)
+        raise_if_cancelled("update_env_from_scrape")   # an orphan whose cap expired must not write env.cash/holdings
 
-    # update environment accordingly:
-    env.cash = wf_cash  # update env cash
-    env.set_holdings(wf_shares_p_isin)  # replaces ALL positions: simulated, unexecuted trades must not persist (R8)
+        # update environment accordingly:
+        env.cash = wf_cash  # update env cash
+        env.set_holdings(wf_shares_p_isin)  # replaces ALL positions: simulated, unexecuted trades must not persist (R8)
 
-    # derive price deviations:
-    closest_to_current_prices = env.product_set.price_frame.loc[:pd.Timestamp.now()].iloc[-1]
-    print(f"-------------------- Simulated product price deviations --------------------")
-    for isin, price in wf_price_p_isin.items():
-        if isin in closest_to_current_prices.index:
-            if price is None: continue
-            deviation = (closest_to_current_prices[isin] / price - 1) * 100
-            print(
-                f"{isin}:  {deviation:.2f}%\t\t(Env. price: {price:.2f},  \tWF price: {closest_to_current_prices[isin]:.2f})")
+        # derive price deviations:
+        closest_to_current_prices = env.product_set.price_frame.loc[:pd.Timestamp.now()].iloc[-1]
+        print(f"-------------------- Simulated product price deviations --------------------")
+        for isin, price in wf_price_p_isin.items():
+            if isin in closest_to_current_prices.index:
+                if price is None: continue
+                deviation = (closest_to_current_prices[isin] / price - 1) * 100
+                print(
+                    f"{isin}:  {deviation:.2f}%\t\t(Env. price: {price:.2f},  \tWF price: {closest_to_current_prices[isin]:.2f})")
 
-    # see whether all product_set isins are included in wikifolio:
-    missing_isins = []
-    for product in env.product_set.ko_certificates:
-        if product.isin not in wf_shares_p_isin.keys():
-            print(
-                f"Product {product.isin} not found in WF portfolio. {'Will be added.' if add_missing_isins else 'Consider adding.'}")
-            missing_isins.append(product.isin)
-    if add_missing_isins: webinteraction.add_products_to_wikifolio(driver, missing_isins)
+        # see whether all product_set isins are included in wikifolio:
+        missing_isins = []
+        for product in env.product_set.ko_certificates:
+            if product.isin not in wf_shares_p_isin.keys():
+                print(
+                    f"Product {product.isin} not found in WF portfolio. {'Will be added.' if add_missing_isins else 'Consider adding.'}")
+                missing_isins.append(product.isin)
+        if add_missing_isins:
+            raise_if_cancelled("update_env_from_scrape")
+            webinteraction.add_products_to_wikifolio(driver, missing_isins)
 
-    return wf_cash, wf_value, wf_shares_p_isin, wf_price_p_isin
+        return wf_cash, wf_value, wf_shares_p_isin, wf_price_p_isin
+    finally:
+        try:   # the session used to stay open until process exit (one Chrome per day); quit it, orphans included
+            driver.quit()
+        except Exception:
+            pass
 
 
 def send_one_x_recommendation(wf_cash, wf_value, wf_shares_p_isin, wf_price_p_isin) -> None:
@@ -1415,8 +1426,12 @@ def run_research_signal() -> None:
 @retry_decorator(on_error_callback=chatter)
 def predict_and_trade(add_missing_isins: bool = False):
     ### scrape and update price data
-    # update interpolated data with scraping:
-    data_manager.update(force_include_scraped=True)
+    # update interpolated data with scraping. Bounded (R29): a hung download must not eat the 16:59 slot; on expiry the
+    # run continues on the stored series and the data-staleness tag says so.
+    try:
+        run_with_wall_clock_cap(lambda: data_manager.update(force_include_scraped=True), DATA_UPDATE_CAP_S, "data_manager.update")
+    except WallClockExceeded as e:
+        chatter(f"Price update timed out ({e}); continuing with the stored price series -- check the staleness tag.")
     log_intraday_download_result(data_manager)  # Phase 3.1 (agenda §6.3)
     env.price_series = data_manager.env_interp_prices
     # Every message of this run says so if the price feed is frozen (#62: 7 weeks unnoticed; smoke run 2026-11-22:

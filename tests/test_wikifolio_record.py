@@ -163,7 +163,7 @@ def test_login_default_sets_page_load_and_command_timeouts():
         except RuntimeError:
             pass
     drv.set_page_load_timeout.assert_called_once_with(45)        # defaults since 2026-12-08: never unbounded
-    drv.command_executor.set_timeout.assert_called_once_with(60)
+    assert drv.command_executor.client_config.timeout == 60     # per-instance ClientConfig, not the deprecated class-wide set_timeout
     drv.quit.assert_called_once()
 
 

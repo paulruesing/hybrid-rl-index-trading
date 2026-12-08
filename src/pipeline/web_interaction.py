@@ -7,6 +7,7 @@ import os
 from datetime import datetime
 import time
 import re
+import threading
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
@@ -888,6 +889,26 @@ def wait_for_then_locate_element(driver: webdriver.Chrome, xpath: str = None, id
         raise ValueError("Either xpath or id must be provided!")
 
 
+_OPEN_DRIVERS: list = []   # wikifolio sessions opened by login_to_wikifolio, so a wall-clock cap can quit an orphan's Chrome
+
+
+def quit_open_drivers() -> int:
+    """ Quit every session ``login_to_wikifolio`` opened and not yet closed, each in a daemon thread (a hung session's
+    quit() can itself block up to the command timeout). Returns how many were asked to quit. Best-effort. """
+    drivers = list(_OPEN_DRIVERS)
+    _OPEN_DRIVERS.clear()
+    for d in drivers:
+        threading.Thread(target=lambda d=d: _quiet_quit(d), daemon=True).start()
+    return len(drivers)
+
+
+def _quiet_quit(driver) -> None:
+    try:
+        driver.quit()
+    except Exception:
+        pass
+
+
 def _click_if_present(driver, locator, timeout: float = 5) -> bool:
     """ Click ``locator`` if it becomes clickable within ``timeout`` s; False (no error) when it never shows up. """
     try:
@@ -939,9 +960,11 @@ def login_to_wikifolio(username: str, password: str, wikifolio_id: str = "wfprtr
 
     service = Service(executable_path=driver_executable_path)
     driver = webdriver.Chrome(service=service, options=get_driver_options())  # opens window, do not close!
+    del _OPEN_DRIVERS[:-4]            # bounded; normally-closed sessions are not tracked further
+    _OPEN_DRIVERS.append(driver)
     try:
         if command_timeout_s is not None:       # a hung chromedriver command now raises instead of blocking for good
-            driver.command_executor.set_timeout(command_timeout_s)
+            driver.command_executor.client_config.timeout = command_timeout_s   # per instance, read on every request
         if page_load_timeout_s is not None:
             driver.set_page_load_timeout(page_load_timeout_s)
         driver.get(url)
@@ -1073,6 +1096,22 @@ def add_products_to_wikifolio(driver: webdriver.Chrome, isins_to_add: list[str],
         time.sleep(1)  # let the widget reset before the next ISIN
 
 
+_HOLDINGS_TABLE_XPATH = ("//table[contains(normalize-space(.), 'Kurs (Bid)') and .//*[normalize-space()='Cash'] "
+                         "and .//*[normalize-space()='Gesamt']]/tbody")
+_HOLDINGS_TABLE_LEGACY_XPATH = "/html/body/div[3]/main/div[3]/div[2]/div[1]/div/div/div[1]/div[2]/div/div/div[1]/div/div/table/tbody"
+
+
+def locate_holdings_table(driver: webdriver.Chrome, timeout: int = 20):
+    """
+    The holdings table's ``tbody``, found by its content (header "Kurs (Bid)" plus the "Cash" and "Gesamt" rows) so a
+    layout shuffle doesn't break it; the former absolute XPath (verified 2026-12-08) is the fallback. R29 / reviewer R28.
+    """
+    try:
+        return wait_for_then_locate_element(driver, _HOLDINGS_TABLE_XPATH, timeout=timeout)
+    except TimeoutException:
+        return wait_for_then_locate_element(driver, _HOLDINGS_TABLE_LEGACY_XPATH, timeout=5)
+
+
 def scrape_portfolio_holdings_from_wikifolio(driver: webdriver.Chrome) -> tuple[float, float, dict[str, float], dict[str, float]]:
     """
     Scrapes portfolio holdings data, including cash, total portfolio value, and holdings details, from a logged-in Wikifolio account.
@@ -1104,8 +1143,7 @@ def scrape_portfolio_holdings_from_wikifolio(driver: webdriver.Chrome) -> tuple[
     shares_p_isin_dict = {}; price_p_isin_dict = {}
 
     # locate relevant table:
-    product_table = wait_for_then_locate_element(driver,
-                                                 "/html/body/div[3]/main/div[3]/div[2]/div[1]/div/div/div[1]/div[2]/div/div/div[1]/div/div/table/tbody")
+    product_table = locate_holdings_table(driver)
     product_table_rows = product_table.find_elements(By.XPATH, "tr")
 
     # iterate over table rows to fetch values:

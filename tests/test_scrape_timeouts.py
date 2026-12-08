@@ -107,6 +107,78 @@ def test_predict_and_trade_catches_urllib3_http_errors_from_a_hung_scrape():
     assert "except (urllib3.exceptions.HTTPError, selenium.common.WebDriverException)" in body   # smoke c8b runs it for real
 
 
+# ------------------------------------------------------------------ R29
+def test_cancel_flag_and_on_timeout_cleanup_for_an_orphaned_worker():
+    import threading
+    from src.utils.function_decorators import is_cancelled, raise_if_cancelled
+    seen, cleaned, release = {}, [], threading.Event()
+
+    def worker():
+        release.wait(5)
+        seen['cancelled'] = is_cancelled()
+        try:
+            raise_if_cancelled("job")
+            seen['wrote'] = True            # the side effect an orphan must NOT perform
+        except WallClockExceeded:
+            seen['wrote'] = False
+
+    try:
+        run_with_wall_clock_cap(worker, 0.2, "job", on_timeout=lambda: cleaned.append(1))
+        raise AssertionError("expected WallClockExceeded")
+    except WallClockExceeded:
+        pass
+    assert cleaned == [1]
+    release.set(); time.sleep(0.3)
+    assert seen == {'cancelled': True, 'wrote': False}
+    assert is_cancelled() is False                  # the main thread is never flagged
+
+
+def test_a_failing_cleanup_does_not_mask_the_cap_error():
+    try:
+        run_with_wall_clock_cap(lambda: time.sleep(3), 0.2, "x", on_timeout=lambda: 1 / 0)
+        raise AssertionError("expected WallClockExceeded")
+    except WallClockExceeded:
+        pass
+
+
+def test_update_env_from_scrape_checks_cancel_before_writing_env_and_always_quits_the_driver():
+    body = _func_source(ROOT / "src/workflow.py", "update_env_from_scrape")
+    assert body.index("raise_if_cancelled") < body.index("env.cash = wf_cash") < body.index("env.set_holdings")
+    assert "finally:" in body and "driver.quit()" in body
+    src = (ROOT / "src/workflow.py").read_text()
+    assert "on_timeout=webinteraction.quit_open_drivers" in src and src.count("on_timeout=webinteraction.quit_open_drivers") == 2
+
+
+def test_quit_open_drivers_quits_every_tracked_session():
+    d1, d2 = mock.MagicMock(), mock.MagicMock()
+    d2.quit.side_effect = RuntimeError("already gone")
+    wi._OPEN_DRIVERS[:] = [d1, d2]
+    assert wi.quit_open_drivers() == 2 and wi._OPEN_DRIVERS == []
+    time.sleep(0.2)
+    d1.quit.assert_called_once(); d2.quit.assert_called_once()
+
+
+def test_holdings_table_is_found_by_content_with_the_legacy_xpath_as_fallback():
+    calls = []
+
+    def fake_wait(driver, xpath=None, id=None, timeout=20):
+        calls.append(xpath)
+        if xpath == wi._HOLDINGS_TABLE_XPATH:
+            raise wi.TimeoutException()
+        return "tbody"
+    with mock.patch.object(wi, "wait_for_then_locate_element", fake_wait):
+        assert wi.locate_holdings_table(object()) == "tbody"
+    assert calls == [wi._HOLDINGS_TABLE_XPATH, wi._HOLDINGS_TABLE_LEGACY_XPATH]
+    assert "Kurs (Bid)" in wi._HOLDINGS_TABLE_XPATH and "'Cash'" in wi._HOLDINGS_TABLE_XPATH
+    assert "locate_holdings_table(driver)" in _func_source(ROOT / "src/pipeline/web_interaction.py", "scrape_portfolio_holdings_from_wikifolio")
+
+
+def test_the_price_download_in_predict_and_trade_is_capped_and_degrades_to_the_stored_series():
+    body = _func_source(ROOT / "src/workflow.py", "predict_and_trade")
+    assert "run_with_wall_clock_cap(lambda: data_manager.update(force_include_scraped=True), DATA_UPDATE_CAP_S" in body
+    assert "except WallClockExceeded" in body            # smoke c8c runs the hang for real
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"): f(); print("ok", n)
