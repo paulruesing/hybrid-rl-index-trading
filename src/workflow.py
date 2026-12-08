@@ -16,8 +16,9 @@ from src.pipeline.spread_log import log_product_spreads
 from src.pipeline.financial_products import KOCertificate, KOCertificateSet
 from src.pipeline.chatbot import WhatsAppChatbot, MailChatbot, TelegramChatbot
 from src.pipeline import wikifolio_record
+from src.pipeline.preprocessing import UpdateBusy
 from src.utils.function_decorators import (retry_decorator, timed_callback_decorator, wall_clock_cap_decorator,
-                                           run_with_wall_clock_cap)
+                                           run_with_wall_clock_cap, raise_if_cancelled, WallClockExceeded)
 import src.pipeline.web_interaction as webinteraction
 import src.utils.file_management as filemgmt
 from src.utils.chatbot_app import create_app
@@ -813,7 +814,8 @@ def snapshot_wikifolio() -> None:
             WIKIFOLIO_SNAPSHOTS_FILE,
             login=lambda: webinteraction.login_to_wikifolio(WIKIFOLIO_USER_KEY[0], WIKIFOLIO_USER_KEY[1],
                                                             page_load_timeout_s=45, command_timeout_s=60),
-            scrape=webinteraction.scrape_portfolio_holdings_from_wikifolio), WIKIFOLIO_CAP_S, "snapshot_wikifolio")
+            scrape=webinteraction.scrape_portfolio_holdings_from_wikifolio), WIKIFOLIO_CAP_S, "snapshot_wikifolio",
+            on_timeout=webinteraction.quit_open_drivers)
     except Exception as e:
         if guard.record_failure():
             chatter(f"Wikifolio snapshots DISABLED after {guard.max_failures} consecutive failures (last: {e!r}). "
@@ -913,11 +915,33 @@ def describe_drift_status(n_last_checks: int = 10) -> str:
 
 ###################### WORKFLOW FUNCTIONS ######################
 # SATURDAYS
+
+def fine_tune_gate_after_failed_update(last_bar, now: datetime, error) -> tuple:
+    """
+    Decision when the price update before the weekly fine-tune timed out or was busy (R32): ``(skip, message)``.
+    The message always carries the last bar date and the staleness tag; if the feed is stale beyond the normal one
+    weekday (tag non-empty) the fine-tune is SKIPPED (alert) instead of training on a frozen feed.
+    """
+    tag = data_staleness_tag(last_bar, now)
+    last = last_bar.date().isoformat() if hasattr(last_bar, "date") else str(last_bar)
+    base = f"Price update before fine-tuning timed out or is still busy ({error}); last bar {last}"
+    if tag:
+        return True, f"{base}, {tag}. Fine-tuning SKIPPED: not training on a frozen price feed. Check the data download."
+    return False, f"{base}, data not stale; fine-tuning on the stored price series."
+
+
 @timed_callback_decorator(callback=chatter)
 @retry_decorator(on_error_callback=chatter)
 def fine_tune_predictors(patience_tuple: [int] = (10,), presets_to_include: [str] = ("b1", "b2", "c1", "c2", "d1", "d2", "d3")):
-    # reinitialise predictor manager with larger not_older_than_n_days
-    data_manager.update()
+    # reinitialise predictor manager with larger not_older_than_n_days. Capped (R31) with the same lock as the 16:59
+    # update: a hung download must not stall the weekly fine-tune; on expiry it trains on the stored series.
+    try:
+        run_with_wall_clock_cap(lambda: data_manager.update(), FINE_TUNE_UPDATE_CAP_S, "data_manager.update (fine-tune)")
+    except (WallClockExceeded, UpdateBusy) as e:
+        skip, note = fine_tune_gate_after_failed_update(data_manager.env_interp_prices.index[-1], datetime.now(), e)
+        chatter(note)
+        if skip:   # R32: never train on a frozen feed
+            return
     log_intraday_download_result(data_manager)  # Phase 3.1 (agenda §6.3)
     # models of the last two months; per preset the newest generation if none is that young. Fine-tuning must
     # still work after a missed cycle (FINDINGS_LEDGER.md #75): without the fallback the 60-day window empties
@@ -1273,11 +1297,13 @@ def ensure_leverage_coverage() -> None:
                f"bucket(s): {', '.join(added)}.")
 
 
+FINE_TUNE_UPDATE_CAP_S = 1200   # same as below but for the Saturday fine-tune (no 16:59 slot to protect, so more patient)
+DATA_UPDATE_CAP_S = 600   # hard cap for the 16:59 price download (Alpha Vantage / yfinance / dukascopy)
 WIKIFOLIO_CAP_S = 600   # hard wall-clock cap per wikifolio browser job (2026-12-07: an unbounded login blocked 16:59 for 60 min)
 
 
 @timed_callback_decorator(callback=chatter)
-@wall_clock_cap_decorator(WIKIFOLIO_CAP_S)   # outside the retry: a cap hit is not retried
+@wall_clock_cap_decorator(WIKIFOLIO_CAP_S, on_timeout=webinteraction.quit_open_drivers)   # outside the retry: a cap hit is not retried
 @retry_decorator(on_error_callback=chatter)
 def update_env_from_scrape(add_missing_isins: bool = False) -> tuple[float, float, dict[str, float], dict[str, float]]:
     # set env where one more step can be executed:
@@ -1287,33 +1313,42 @@ def update_env_from_scrape(add_missing_isins: bool = False) -> tuple[float, floa
     ### scrape and update portfolio data:
     driver = webinteraction.login_to_wikifolio(WIKIFOLIO_USER_KEY[0], WIKIFOLIO_USER_KEY[1],
                                                 page_load_timeout_s=45, command_timeout_s=60)
-    wf_cash, wf_value, wf_shares_p_isin, wf_price_p_isin = webinteraction.scrape_portfolio_holdings_from_wikifolio(
-        driver)
+    try:
+        wf_cash, wf_value, wf_shares_p_isin, wf_price_p_isin = webinteraction.scrape_portfolio_holdings_from_wikifolio(
+            driver)
+        raise_if_cancelled("update_env_from_scrape")   # an orphan whose cap expired must not write env.cash/holdings
 
-    # update environment accordingly:
-    env.cash = wf_cash  # update env cash
-    env.set_holdings(wf_shares_p_isin)  # replaces ALL positions: simulated, unexecuted trades must not persist (R8)
+        # update environment accordingly:
+        env.cash = wf_cash  # update env cash
+        env.set_holdings(wf_shares_p_isin)  # replaces ALL positions: simulated, unexecuted trades must not persist (R8)
 
-    # derive price deviations:
-    closest_to_current_prices = env.product_set.price_frame.loc[:pd.Timestamp.now()].iloc[-1]
-    print(f"-------------------- Simulated product price deviations --------------------")
-    for isin, price in wf_price_p_isin.items():
-        if isin in closest_to_current_prices.index:
-            if price is None: continue
-            deviation = (closest_to_current_prices[isin] / price - 1) * 100
-            print(
-                f"{isin}:  {deviation:.2f}%\t\t(Env. price: {price:.2f},  \tWF price: {closest_to_current_prices[isin]:.2f})")
+        # derive price deviations:
+        closest_to_current_prices = env.product_set.price_frame.loc[:pd.Timestamp.now()].iloc[-1]
+        print(f"-------------------- Simulated product price deviations --------------------")
+        for isin, price in wf_price_p_isin.items():
+            if isin in closest_to_current_prices.index:
+                if price is None: continue
+                deviation = (closest_to_current_prices[isin] / price - 1) * 100
+                print(
+                    f"{isin}:  {deviation:.2f}%\t\t(Env. price: {price:.2f},  \tWF price: {closest_to_current_prices[isin]:.2f})")
 
-    # see whether all product_set isins are included in wikifolio:
-    missing_isins = []
-    for product in env.product_set.ko_certificates:
-        if product.isin not in wf_shares_p_isin.keys():
-            print(
-                f"Product {product.isin} not found in WF portfolio. {'Will be added.' if add_missing_isins else 'Consider adding.'}")
-            missing_isins.append(product.isin)
-    if add_missing_isins: webinteraction.add_products_to_wikifolio(driver, missing_isins)
+        # see whether all product_set isins are included in wikifolio:
+        missing_isins = []
+        for product in env.product_set.ko_certificates:
+            if product.isin not in wf_shares_p_isin.keys():
+                print(
+                    f"Product {product.isin} not found in WF portfolio. {'Will be added.' if add_missing_isins else 'Consider adding.'}")
+                missing_isins.append(product.isin)
+        if add_missing_isins:
+            raise_if_cancelled("update_env_from_scrape")
+            webinteraction.add_products_to_wikifolio(driver, missing_isins)
 
-    return wf_cash, wf_value, wf_shares_p_isin, wf_price_p_isin
+        return wf_cash, wf_value, wf_shares_p_isin, wf_price_p_isin
+    finally:
+        try:   # the session used to stay open until process exit (one Chrome per day); quit it, orphans included
+            driver.quit()
+        except Exception:
+            pass
 
 
 def send_one_x_recommendation(wf_cash, wf_value, wf_shares_p_isin, wf_price_p_isin) -> None:
@@ -1415,13 +1450,21 @@ def run_research_signal() -> None:
 @retry_decorator(on_error_callback=chatter)
 def predict_and_trade(add_missing_isins: bool = False):
     ### scrape and update price data
-    # update interpolated data with scraping:
-    data_manager.update(force_include_scraped=True)
+    # update interpolated data with scraping. Bounded (R29): a hung download must not eat the 16:59 slot; on expiry the
+    # run continues on the stored series and the data-staleness tag says so.
+    update_timeout_note = None
+    try:
+        run_with_wall_clock_cap(lambda: data_manager.update(force_include_scraped=True), DATA_UPDATE_CAP_S, "data_manager.update")
+    except (WallClockExceeded, UpdateBusy) as e:   # UpdateBusy: an orphan from an earlier capped update is still running
+        update_timeout_note = f"Price update timed out ({e}); continuing with the stored price series -- check the staleness tag."
     log_intraday_download_result(data_manager)  # Phase 3.1 (agenda §6.3)
     env.price_series = data_manager.env_interp_prices
     # Every message of this run says so if the price feed is frozen (#62: 7 weeks unnoticed; smoke run 2026-11-22:
     # a recommendation was built on 4-week-old bars with only the model-age tag).
     chatter.message_tags['data'] = data_staleness_tag(env.price_series.index[-1], datetime.now())
+    if update_timeout_note:   # every message of this run must say the feed was not refreshed, even if the stored bar looks fresh
+        chatter.message_tags['data'] = chatter.message_tags['data'] or f"PRICE UPDATE TIMED OUT (last bar {env.price_series.index[-1].date().isoformat()})"
+        chatter(update_timeout_note)   # after the tag, so the message carries it
     env.volume_series = data_manager.env_interp_volume  # was never refreshed after startup (found 2026-10-24)
     env.native_series = native_env_series()
     portfolio.update_all_price_series(data_manager.non_etf_env_interp_prices)
@@ -1959,6 +2002,9 @@ if __name__ == "__main__":
 ####### FUNCTION GRAVEYARD #######
 """
 # todo: consider changing the structure -> chatbot as separate thread (restricted resources) and scheduler as main
+# UNUSED. Unsafe together with the wall-clock caps (R29/R30): webinteraction.quit_open_drivers() quits EVERY open
+# wikifolio session, and the scheduler thread here may run a browser job next to the chatbot thread's. Re-check the cap
+# and cancel logic (function_decorators.run_with_wall_clock_cap) before ever wiring this process up.
 def responsive_separated_workflow_process(shared_input_str, shared_output_str, input_lock, output_lock, chatbot_input_event, response_ready_event):
     ############# SCHEDULER THREAD ##############
     def execute_scheduled_functions():

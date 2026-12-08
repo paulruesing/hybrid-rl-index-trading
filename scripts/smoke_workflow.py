@@ -307,6 +307,31 @@ def step_c(wf, rec, root: Path) -> None:
     check("c8b MaxRetryError from the scrape: 'no_data' plan row, research signal still sent, nothing escapes",
           err3b is None and len(plan_path.read_text().splitlines()) == n_rows_b + 1 and ",no_data," in last_row_b
           and any("Forschungssignal" in m for m in rec.texts(start3b)), (err3b or last_row_b)[-200:])
+    # R29: a hung price download is capped; the run continues on the stored series and still plans
+    import time as _time
+    wi.scrape_portfolio_holdings_from_wikifolio = lambda d: (cash, value, dict(holdings), {})
+    orig_update, orig_cap = wf.data_manager.update, wf.DATA_UPDATE_CAP_S
+    wf.data_manager.update = lambda **k: _time.sleep(6)
+    wf.DATA_UPDATE_CAP_S = 0.5
+    start3c, err3c = len(rec.sent), None
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            wf.predict_and_trade()
+    except BaseException:
+        err3c = traceback.format_exc()
+    finally:
+        wf.data_manager.update, wf.DATA_UPDATE_CAP_S = orig_update, orig_cap
+    msgs3c = rec.texts(start3c)
+    tag = "PRICE UPDATE TIMED OUT"
+    rec_msgs = [m for m in msgs3c if "Recommendation:" in m or "Keine Empfehlung" in m]
+    res_msgs = [m for m in msgs3c if "Forschungssignal" in m]
+    check("c8c hung price download: capped, run continues, a plan row is written, "
+          "recommendation + research messages carry the PRICE UPDATE TIMED OUT / stale tag",
+          err3c is None and any("Price update timed out" in m for m in msgs3c)
+          and len(plan_path.read_text().splitlines()) == n_rows_b + 2
+          and rec_msgs and res_msgs
+          and all((tag in m or "STALE DATA" in m) for m in rec_msgs + res_msgs),
+          (err3c or f"rec={len(rec_msgs)} res={len(res_msgs)} untagged={[m[:60] for m in rec_msgs + res_msgs if tag not in m and 'STALE DATA' not in m][:2]}")[-300:])
     # R14: a zero total value must not raise before the plan
     wi.scrape_portfolio_holdings_from_wikifolio = lambda d: (cash, 0.0, dict(holdings), {})
     start4, err4 = len(rec.sent), None

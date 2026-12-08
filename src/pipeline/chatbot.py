@@ -141,7 +141,7 @@ class WhatsAppChatbot:
                     'type': f'image/{dtype}'
                 }
                 # request upload:
-                response = requests.post(url, headers=headers, files=files, data=data)
+                response = requests.post(url, headers=headers, files=files, data=data, timeout=60)   # R31: never unbounded
 
                 # request media id and prepare JSON:
                 media_id = response.json()["id"]
@@ -192,7 +192,7 @@ class WhatsAppChatbot:
 
         url = f"https://graph.facebook.com/{self._version}/{self._phone_number_id}/messages"
 
-        response = requests.post(url, data=data, headers=headers)
+        response = requests.post(url, data=data, headers=headers, timeout=30)   # R31
         if response.status_code == 200:
             if verbose:
                 print("Status:", response.status_code)
@@ -217,7 +217,7 @@ class WhatsAppChatbot:
             "type": "template",
             "template": {"name": "hello_world", "language": {"code": "en_US"}},
         }
-        response = requests.post(url, headers=headers, json=data)
+        response = requests.post(url, headers=headers, json=data, timeout=30)   # R31
         if self.verbose:
             print(response.status_code)
             print(response.text)
@@ -273,7 +273,7 @@ class WhatsAppChatbot:
         }
 
         # Send the DELETE request
-        response = requests.delete(url, headers=headers)
+        response = requests.delete(url, headers=headers, timeout=30)   # R31
 
         # Check the response status
         if response.status_code == 200:

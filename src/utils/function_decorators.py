@@ -1,5 +1,6 @@
 import time
 from functools import wraps
+import threading
 from threading import Thread, Event
 from selenium.common.exceptions import TimeoutException, WebDriverException
 
@@ -114,17 +115,35 @@ class WallClockExceeded(TimeoutException):
     handlers (e.g. predict_and_trade's "Failed to fetch data from wikifolio.com") treat it as a failed fetch. """
 
 
-def run_with_wall_clock_cap(func: callable, seconds: float, label: str = "call"):
+_CAP_STATE = threading.local()
+
+
+def is_cancelled() -> bool:
+    """ True inside a capped worker whose cap has expired (the caller already gave up on it). """
+    ev = getattr(_CAP_STATE, "cancel", None)
+    return ev is not None and ev.is_set()
+
+
+def raise_if_cancelled(what: str = "call") -> None:
+    """ Call before any side effect (env writes, files) in a capped worker: an orphan must not mutate shared state. """
+    if is_cancelled():
+        raise WallClockExceeded(f"{what} was cancelled (its wall-clock cap expired)")
+
+
+def run_with_wall_clock_cap(func: callable, seconds: float, label: str = "call", on_timeout: callable = None):
     """
     Run ``func()`` in a daemon worker thread and wait at most ``seconds``; raise :class:`WallClockExceeded` if it is
     still running. Backstop for browser automation: a hung chromedriver must never block the 16:59 chain (2026-12-07:
-    an unbounded login held ``predict_and_trade`` for 60 min). The abandoned worker is not killed (Python cannot);
-    it is a daemon thread and any per-command timeout inside ``func`` ends it eventually. Exceptions raised by
+    an unbounded login held ``predict_and_trade`` for 60 min). Python cannot kill the abandoned worker, so on expiry
+    its cancel flag is set (it then fails at its next :func:`raise_if_cancelled` before touching shared state) and
+    ``on_timeout()`` runs (e.g. quit the orphan's Chrome), best-effort, in the caller thread. Exceptions raised by
     ``func`` propagate unchanged.
     """
     box = {}
+    cancel = Event()
 
     def _run():
+        _CAP_STATE.cancel = cancel
         try:
             box['value'] = func()
         except BaseException as e:      # propagate to the caller thread
@@ -134,17 +153,23 @@ def run_with_wall_clock_cap(func: callable, seconds: float, label: str = "call")
     worker.start()
     worker.join(seconds)
     if worker.is_alive():
+        cancel.set()
+        if on_timeout is not None:
+            try:
+                on_timeout()
+            except Exception as e:
+                print(f"on_timeout cleanup for {label} failed: {e!r}")
         raise WallClockExceeded(f"{label} exceeded its {seconds:.0f} s wall-clock cap")
     if 'error' in box:
         raise box['error']
     return box.get('value')
 
 
-def wall_clock_cap_decorator(seconds: float):
+def wall_clock_cap_decorator(seconds: float, on_timeout: callable = None):
     """ Decorator form of :func:`run_with_wall_clock_cap`. Place it OUTSIDE ``retry_decorator`` so a cap hit is not retried. """
     def decorator(func):
         @wraps(func)
         def wrapper(*args, **kwargs):
-            return run_with_wall_clock_cap(lambda: func(*args, **kwargs), seconds, func.__name__)
+            return run_with_wall_clock_cap(lambda: func(*args, **kwargs), seconds, func.__name__, on_timeout)
         return wrapper
     return decorator
