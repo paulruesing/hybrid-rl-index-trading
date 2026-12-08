@@ -153,7 +153,7 @@ def test_login_quits_the_driver_when_it_fails_and_sets_the_timeout_first():
     assert names.index("set_page_load_timeout") < names.index("get")
 
 
-def test_login_default_sets_no_timeout():
+def test_login_default_sets_page_load_and_command_timeouts():
     drv = mock.MagicMock()
     drv.get.side_effect = RuntimeError("x")
     with mock.patch.object(wi.webdriver, "Chrome", return_value=drv), mock.patch.object(wi, "Service"), \
@@ -162,7 +162,8 @@ def test_login_default_sets_no_timeout():
             wi.login_to_wikifolio("u", "p")
         except RuntimeError:
             pass
-    drv.set_page_load_timeout.assert_not_called()
+    drv.set_page_load_timeout.assert_called_once_with(45)        # defaults since 2026-12-08: never unbounded
+    drv.command_executor.set_timeout.assert_called_once_with(60)
     drv.quit.assert_called_once()
 
 
