@@ -23,16 +23,20 @@ The concept doc defines a *right to play* (§2). Every gate is measured against 
 - a positive net uplift on 2007+;
 - a 12-month forward *sanity check*.
 
-It scores 11 candidates (§3). Two inputs are open, and trading-chief is asking Paul:
-- whether our wikifolio's universe includes ETFs (UNVERIFIED);
-- whether trades carry a 0.1% commission.
+It scores 11 candidates (§3). Two inputs were open; **Paul answered them on 2026-12-10** (relayed by trading-chief):
+- **No ETFs.** The wikifolio is a trend-following fund; it sticks to leverage products. These may be on indices and
+  other underlyings, not only the DAX.
+- **Zero per-trade fee.** The only costs are the products' indirect costs: spread, KO financing and premium.
 
-KO spreads are unverified: the scraper parses `spread_pct` but does not store it.
+So option C is withdrawn, and A must be re-specified with a KO base and with no commission. Cross-asset TSMOM was
+dropped for "few ETFs" (§3); with KOs on other underlyings allowed, it needs a fresh score (product availability and
+price history). The §3 cost tables and break-even δ still contain the commission and the ETF leg until they are revised.
+
+KO spreads are now persisted per scrape (`data/scrape_tracking/product_spreads.csv`, Postgres `ko_spreads`, merged
+a95cba2) and replace the assumed spreads in the revision.
 
 ## Options
-- **C. ETF base** (§3 C5). Hold the 1× base as an ETF, not a KO.
-  - It is the only certain gain, conditional on ETFs being in the universe.
-  - It needs its own production ADR.
+- **C. ETF base** (§3 C5). **Withdrawn 2026-12-10:** the universe has no ETFs (Paul).
 - **A. One pre-registered test of turn-of-month timing (C1)** (§4).
   - Rule: ETF base; on days −1..+3, switch w = 1/(L−1) into a DAX KO with L = 4 (3–5), giving 2× total exposure.
     Both legs are traded per switch. Financing runs ≈ 6 calendar days per window.
@@ -51,6 +55,8 @@ KO spreads are unverified: the scraper parses `spread_pct` but does not store it
 - **E. Stop:** keep the placeholder, or advise D1_direct outside the wikifolio.
 
 ## Recommendation
+*(2026-12-10: C is withdrawn and A's inputs are now settled; this recommendation is pending a revision by trading-agent-02: A re-specified with a KO base, the cost table without commission and with measured spreads, and a fresh score for cross-asset trend on KOs.)*
+
 **C first, if the universe allows it; then A once its inputs are settled; plus B.**
 - C is the only certain improvement.
 - A is the one edge test worth running. It is cheap (≈1 agent-day), but **the odds that it earns a right to play are
